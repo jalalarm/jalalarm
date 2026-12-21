@@ -62,3 +62,19 @@ Repo references can be a local path, any ssh/https git URL, `github:owner/repo`,
 - **Credentials stay on the host.** The sandbox gets no ssh keys, git credentials or host env. Agent API credentials come from sbx secrets, which the sbx proxy injects.
 - **The host never runs git inside a workspace clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and sync run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
 - **Agent requests accept names only**, never URLs or paths, and are checked against context remotes. Approvals are stored outside the mount, so an agent can't approve itself.
+
+## Tests
+
+```sh
+make test   # unit + CLI tests; a local git server (git http-backend) stands in for GitHub, a fake gh records PR calls
+make e2e    # the whole chain against real Docker Sandboxes (needs `sbx login`, ssh agent forwarding off)
+```
+
+The e2e test (`e2e/e2e_test.go`) runs this chain:
+1. context → `jm new`, then checks what the sandbox sees: CLAUDE.md, read-only docs and feed, no ssh-agent
+2. two processes in one session
+3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
+4. a file-based request that a context rule auto-approves as a read-only reference
+5. commits in two repos inside the sandbox, then status/diff, then a push that is refused because one repo is dirty, then `push --pr` with linked PRs
+6. an upstream change → `jm repo sync`
+7. terminate → rm, and the sandbox and folder are gone

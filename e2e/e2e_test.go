@@ -1,0 +1,320 @@
+//go:build e2e
+
+// Package e2e runs the whole jm chain against real Docker Sandboxes:
+// context → new → sessions → agent requests over MCP (approved in jm mcp)
+// → file requests (auto-approved) → commits in the sandbox → status/diff
+// → push with PRs → sync → terminate → rm.
+//
+// A local git server stands in for github.com/acme and a fake gh records
+// PR calls, so nothing leaves the machine. Requires `sbx login` and
+// `sbx settings set ssh.agentForwardingEnabled false`.
+//
+//	go test -tags e2e -v -timeout 20m ./e2e
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jalalarm/jalalarm/internal/testutil"
+	"github.com/jalalarm/jalalarm/pkg/jm"
+	"gopkg.in/yaml.v3"
+)
+
+var jmBin string
+
+func TestMain(m *testing.M) {
+	if out, err := exec.Command("sbx", "ls").CombinedOutput(); err != nil {
+		fmt.Printf("SKIP e2e: sbx is not usable (%v): %s\n", err, out)
+		os.Exit(0)
+	}
+	dir, err := os.MkdirTemp("", "jm-e2e-bin-")
+	if err != nil {
+		panic(err)
+	}
+	jmBin = filepath.Join(dir, "jm")
+	if out, err := exec.Command("go", "build", "-o", jmBin, "../cmd/jm").CombinedOutput(); err != nil {
+		fmt.Printf("build jm: %v\n%s", err, out)
+		os.Exit(1)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+type env struct {
+	t     *testing.T
+	home  string
+	vars  []string
+	gs    *testutil.GitServer
+	ghLog string
+}
+
+func (e *env) cmd(args ...string) *exec.Cmd {
+	c := exec.Command(jmBin, args...)
+	c.Env = append(os.Environ(), e.vars...)
+	return c
+}
+
+// jm runs a jm command and fails the test on error.
+func (e *env) jm(args ...string) string {
+	e.t.Helper()
+	out, err := e.cmd(args...).CombinedOutput()
+	if err != nil {
+		e.t.Fatalf("jm %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+// jmFail runs a jm command that must fail.
+func (e *env) jmFail(args ...string) string {
+	e.t.Helper()
+	out, err := e.cmd(args...).CombinedOutput()
+	if err == nil {
+		e.t.Fatalf("jm %s: want failure, got:\n%s", strings.Join(args, " "), out)
+	}
+	return string(out)
+}
+
+// inside runs a shell script in the sandbox.
+func inside(t *testing.T, sandbox, script string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("sbx", append([]string{"exec", sandbox, "sh", "-c", script, "sh"}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("in sandbox: %v\nscript: %s\n%s", err, script, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func mustContain(t *testing.T, what, got string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(got, w) {
+			t.Fatalf("%s: missing %q in:\n%s", what, w, got)
+		}
+	}
+}
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+func waitFor(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if cond() {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// mcpClient calls one jm tool from inside the sandbox through sbx's MCP
+// gateway, exactly like an agent would.
+const mcpClient = `set -e
+U="$MCP_GATEWAY_URL"
+AUTH="Authorization: Bearer $(printenv "$MCP_SENTINEL_TOKEN_NAME" || true)"
+post() { curl -sS -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -H "$AUTH" "$@"; }
+SID=$(post -D - -o /dev/null "$U" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1"}}}' | tr -d '\r' | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}')
+call() { post -H "Mcp-Session-Id: $SID" -H "MCP-Protocol-Version: 2025-06-18" "$U" -d "$1"; }
+call '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
+call "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
+`
+
+func freePort(t *testing.T) int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestFullChain(t *testing.T) {
+	base := os.Getenv("JM_E2E_TMP") // a folder sbx can mount; default the OS temp dir
+	root, err := os.MkdirTemp(base, "jm-e2e-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ = filepath.EvalSymlinks(root)
+	t.Cleanup(func() { exec.Command("chmod", "-R", "u+w", root).Run(); os.RemoveAll(root) })
+
+	gs := testutil.NewGitServer(t)
+	apiWork := gs.AddRepo(t, "acme/api")
+	gs.AddRepo(t, "acme/billing")
+	gs.AddRepo(t, "acme/docs-site")
+	ghBin, ghLog := testutil.FakeGH(t, `[{"nameWithOwner":"acme/api","description":"API"},{"nameWithOwner":"acme/billing","description":"Invoices and billing"},{"nameWithOwner":"acme/docs-site"}]`)
+
+	home := filepath.Join(root, "home")
+	e := &env{t: t, home: home, gs: gs, ghLog: ghLog,
+		vars: append(gs.Env(), "JALALARM_HOME="+home, "JM_CONTEXT=", "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))}
+	docs := filepath.Join(root, "docs")
+	testutil.WriteFile(t, filepath.Join(docs, "STYLE.md"), "Use tabs.\n")
+
+	// --- context and workspace
+	e.jm("context", "add", "org", "--docs", docs, "--remote", "github:acme", "--auto-approve-read", "acme/docs-*")
+	buf := make([]byte, 3)
+	rand.Read(buf)
+	ws := "e2e/" + hex.EncodeToString(buf)
+	slug := jm.Slug(ws)
+	out := e.jm("new", ws, "-c", "org", "-r", "api")
+	mustContain(t, "jm new", out, "ready")
+
+	var meta jm.Workspace
+	b, err := os.ReadFile(filepath.Join(home, "ws-meta", slug+".yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml.Unmarshal(b, &meta)
+	sb := meta.Sandbox
+	wsDir := filepath.Join(home, "ws", slug)
+	mcpName := "jm-" + (&jm.Home{Dir: home}).Hash()
+
+	var mcpCmd *exec.Cmd
+	t.Cleanup(func() {
+		if mcpCmd != nil && mcpCmd.Process != nil {
+			mcpCmd.Process.Kill()
+			mcpCmd.Wait()
+		}
+		e.cmd("rm", "--force", ws).Run()
+		exec.Command("sbx", "--no-input", "mcp", "rm", "--force", mcpName).Run()
+		exec.Command("sbx", "--no-input", "secret", "rm", "--force", "mcp:"+mcpName+":token:endpoint").Run()
+		exec.Command("sbx", "--no-input", "secret", "rm", "--force", "mcp:"+mcpName+":token").Run()
+	})
+
+	// --- the sandbox sees exactly what it should
+	got := inside(t, sb, `cd "$1" && cat CLAUDE.md | grep -c api/ && git -C api symbolic-ref --short HEAD && cat /ctx/org/STYLE.md &&
+(touch /ctx/org/x 2>/dev/null && echo docs-writable || echo docs-ro) &&
+(touch /jm/feed/x 2>/dev/null && echo feed-writable || echo feed-ro) &&
+(ssh-add -l >/dev/null 2>&1 && echo ssh-agent-available || echo no-ssh-agent)`, wsDir)
+	mustContain(t, "sandbox view", got, ws, "Use tabs.", "docs-ro", "feed-ro", "no-ssh-agent")
+
+	// --- sessions: two processes in one session
+	e.jm("run", ws, "agent", "-d", "--", "sleep", "600")
+	e.jm("run", ws, "agent", "-d", "--", "sleep", "601")
+	mustContain(t, "jm ls", e.jm("ls"), ws, "running", "agent(2)")
+
+	// --- jm mcp with answers from a pipe
+	mcpOut := &syncBuf{}
+	mcpCmd = e.cmd("mcp", "--port", fmt.Sprint(freePort(t)), "--answers-from-stdin")
+	mcpCmd.Stdout, mcpCmd.Stderr = mcpOut, mcpOut
+	answers, _ := mcpCmd.StdinPipe()
+	if err := mcpCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 60*time.Second, "jm mcp to serve", func() bool { return strings.Contains(mcpOut.String(), "serving") })
+
+	exec.Command("sbx", "cp", writeTemp(t, mcpClient), sb+":/tmp/mcp.sh").Run()
+
+	// list_repos through the gateway (catalog from the fake gh)
+	got = inside(t, sb, `sh /tmp/mcp.sh list_repos '{"query":"bill"}'`)
+	mustContain(t, "list_repos", got, "acme/billing")
+
+	// request_repo blocks until the user answers in jm mcp
+	type result struct {
+		out string
+		err error
+	}
+	resc := make(chan result, 1)
+	go func() {
+		o, err := exec.Command("sbx", "exec", sb, "sh", "/tmp/mcp.sh", "request_repo",
+			`{"repo":"billing","reason":"need invoice schema","mode":"write"}`).CombinedOutput()
+		resc <- result{string(o), err}
+	}()
+	waitFor(t, 40*time.Second, "approval prompt", func() bool {
+		s := mcpOut.String()
+		return strings.Contains(s, "need invoice schema") && strings.Contains(s, "[y]es")
+	})
+	io.WriteString(answers, "y\n")
+	r := <-resc
+	if r.err != nil {
+		t.Fatalf("request_repo: %v\n%s", r.err, r.out)
+	}
+	mustContain(t, "request_repo", r.out, `"status":"approved"`, filepath.Join(wsDir, "billing"))
+	inside(t, sb, `test -f "$1/billing/src.txt"`, wsDir)
+
+	// agents cannot request URLs or paths
+	got = inside(t, sb, `sh /tmp/mcp.sh request_repo '{"repo":"https://evil.example/x.git","reason":"x"}'`)
+	mustContain(t, "URL request", got, `"status":"failed"`)
+
+	// --- file-based request, auto-approved read-only by the context rule
+	inside(t, sb, `mkdir -p "$1/.jalalarm/requests" && printf 'repo: docs-site\nmode: read\nreason: style guide\n' > "$1/.jalalarm/requests/docs.yaml"`, wsDir)
+	waitFor(t, 60*time.Second, "file request", func() bool {
+		_, err := os.Stat(filepath.Join(wsDir, "_ref", "docs-site", "src.txt"))
+		return err == nil
+	})
+	got = inside(t, sb, `cat "$1"/.jalalarm/requests/results/*.txt; (touch "$1/_ref/docs-site/x" 2>/dev/null && echo ref-writable || echo ref-ro)`, wsDir)
+	mustContain(t, "request result", got, "status: approved", "ref-ro")
+
+	// --- the agent works in two repos
+	inside(t, sb, `set -e; cd "$1"
+for r in api billing; do (cd $r && echo "change for $r" > feature.txt && git add . && git commit -qm "feature in $r"); done
+echo wip > api/wip.txt`, wsDir)
+	mustContain(t, "status (dirty)", e.jm("status", ws), "api", "+1 commits", "1 uncommitted", "billing")
+	mustContain(t, "push refused", e.jmFail("push", ws), "uncommitted")
+	mustContain(t, "rm refused", e.jmFail("rm", ws), "unsaved work")
+	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
+	mustContain(t, "diff", e.jm("diff", ws), "b/api/feature.txt", "b/billing/feature.txt", "change for billing")
+
+	// --- push with linked PRs
+	out = e.jm("push", ws, "--pr")
+	mustContain(t, "push", out, "✓ api", "✓ billing", "https://github.com/acme/api/pull/7")
+	for _, repo := range []string{"acme/api", "acme/billing"} {
+		if gs.Branch(t, repo, ws) == "" {
+			t.Fatalf("branch %s missing on server repo %s", ws, repo)
+		}
+	}
+	calls := strings.Join(testutil.ReadLog(t, ghLog), "\n")
+	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ws, "pr create --repo acme/billing", "pr edit")
+	mustContain(t, "status (pushed)", e.jm("status", ws), "+1 commits")
+
+	// --- upstream moves; sync brings it into origin/main inside the sandbox
+	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")
+	testutil.Git(t, apiWork, "add", ".")
+	testutil.Git(t, apiWork, "commit", "-q", "-m", "upstream change")
+	testutil.Git(t, apiWork, "push", "-q", "origin", "main")
+	e.jm("repo", "sync", ws, "api")
+	got = inside(t, sb, `git -C "$1/api" log -1 --format=%s origin/main`, wsDir)
+	mustContain(t, "sync", got, "upstream change")
+
+	// --- sessions end, workspace goes away
+	e.jm("terminate", ws, "agent")
+	if s := e.jm("ls"); strings.Contains(s, "agent(") {
+		t.Fatalf("session still listed:\n%s", s)
+	}
+	e.jm("rm", ws)
+	if out, _ := exec.Command("sbx", "ls", "-q").Output(); strings.Contains(string(out), sb) {
+		t.Fatalf("sandbox %s still exists", sb)
+	}
+	if _, err := os.Stat(wsDir); !os.IsNotExist(err) {
+		t.Fatalf("workspace folder still exists")
+	}
+}
+
+func writeTemp(t *testing.T, content string) string {
+	p := filepath.Join(t.TempDir(), "mcp.sh")
+	if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+var _ = context.Background

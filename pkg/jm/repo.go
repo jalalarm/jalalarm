@@ -22,6 +22,24 @@ import (
 
 const mirrorTTL = 10 * time.Minute
 
+// remoteProtocols are the git transports host git may use for remote repos.
+// ext:: and file:: are never allowed for remotes: ext:: runs commands.
+// JM_GIT_PROTOCOLS overrides it (e.g. "ssh:https:http" for a local test server).
+func remoteProtocols() string {
+	if v := os.Getenv("JM_GIT_PROTOCOLS"); v != "" {
+		var keep []string
+		for _, p := range strings.Split(v, ":") {
+			if p == "ssh" || p == "https" || p == "http" || p == "git" {
+				keep = append(keep, p)
+			}
+		}
+		if len(keep) > 0 {
+			return strings.Join(keep, ":")
+		}
+	}
+	return "ssh:https"
+}
+
 func (m *Manager) mirrorDir(s RepoSource) string {
 	return m.Home.Path("mirrors", s.Host, s.FullName+".git")
 }
@@ -32,7 +50,7 @@ func (m *Manager) gitEnv(s RepoSource) []string {
 	if s.Kind == "local" {
 		env = append(env, "GIT_ALLOW_PROTOCOL=file")
 	} else {
-		env = append(env, "GIT_ALLOW_PROTOCOL=ssh:https")
+		env = append(env, "GIT_ALLOW_PROTOCOL="+remoteProtocols())
 	}
 	if s.Context != "" {
 		if c, err := m.Home.LoadContext(s.Context); err == nil && c.SSHKey != "" {
@@ -155,9 +173,9 @@ func (m *Manager) AddRepo(ctx context.Context, w *Workspace, ref string, o AddOp
 		}
 		// The clone is ours until the agent sees it, so configuring it here is safe.
 		g := func(args ...string) (string, error) { return m.git(ctx, env, append([]string{"-C", dest}, args...)...) }
-		if def, err := g("symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
-			e.DefaultBranch = strings.TrimPrefix(def, "origin/")
-		} else if def, err := g("rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+		// The branch clone checked out is the source's default; it also works
+		// for an empty repo, where HEAD has no commit yet.
+		if def, err := g("symbolic-ref", "--short", "-q", "HEAD"); err == nil {
 			e.DefaultBranch = def
 		}
 		if _, err := g("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+w.Name); err == nil {
@@ -168,8 +186,8 @@ func (m *Manager) AddRepo(ctx context.Context, w *Workspace, ref string, o AddOp
 		} else if _, err := g("switch", "--quiet", "-c", w.Name); err != nil {
 			return fail(err)
 		}
-		if e.Base, err = g("rev-parse", "HEAD"); err != nil {
-			e.Base = ""
+		if e.Base, err = g("rev-parse", "-q", "--verify", "HEAD"); err != nil {
+			e.Base = "" // empty repo: every commit is new
 		}
 		if src.Kind == "remote" {
 			_, _ = g("remote", "set-url", "origin", src.URL)
@@ -271,12 +289,16 @@ func (m *Manager) repoStatus(ctx context.Context, w *Workspace, e *RepoEntry) (R
 		return st, nil
 	}
 	p := m.sandboxPath(w, e)
-	base := e.Base
-	if base == "" {
-		base = "HEAD"
-	}
-	script := `cd "$1" && git rev-parse --abbrev-ref HEAD && git rev-parse HEAD && git rev-list --count "$2"..HEAD && git status --porcelain | wc -l`
-	out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c", script, "sh", p, base)
+	// Works for an empty repo too (no HEAD commit, empty base).
+	script := `cd "$1" || exit 1
+branch=$(git symbolic-ref --short -q HEAD || echo DETACHED)
+head=$(git rev-parse -q --verify HEAD || echo none)
+if [ "$head" = none ]; then ahead=0
+elif [ -n "$2" ]; then ahead=$(git rev-list --count "$2"..HEAD) || exit 1
+else ahead=$(git rev-list --count HEAD) || exit 1; fi
+dirty=$(git status --porcelain | wc -l) || exit 1
+echo "$branch $head $ahead $dirty"`
+	out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c", script, "sh", p, e.Base)
 	if err != nil {
 		return st, err
 	}
@@ -315,7 +337,7 @@ func (m *Manager) Diff(ctx context.Context, w *Workspace) error {
 		}
 		base := e.Base
 		if base == "" {
-			base = "HEAD"
+			base = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // empty tree: the repo started empty
 		}
 		// Tracked changes since base, then untracked files (diffed against /dev/null,
 		// without touching the agent's index).
@@ -357,6 +379,9 @@ func (m *Manager) SyncRepo(ctx context.Context, w *Workspace, name string) error
 		return err
 	}
 	if _, err := m.git(ctx, env, "-C", from, "bundle", "create", "--quiet", bundle, "--branches"); err != nil {
+		if strings.Contains(err.Error(), "empty bundle") {
+			return nil // the source has no commits yet: nothing to sync
+		}
 		return err
 	}
 	_ = os.Chmod(bundle, 0o644)
@@ -391,13 +416,19 @@ func (m *Manager) Push(ctx context.Context, w *Workspace, o PushOpts) ([]PushRes
 	for _, n := range o.Only {
 		only[n] = true
 	}
+	var todo []*RepoEntry
 	for _, name := range sortedRepoNames(w) {
 		e := w.Repos[name]
-		if e.Mode != "write" || len(only) > 0 && !only[name] {
-			continue
+		if e.Mode == "write" && (len(only) == 0 || only[name]) {
+			todo = append(todo, e)
 		}
-		res := PushResult{Repo: name}
-		if !o.Force {
+	}
+	// All or nothing: a feature spans repos, so check every repo before
+	// pushing any of them.
+	if !o.Force {
+		blocked := false
+		for _, e := range todo {
+			res := PushResult{Repo: e.Name}
 			st, err := m.repoStatus(ctx, w, e)
 			switch {
 			case err != nil:
@@ -405,13 +436,21 @@ func (m *Manager) Push(ctx context.Context, w *Workspace, o PushOpts) ([]PushRes
 			case st.Dirty > 0:
 				res.Err = fmt.Errorf("%d uncommitted files: ask the agent to commit, or use --force", st.Dirty)
 			}
-			if res.Err != nil {
-				results = append(results, res)
-				continue
-			}
+			blocked = blocked || res.Err != nil
+			results = append(results, res)
 		}
-		res = m.pushOne(ctx, w, e, o)
-		results = append(results, res)
+		if blocked {
+			for i := range results {
+				if results[i].Err == nil {
+					results[i].Note = "not pushed: other repos are not ready"
+				}
+			}
+			return results, nil
+		}
+		results = nil
+	}
+	for _, e := range todo {
+		results = append(results, m.pushOne(ctx, w, e, o))
 	}
 	if err := m.save(w); err != nil {
 		return results, err
@@ -466,7 +505,7 @@ func (m *Manager) pushOne(ctx context.Context, w *Workspace, e *RepoEntry, o Pus
 				return res
 			}
 			target = u
-			penv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=ssh:https"}
+			penv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=" + remoteProtocols()}
 		}
 	}
 	res.Target = target

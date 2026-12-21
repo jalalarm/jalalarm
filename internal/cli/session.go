@@ -84,6 +84,7 @@ func (a *app) cmdTerminate() *cobra.Command {
 
 func (a *app) cmdMCP() *cobra.Command {
 	var port int
+	var stdinAnswers bool
 	c := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the jm tools to agents and approve their repo requests (foreground)",
@@ -99,7 +100,7 @@ y (write), r (read-only), n (deny) or s (later). Ctrl-C stops it.`,
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			var in io.Reader
-			if term.IsTerminal(int(os.Stdin.Fd())) {
+			if stdinAnswers || term.IsTerminal(int(os.Stdin.Fd())) {
 				in = os.Stdin
 			}
 			m.Out = os.Stdout
@@ -107,6 +108,8 @@ y (write), r (read-only), n (deny) or s (later). Ctrl-C stops it.`,
 		},
 	}
 	c.Flags().IntVar(&port, "port", 7777, "preferred port (a free one is used if busy)")
+	c.Flags().BoolVar(&stdinAnswers, "answers-from-stdin", false, "read approval answers from stdin even if it is not a terminal (automation, tests)")
+	_ = c.Flags().MarkHidden("answers-from-stdin")
 	return c
 }
 

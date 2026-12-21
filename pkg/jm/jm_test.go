@@ -99,6 +99,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { removeTree(h.Dir) }) // read-only _ref clones block t.TempDir cleanup
 	fe := &fakeEngine{}
 	return &Manager{Home: h, Engine: fe, R: ExecRunner{}}, fe
 }

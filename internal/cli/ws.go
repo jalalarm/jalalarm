@@ -223,7 +223,11 @@ func (a *app) cmdPush() *cobra.Command {
 					failed = true
 					fmt.Printf("✗ %-14s %v\n", r.Repo, r.Err)
 				case r.Note != "":
-					fmt.Printf("- %-14s %s\n", r.Repo, r.Note)
+					line := fmt.Sprintf("- %-14s %s", r.Repo, r.Note)
+					if r.PR != "" {
+						line += "  " + r.PR
+					}
+					fmt.Println(line)
 				default:
 					line := fmt.Sprintf("✓ %-14s %s → %s", r.Repo, short(r.Commit), r.Target)
 					if r.PR != "" {
@@ -236,7 +240,12 @@ func (a *app) cmdPush() *cobra.Command {
 				return err
 			}
 			if failed {
-				return fmt.Errorf("some repos were not pushed")
+				for _, r := range res {
+					if strings.HasPrefix(r.Note, "not pushed") {
+						return fmt.Errorf("nothing was pushed: every repo must be ready first")
+					}
+				}
+				return fmt.Errorf("some repos failed to push")
 			}
 			return nil
 		},
