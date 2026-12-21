@@ -1,0 +1,493 @@
+package jm
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Security model for host-side git:
+//   - The host never runs git inside a workspace clone after creating it:
+//     the agent controls its .git/config and hooks, which could run code on
+//     the host. Status, diff and sync run inside the sandbox instead.
+//   - The only host access to a clone is `git fetch <clone>` from a
+//     host-owned bare repo (out/), which runs upload-pack and ignores the
+//     clone's hooks.
+//   - Clones copy objects (--no-hardlinks), so an agent cannot alter the
+//     shared mirror through a hardlinked file.
+
+const mirrorTTL = 10 * time.Minute
+
+func (m *Manager) mirrorDir(s RepoSource) string {
+	return m.Home.Path("mirrors", s.Host, s.FullName+".git")
+}
+
+// gitEnv is the environment for host git talking to a source.
+func (m *Manager) gitEnv(s RepoSource) []string {
+	env := []string{"GIT_TERMINAL_PROMPT=0"}
+	if s.Kind == "local" {
+		env = append(env, "GIT_ALLOW_PROTOCOL=file")
+	} else {
+		env = append(env, "GIT_ALLOW_PROTOCOL=ssh:https")
+	}
+	if s.Context != "" {
+		if c, err := m.Home.LoadContext(s.Context); err == nil && c.SSHKey != "" {
+			env = append(env, "GIT_SSH_COMMAND=ssh -i '"+strings.ReplaceAll(c.SSHKey, "'", "")+"' -o IdentitiesOnly=yes")
+		}
+	}
+	return env
+}
+
+func (m *Manager) git(ctx context.Context, env []string, args ...string) (string, error) {
+	return m.R.Output(ctx, Cmd{Name: "git", Args: args, Env: env, Dir: m.Home.Dir})
+}
+
+// EnsureMirror creates or refreshes the bare mirror of a remote source.
+func (m *Manager) EnsureMirror(ctx context.Context, s RepoSource, refresh bool) (string, error) {
+	dir := m.mirrorDir(s)
+	unlock, err := m.Home.Lock("mirror:" + dir)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	stamp := filepath.Join(dir, "jm-fetched")
+	env := m.gitEnv(s)
+	if !fileExists(dir) {
+		m.logf("mirroring %s ...", s.URL)
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return "", err
+		}
+		if _, err := m.git(ctx, env, "clone", "--mirror", "--", s.URL, dir); err != nil {
+			_ = os.RemoveAll(dir)
+			return "", err
+		}
+	} else if st, err := os.Stat(stamp); refresh || err != nil || time.Since(st.ModTime()) > mirrorTTL {
+		m.logf("fetching %s ...", s.URL)
+		if _, err := m.git(ctx, env, "-C", dir, "fetch", "--prune", "--quiet"); err != nil {
+			return "", err
+		}
+	} else {
+		return dir, nil
+	}
+	return dir, os.WriteFile(stamp, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
+}
+
+// AddOpts are the options of jm repo add.
+type AddOpts struct {
+	As   string
+	Mode string // write (default) | read
+	Refs RefOptions
+}
+
+// AddRepo clones a repo into the workspace on branch <ws>, or a read-only
+// shallow reference into _ref/.
+func (m *Manager) AddRepo(ctx context.Context, w *Workspace, ref string, o AddOpts) (*RepoEntry, error) {
+	ctxs, err := m.Contexts(w)
+	if err != nil {
+		return nil, err
+	}
+	src, err := ResolveRef(ref, ctxs, o.Refs)
+	if err != nil {
+		return nil, err
+	}
+	mode := o.Mode
+	if mode == "" {
+		mode = "write"
+	}
+	if mode != "write" && mode != "read" {
+		return nil, fmt.Errorf("mode must be write or read")
+	}
+	name := o.As
+	if name == "" {
+		name = src.DefaultName()
+	}
+	if err := validName("repo", name); err != nil || name == "_ref" || name == HomeDirName {
+		return nil, fmt.Errorf("invalid repo folder name %q (use --as)", name)
+	}
+
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	// Reload under the lock: jm mcp may add repos concurrently.
+	if fresh, err := m.Load(w.Name); err == nil {
+		*w = *fresh
+	}
+	if e, ok := w.Repos[name]; ok {
+		if e.Source.String() == src.String() && (e.Mode == mode || e.Mode == "write") {
+			return e, nil
+		}
+		return nil, fmt.Errorf("%s already exists in %s (from %s); use --as", name, w.Name, e.Source)
+	}
+
+	from := src.Path
+	if src.Kind == "remote" {
+		if from, err = m.EnsureMirror(ctx, src, false); err != nil {
+			return nil, err
+		}
+	}
+	e := &RepoEntry{Name: name, Mode: mode, Source: src}
+	dest := filepath.Join(m.WSDir(w.Slug), e.Rel())
+	if fileExists(dest) {
+		return nil, fmt.Errorf("%s already exists", dest)
+	}
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file"}
+	fail := func(err error) (*RepoEntry, error) {
+		_ = removeTree(dest)
+		return nil, err
+	}
+
+	if mode == "read" {
+		if _, err := m.git(ctx, env, "clone", "--quiet", "--depth", "1", "--", "file://"+from, dest); err != nil {
+			return fail(err)
+		}
+		if err := makeReadOnly(dest); err != nil {
+			return fail(err)
+		}
+	} else {
+		if _, err := m.git(ctx, env, "clone", "--quiet", "--no-hardlinks", "--", from, dest); err != nil {
+			return fail(err)
+		}
+		// The clone is ours until the agent sees it, so configuring it here is safe.
+		g := func(args ...string) (string, error) { return m.git(ctx, env, append([]string{"-C", dest}, args...)...) }
+		if def, err := g("symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
+			e.DefaultBranch = strings.TrimPrefix(def, "origin/")
+		} else if def, err := g("rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+			e.DefaultBranch = def
+		}
+		if _, err := g("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+w.Name); err == nil {
+			_, err = g("switch", "--quiet", w.Name)
+			if err != nil {
+				return fail(err)
+			}
+		} else if _, err := g("switch", "--quiet", "-c", w.Name); err != nil {
+			return fail(err)
+		}
+		if e.Base, err = g("rev-parse", "HEAD"); err != nil {
+			e.Base = ""
+		}
+		if src.Kind == "remote" {
+			_, _ = g("remote", "set-url", "origin", src.URL)
+		}
+		_, _ = g("config", "user.name", "jm agent ("+w.Name+")")
+		_, _ = g("config", "user.email", "agent@jalalarm.invalid")
+	}
+	w.Repos[name] = e
+	if err := m.save(w); err != nil {
+		return nil, err
+	}
+	m.logf("added %s → %s (%s)", src, dest, mode)
+	_ = m.WriteAgentDocs(w)
+	return e, nil
+}
+
+func makeReadOnly(dir string) error {
+	return filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return err
+		}
+		return os.Chmod(p, info.Mode().Perm()&^0o222)
+	})
+}
+
+// RemoveRepo deletes a repo folder; without force it refuses unsaved work.
+func (m *Manager) RemoveRepo(ctx context.Context, w *Workspace, name string, force bool) error {
+	e, ok := w.Repos[name]
+	if !ok {
+		return fmt.Errorf("%s has no repo %q", w.Name, name)
+	}
+	if !force && e.Mode == "write" {
+		st, err := m.repoStatus(ctx, w, e)
+		if err != nil {
+			return fmt.Errorf("cannot check %s (%v); use --force", name, err)
+		}
+		if st.Unsaved() {
+			return fmt.Errorf("unsaved work: %s; use --force", st.Summary())
+		}
+	}
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := removeTree(filepath.Join(m.WSDir(w.Slug), e.Rel())); err != nil {
+		return err
+	}
+	_ = os.RemoveAll(filepath.Join(m.metaDir(w.Slug), "out", name+".git"))
+	delete(w.Repos, name)
+	if err := m.save(w); err != nil {
+		return err
+	}
+	return m.WriteAgentDocs(w)
+}
+
+// RepoStatus is the state of one workspace repo, read inside the sandbox.
+type RepoStatus struct {
+	Repo      *RepoEntry
+	Branch    string
+	Head      string
+	Ahead     int // commits since Base
+	Dirty     int // uncommitted files
+	Err       error
+	Unpushed  bool
+	BranchErr bool
+}
+
+func (s RepoStatus) Unsaved() bool {
+	return s.Repo.Mode == "write" && (s.Err != nil || s.Dirty > 0 || s.Unpushed)
+}
+
+func (s RepoStatus) Summary() string {
+	if s.Err != nil {
+		return fmt.Sprintf("%s: %v", s.Repo.Name, s.Err)
+	}
+	if s.Repo.Mode == "read" {
+		return fmt.Sprintf("%-14s read-only reference (%s)", s.Repo.Name, s.Repo.Source)
+	}
+	parts := []string{fmt.Sprintf("%-14s %s", s.Repo.Name, s.Branch)}
+	parts = append(parts, fmt.Sprintf("+%d commits", s.Ahead))
+	if s.Dirty > 0 {
+		parts = append(parts, fmt.Sprintf("%d uncommitted", s.Dirty))
+	}
+	if s.Unpushed {
+		parts = append(parts, "not pushed")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// sandboxPath is a repo's path inside the sandbox (same as on the host).
+func (m *Manager) sandboxPath(w *Workspace, e *RepoEntry) string {
+	return filepath.Join(m.WSDir(w.Slug), e.Rel())
+}
+
+func (m *Manager) repoStatus(ctx context.Context, w *Workspace, e *RepoEntry) (RepoStatus, error) {
+	st := RepoStatus{Repo: e}
+	if e.Mode == "read" {
+		return st, nil
+	}
+	p := m.sandboxPath(w, e)
+	base := e.Base
+	if base == "" {
+		base = "HEAD"
+	}
+	script := `cd "$1" && git rev-parse --abbrev-ref HEAD && git rev-parse HEAD && git rev-list --count "$2"..HEAD && git status --porcelain | wc -l`
+	out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c", script, "sh", p, base)
+	if err != nil {
+		return st, err
+	}
+	f := strings.Fields(out)
+	if len(f) < 4 {
+		return st, fmt.Errorf("unexpected status output from sandbox: %q", out)
+	}
+	st.Branch, st.Head = f[0], f[1]
+	st.Ahead, _ = strconv.Atoi(f[2])
+	st.Dirty, _ = strconv.Atoi(f[3])
+	st.Unpushed = st.Head != e.Base && st.Head != e.Pushed && st.Ahead > 0
+	return st, nil
+}
+
+// Status reads every repo's state inside the sandbox.
+func (m *Manager) Status(ctx context.Context, w *Workspace) ([]RepoStatus, error) {
+	var out []RepoStatus
+	for _, name := range sortedRepoNames(w) {
+		e := w.Repos[name]
+		st, err := m.repoStatus(ctx, w, e)
+		if err != nil {
+			st.Err = err
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+// Diff prints the combined diff (commits since base plus uncommitted) of
+// every write repo, computed inside the sandbox.
+func (m *Manager) Diff(ctx context.Context, w *Workspace) error {
+	for _, name := range sortedRepoNames(w) {
+		e := w.Repos[name]
+		if e.Mode != "write" {
+			continue
+		}
+		base := e.Base
+		if base == "" {
+			base = "HEAD"
+		}
+		// Tracked changes since base, then untracked files (diffed against /dev/null,
+		// without touching the agent's index).
+		script := `cd "$1" || exit 1
+git -c color.ui=always --no-pager diff --src-prefix="a/$2/" --dst-prefix="b/$2/" "$3"
+git ls-files --others --exclude-standard | while IFS= read -r f; do
+  git -c color.ui=always --no-pager diff --no-index --src-prefix="a/$2/" --dst-prefix="b/$2/" -- /dev/null "$f"
+done
+true`
+		if err := m.Engine.Exec(ctx, w.Sandbox, ExecOpts{Interactive: true}, "sh", "-c", script, "sh", m.sandboxPath(w, e), e.Name, base); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SyncRepo refreshes the source and fetches it into the clone's origin/*.
+// The host writes a bundle to the read-only feed mount; the fetch itself
+// runs inside the sandbox.
+func (m *Manager) SyncRepo(ctx context.Context, w *Workspace, name string) error {
+	e, ok := w.Repos[name]
+	if !ok {
+		return fmt.Errorf("%s has no repo %q", w.Name, name)
+	}
+	if e.Mode != "write" {
+		return fmt.Errorf("%s is a read-only reference; remove and add it again to refresh", name)
+	}
+	from := e.Source.Path
+	env := m.gitEnv(e.Source)
+	if e.Source.Kind == "remote" {
+		var err error
+		if from, err = m.EnsureMirror(ctx, e.Source, true); err != nil {
+			return err
+		}
+		env = []string{"GIT_TERMINAL_PROMPT=0"}
+	}
+	bundle := filepath.Join(m.feedDir(w.Slug), name+".bundle")
+	if err := os.MkdirAll(filepath.Dir(bundle), 0o755); err != nil {
+		return err
+	}
+	if _, err := m.git(ctx, env, "-C", from, "bundle", "create", "--quiet", bundle, "--branches"); err != nil {
+		return err
+	}
+	_ = os.Chmod(bundle, 0o644)
+	inside := filepath.Join(FeedMount, name+".bundle")
+	_, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "git", "-C", m.sandboxPath(w, e), "fetch", "--quiet", "--prune", inside, "+refs/heads/*:refs/remotes/origin/*")
+	return err
+}
+
+// PushOpts are the options of jm push.
+type PushOpts struct {
+	PR        bool
+	Upstream  bool
+	Force     bool // push even with uncommitted changes
+	ForcePush bool // allow non-fast-forward (git push --force-with-lease)
+	Only      []string
+}
+
+// PushResult is the outcome for one repo.
+type PushResult struct {
+	Repo   string
+	Target string
+	Commit string
+	PR     string
+	Note   string
+	Err    error
+}
+
+// Push sends branch <ws> of every write repo back to its source.
+func (m *Manager) Push(ctx context.Context, w *Workspace, o PushOpts) ([]PushResult, error) {
+	var results []PushResult
+	only := map[string]bool{}
+	for _, n := range o.Only {
+		only[n] = true
+	}
+	for _, name := range sortedRepoNames(w) {
+		e := w.Repos[name]
+		if e.Mode != "write" || len(only) > 0 && !only[name] {
+			continue
+		}
+		res := PushResult{Repo: name}
+		if !o.Force {
+			st, err := m.repoStatus(ctx, w, e)
+			switch {
+			case err != nil:
+				res.Err = fmt.Errorf("cannot check status: %v (use --force)", err)
+			case st.Dirty > 0:
+				res.Err = fmt.Errorf("%d uncommitted files: ask the agent to commit, or use --force", st.Dirty)
+			}
+			if res.Err != nil {
+				results = append(results, res)
+				continue
+			}
+		}
+		res = m.pushOne(ctx, w, e, o)
+		results = append(results, res)
+	}
+	if err := m.save(w); err != nil {
+		return results, err
+	}
+	if o.PR {
+		m.openPRs(ctx, w, results)
+		if err := m.save(w); err != nil {
+			return results, err
+		}
+	}
+	return results, nil
+}
+
+func (m *Manager) pushOne(ctx context.Context, w *Workspace, e *RepoEntry, o PushOpts) PushResult {
+	res := PushResult{Repo: e.Name}
+	out := filepath.Join(m.metaDir(w.Slug), "out", e.Name+".git")
+	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=file"}
+	if !fileExists(out) {
+		if _, err := m.git(ctx, env, "init", "--quiet", "--bare", out); err != nil {
+			res.Err = err
+			return res
+		}
+	}
+	clone := filepath.Join(m.WSDir(w.Slug), e.Rel())
+	ref := "refs/heads/" + w.Name
+	if _, err := m.git(ctx, env, "-C", out, "-c", "safe.directory="+clone, "-c", "protocol.file.allow=always",
+		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", clone, "+"+ref+":"+ref); err != nil {
+		res.Err = fmt.Errorf("read branch %s from workspace: %w", w.Name, err)
+		return res
+	}
+	head, err := m.git(ctx, env, "-C", out, "rev-parse", ref)
+	if err != nil {
+		res.Err = err
+		return res
+	}
+	res.Commit = head
+	if head == e.Base {
+		res.Note = "no new commits"
+		return res
+	}
+	if head == e.Pushed {
+		res.Note = "already pushed"
+		return res
+	}
+	target, penv := e.Source.URL, m.gitEnv(e.Source)
+	if e.Source.Kind == "local" {
+		target = e.Source.Path
+		if o.Upstream {
+			u, err := m.git(ctx, nil, "-C", e.Source.Path, "remote", "get-url", "origin")
+			if err != nil {
+				res.Err = fmt.Errorf("%s has no origin remote", e.Source.Path)
+				return res
+			}
+			target = u
+			penv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=ssh:https"}
+		}
+	}
+	res.Target = target
+	args := []string{"-C", out, "push", "--quiet"}
+	if o.ForcePush {
+		args = append(args, "--force-with-lease")
+	}
+	args = append(args, "--", target, ref+":"+ref)
+	if _, err := m.git(ctx, penv, args...); err != nil {
+		res.Err = err
+		return res
+	}
+	e.Pushed = head
+	return res
+}
+
+func sortedRepoNames(w *Workspace) []string {
+	names := make([]string, 0, len(w.Repos))
+	for n := range w.Repos {
+		names = append(names, n)
+	}
+	sortStrings(names)
+	return names
+}
