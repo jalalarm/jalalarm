@@ -552,3 +552,36 @@ func TestServeSingleInstance(t *testing.T) {
 	go m.Serve(ctx2, ServeOpts{Port: port + 1, Out: out2})
 	waitFor(t, "re-register", func() bool { return strings.Contains(out2.String(), "registering") })
 }
+
+func TestAttachContext(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := remoteSetup(t)
+	w, err := m.New(ctx, NewOpts{Name: "late"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SubmitRequest(ctx, w, "billing", "write", "x", "mcp"); err == nil {
+		t.Fatal("request resolved without a context")
+	}
+	if _, err := m.AttachContext(w, "nope"); err == nil {
+		t.Error("missing context attached")
+	}
+	if _, err := m.AttachContext(w, "org"); err != nil {
+		t.Fatal(err)
+	}
+	m.AttachContext(w, "org") // idempotent
+	w, _ = m.Load("late")
+	if len(w.Contexts) != 1 {
+		t.Errorf("contexts: %v", w.Contexts)
+	}
+	r, err := m.SubmitRequest(ctx, w, "billing", "write", "x", "mcp")
+	if err != nil || r.Status != ReqPending || r.Repo != "github.com/acme/billing" {
+		t.Fatalf("after attach: %+v %v", r, err)
+	}
+	if err := m.DetachContext(w, "org"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SubmitRequest(ctx, w, "api", "write", "x", "mcp"); err == nil {
+		t.Error("request resolved after detach")
+	}
+}

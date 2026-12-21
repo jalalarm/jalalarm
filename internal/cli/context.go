@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 
@@ -140,6 +141,42 @@ func (a *app) cmdContext() *cobra.Command {
 		},
 	})
 
+	c.AddCommand(&cobra.Command{
+		Use:   "attach <ws> <name>...",
+		Short: "Add contexts to an existing workspace (remote and auto-approve apply at once)",
+		Example: `  jm context add org --remote github:acme
+  jm context attach test1 org`,
+		Args: cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, w, err := a.withWS(args[0])
+			if err != nil {
+				return err
+			}
+			for _, n := range args[1:] {
+				docs, err := m.AttachContext(w, n)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("%s now uses context %s\n", w.Name, n)
+				if docs {
+					fmt.Fprintf(os.Stderr, "note: docs of %s are not mounted: sbx fixes mounts when the sandbox is created (new workspaces get them)\n", n)
+				}
+			}
+			return nil
+		},
+	})
+	c.AddCommand(&cobra.Command{
+		Use:   "detach <ws> <name>",
+		Short: "Remove a context from a workspace (its repos stay)",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, w, err := a.withWS(args[0])
+			if err != nil {
+				return err
+			}
+			return m.DetachContext(w, args[1])
+		},
+	})
 	c.AddCommand(&cobra.Command{
 		Use:   "use <name>",
 		Short: "Set the default context (use \"\" to clear)",

@@ -349,3 +349,57 @@ func freePort() (int, error) {
 	defer l.Close()
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
+
+// AttachContext adds a context to an existing workspace: its remote and
+// auto-approve rules apply at once (jm mcp reads them on every call). Its
+// docs folder cannot be mounted later, because sbx fixes mounts at creation.
+func (m *Manager) AttachContext(w *Workspace, name string) (docsSkipped bool, err error) {
+	c, err := m.Home.LoadContext(name)
+	if err != nil {
+		return false, err
+	}
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	if fresh, err := m.Load(w.Name); err == nil {
+		*w = *fresh
+	}
+	for _, n := range w.Contexts {
+		if n == name {
+			return false, nil
+		}
+	}
+	w.Contexts = append(w.Contexts, name)
+	if err := m.save(w); err != nil {
+		return false, err
+	}
+	return c.Docs != "", m.WriteAgentDocs(w)
+}
+
+// DetachContext removes a context from a workspace. Repos already added stay.
+func (m *Manager) DetachContext(w *Workspace, name string) error {
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if fresh, err := m.Load(w.Name); err == nil {
+		*w = *fresh
+	}
+	var keep []string
+	for _, n := range w.Contexts {
+		if n != name {
+			keep = append(keep, n)
+		}
+	}
+	if len(keep) == len(w.Contexts) {
+		return fmt.Errorf("%s does not use context %q", w.Name, name)
+	}
+	w.Contexts = keep
+	if err := m.save(w); err != nil {
+		return err
+	}
+	return m.WriteAgentDocs(w)
+}
