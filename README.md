@@ -6,7 +6,7 @@ Each feature gets one workspace: one sandbox plus one folder holding a clone of 
 ```sh
 go install ./cmd/jm          # or: go build -o ~/bin/jm ./cmd/jm
 sbx login                    # once
-jm auth claude               # paste the token from `claude setup-token` (stored in sbx secrets)
+jm auth claude               # paste the token from `claude setup-token`; jm run passes it to claude
 
 jm context add org --docs ~/acme-docs --remote github:acme --auto-approve 'acme/lib-*'
 jm context use org
@@ -35,7 +35,7 @@ jm rm feature/123
 | `jm status <ws>` / `jm diff <ws>` | status and diff across all repos |
 | `jm push <ws> [--pr] [--upstream]` | push branch `<ws>` back to each repo's source, optionally open linked PRs |
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
-| `jm auth claude/codex` | store agent credentials as sbx secrets |
+| `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
 | `jm cache prune` | remove unused mirrors |
 | `--home`, `--host user@server`, `-c` | global flags |
 
@@ -59,7 +59,8 @@ Repo references can be a local path, any ssh/https git URL, `github:owner/repo`,
 
 ## Security model
 
-- **Credentials stay on the host.** The sandbox gets no ssh keys, git credentials or host env. Agent API credentials come from sbx secrets, which the sbx proxy injects.
+- **Credentials stay on the host.** The sandbox gets no ssh keys, git credentials or host env. `jm new` refuses to run while sbx would forward the host ssh-agent.
+- **Claude auth:** the one deliberate exception is the `claude setup-token` token (`jm auth claude`). It's stored in `<home>/run` (0600) and passed to `claude` processes as `CLAUDE_CODE_OAUTH_TOKEN` over stdin, never on a host command line. The agent can read it, because sbx's proxy doesn't intercept api.anthropic.com. It only allows inference and is revocable. To keep the credential out of the sandbox entirely, use `jm auth claude --api-key`, which stores the key in sbx secrets for the proxy to inject.
 - **The host never runs git inside a workspace clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and sync run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
 - **Agent requests accept names only**, never URLs or paths, and are checked against context remotes. Approvals are stored outside the mount, so an agent can't approve itself.
 

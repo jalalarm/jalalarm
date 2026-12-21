@@ -3,6 +3,7 @@ package jm
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -60,14 +61,30 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 		}
 		dir += "/" + o.Dir
 	}
-	var args []string
+	var tmux []string
 	if m.hasSession(ctx, w, session) {
-		args = []string{"tmux", "new-window", "-t", "=" + session + ":", "-c", dir, "--"}
+		tmux = []string{"tmux", "new-window", "-t", "=" + session + ":", "-c", dir}
 	} else {
-		args = []string{"tmux", "new-session", "-d", "-s", session, "-c", dir, "--"}
+		tmux = []string{"tmux", "new-session", "-d", "-s", session, "-c", dir}
 	}
-	args = append(args, argv...)
-	if _, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, args...); err != nil {
+	opts := ExecOpts{}
+	args := append(append(tmux, "--"), argv...)
+	if filepath.Base(argv[0]) == "claude" {
+		tok, err := m.ClaudeToken()
+		if err != nil {
+			return err
+		}
+		if tok == "" {
+			m.logf("note: no Claude token for this home; run `jm auth claude`, or use /login inside claude")
+		} else {
+			// The token goes over stdin, never into a host command line (ps
+			// shows every user's arguments). Inside the sandbox the agent can
+			// read it anyway: that is the accepted cost of a subscription token.
+			args = claudeArgs(tmux, argv)
+			opts.Stdin = strings.NewReader(tok + "\n")
+		}
+	}
+	if _, err := m.Engine.Output(ctx, w.Sandbox, opts, args...); err != nil {
 		return err
 	}
 	if o.Detach {
@@ -119,4 +136,14 @@ func (m *Manager) Sessions(ctx context.Context, w *Workspace) ([]SessionInfo, er
 		res = append(res, SessionInfo{Name: f[0], Windows: n, Attached: a > 0})
 	}
 	return res, nil
+}
+
+// claudeArgs wraps a tmux command so a token read from stdin is added as
+// -e CLAUDE_CODE_OAUTH_TOKEN=... right after the tmux subcommand.
+func claudeArgs(tmux, argv []string) []string {
+	script := `IFS= read -r t; sub=$1; shift; exec tmux "$sub" -e "CLAUDE_CODE_OAUTH_TOKEN=$t" "$@"`
+	args := []string{"sh", "-c", script, "sh"}
+	args = append(args, tmux[1:]...) // drop "tmux"
+	args = append(args, "--")
+	return append(args, argv...)
 }

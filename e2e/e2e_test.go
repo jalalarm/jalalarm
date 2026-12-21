@@ -295,6 +295,22 @@ echo wip > api/wip.txt`, wsDir)
 	got = inside(t, sb, `git -C "$1/api" log -1 --format=%s origin/main`, wsDir)
 	mustContain(t, "sync", got, "upstream change")
 
+	// --- Claude token: jm run passes the setup-token to a command named claude.
+	// A stand-in "claude" script keeps the window open so its env can be read.
+	const tok = "sk-ant-oat01-E2E-DUMMY"
+	if err := os.WriteFile(filepath.Join(home, "run", "claude-oauth-token"), []byte(tok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inside(t, sb, `mkdir -p /tmp/fake && printf '#!/bin/sh\nsleep 600\n' > /tmp/fake/claude && chmod +x /tmp/fake/claude`)
+	e.jm("run", ws, "cl", "-d", "--", "/tmp/fake/claude")
+	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
+	mustContain(t, "claude token env", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
+	got = inside(t, sb, `pid=$(tmux list-panes -t =agent -F '#{pane_pid}' | head -1); tr '\0' '\n' < /proc/$pid/environ | grep -c '^CLAUDE_CODE_OAUTH_TOKEN=' || true`)
+	if strings.TrimSpace(got) != "0" {
+		t.Fatalf("token leaked into a non-claude window: %s", got)
+	}
+	e.jm("terminate", ws, "cl")
+
 	// --- sessions end, workspace goes away
 	e.jm("terminate", ws, "agent")
 	if s := e.jm("ls"); strings.Contains(s, "agent(") {

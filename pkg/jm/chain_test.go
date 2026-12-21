@@ -408,8 +408,12 @@ type sessEngine struct {
 	calls []string
 }
 
-func (s *sessEngine) Output(_ context.Context, _ string, _ ExecOpts, argv ...string) (string, error) {
+func (s *sessEngine) Output(_ context.Context, _ string, o ExecOpts, argv ...string) (string, error) {
 	line := strings.Join(argv, " ")
+	if o.Stdin != nil {
+		b, _ := io.ReadAll(o.Stdin)
+		line += " <stdin:" + strings.TrimSpace(string(b)) + ">"
+	}
 	s.mu.Lock()
 	s.calls = append(s.calls, line)
 	s.mu.Unlock()
@@ -465,6 +469,41 @@ func TestSessions(t *testing.T) {
 	ss, _ := m.Sessions(ctx, w)
 	if len(ss) != 2 || ss[0].Windows != 2 || !ss[0].Attached {
 		t.Errorf("sessions: %+v", ss)
+	}
+
+	// Claude gets the setup-token through stdin, never in an argument.
+	if err := m.SetClaudeToken("sk-ant-api03-not-a-setup-token"); err == nil {
+		t.Error("API key accepted as setup-token")
+	}
+	const tok = "sk-ant-oat01-TESTTOKEN"
+	if err := m.SetClaudeToken(tok); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := os.Stat(m.claudeTokenPath()); st.Mode().Perm() != 0o600 {
+		t.Errorf("token file mode %v", st.Mode().Perm())
+	}
+	se.calls = nil
+	m.Run(ctx, w, "main", []string{"claude", "--resume"}, RunOpts{Detach: true})
+	m.Run(ctx, w, "main", []string{"bash"}, RunOpts{Detach: true})
+	var claudeCall, bashCall string
+	for _, c := range se.calls {
+		if strings.Contains(c, "-- claude") {
+			claudeCall = c
+		}
+		if strings.Contains(c, "-- bash") {
+			bashCall = c
+		}
+	}
+	want := `sh -c IFS= read -r t; sub=$1; shift; exec tmux "$sub" -e "CLAUDE_CODE_OAUTH_TOKEN=$t" "$@" sh new-window -t =main: -c ` + dir + " -- claude --resume <stdin:" + tok + ">"
+	if claudeCall != want {
+		t.Errorf("claude run:\n got %s\nwant %s", claudeCall, want)
+	}
+	if strings.Contains(bashCall, tok) || strings.Contains(bashCall, "<stdin") {
+		t.Errorf("token given to a non-claude command: %s", bashCall)
+	}
+	m.RemoveClaudeToken()
+	if tok, _ := m.ClaudeToken(); tok != "" {
+		t.Error("token not removed")
 	}
 }
 

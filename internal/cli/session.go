@@ -114,24 +114,104 @@ y (write), r (read-only), n (deny) or s (later). Ctrl-C stops it.`,
 }
 
 func (a *app) cmdAuth() *cobra.Command {
-	c := &cobra.Command{Use: "auth", Short: "Store agent credentials in sbx secrets (never in a sandbox env)"}
-	c.AddCommand(&cobra.Command{
+	c := &cobra.Command{Use: "auth", Short: "Store agent credentials"}
+	var apiKey, remove bool
+	claude := &cobra.Command{
 		Use:   "claude",
-		Short: "Store a Claude token from `claude setup-token`",
-		Args:  cobra.NoArgs,
+		Short: "Store a Claude subscription token from `claude setup-token`",
+		Long: `Stores a token from ` + "`claude setup-token`" + ` in <home>/run (mode 0600). jm run passes
+it to claude as CLAUDE_CODE_OAUTH_TOKEN, sent over stdin so it never appears in
+a host command line. The agent inside the sandbox can read it: sbx cannot hide
+it, because its proxy does not intercept api.anthropic.com. The token only
+allows inference and can be revoked at claude.ai.
+
+--api-key stores an Anthropic API key in sbx secrets instead. The sbx proxy
+injects it, so it never enters the sandbox; it is billed per API use.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return a.storeSecret(cmd.Context(), "anthropic", "Run `claude setup-token` in another terminal and paste the token")
+			m, err := a.manager()
+			if err != nil {
+				return err
+			}
+			if remove {
+				if err := m.RemoveClaudeToken(); err != nil {
+					return err
+				}
+				fmt.Fprintln(os.Stderr, "removed the Claude token of", m.Home.Dir)
+				return nil
+			}
+			if apiKey {
+				return a.storeSecret(cmd.Context(), "anthropic", "Paste an Anthropic API key")
+			}
+			tok, err := readHidden("Run `claude setup-token` in another terminal and paste the token")
+			if err != nil {
+				return err
+			}
+			if err := m.SetClaudeToken(tok); err != nil {
+				return err
+			}
+			fmt.Fprintln(os.Stderr, "stored; `jm run <ws> <session> -- claude` will use it")
+			return nil
 		},
-	})
+	}
+	claude.Flags().BoolVar(&apiKey, "api-key", false, "store an Anthropic API key in sbx secrets instead (never enters the sandbox)")
+	claude.Flags().BoolVar(&remove, "remove", false, "delete the stored token")
+	c.AddCommand(claude)
 	c.AddCommand(&cobra.Command{
 		Use:   "codex",
-		Short: "Store a dedicated OpenAI/Codex key",
+		Short: "Store a dedicated OpenAI key for Codex in sbx secrets",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.storeSecret(cmd.Context(), "openai", "Paste a dedicated OpenAI API key for Codex")
 		},
 	})
+	c.AddCommand(&cobra.Command{
+		Use:   "status",
+		Short: "Show which credentials are configured",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, err := a.manager()
+			if err != nil {
+				return err
+			}
+			tok, err := m.ClaudeToken()
+			if err != nil {
+				return err
+			}
+			if tok != "" {
+				fmt.Printf("claude: setup-token stored (%s…)\n", tok[:min(len(tok), 14)])
+			} else {
+				fmt.Println("claude: no setup-token (jm auth claude)")
+			}
+			out, err := m.R.Output(cmd.Context(), jm.Cmd{Name: "sbx", Args: []string{"secret", "ls"}})
+			if err == nil {
+				for _, l := range strings.Split(out, "\n") {
+					if strings.Contains(l, " anthropic ") || strings.Contains(l, " openai ") {
+						fmt.Println("sbx secret:", strings.Join(strings.Fields(l), " "))
+					}
+				}
+			}
+			return nil
+		},
+	})
 	return c
+}
+
+func readHidden(prompt string) (string, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", fmt.Errorf("run this in a terminal")
+	}
+	fmt.Fprint(os.Stderr, prompt+": ")
+	b, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	if err != nil {
+		return "", err
+	}
+	tok := strings.TrimSpace(string(b))
+	if tok == "" {
+		return "", fmt.Errorf("empty token")
+	}
+	return tok, nil
 }
 
 func (a *app) storeSecret(ctx context.Context, service, prompt string) error {
@@ -139,23 +219,14 @@ func (a *app) storeSecret(ctx context.Context, service, prompt string) error {
 	if err != nil {
 		return err
 	}
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
-		return fmt.Errorf("run this in a terminal")
-	}
-	fmt.Fprint(os.Stderr, prompt+": ")
-	b, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
+	tok, err := readHidden(prompt)
 	if err != nil {
 		return err
-	}
-	tok := strings.TrimSpace(string(b))
-	if tok == "" {
-		return fmt.Errorf("empty token")
 	}
 	if err := m.Engine.SetSecret(ctx, service, tok); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "stored as sbx secret %q (injected by the sbx proxy, not visible in the sandbox)\n", service)
+	fmt.Fprintf(os.Stderr, "stored as sbx secret %q (injected by the sbx proxy; restart running sandboxes to apply)\n", service)
 	return nil
 }
 
