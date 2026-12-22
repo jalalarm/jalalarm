@@ -537,12 +537,12 @@ func TestSessions(t *testing.T) {
 	// Both claude windows exit: main stays listed as exited.
 	se.exit("main", "claude")
 	ss, _ := m.Sessions(ctx, w, true)
-	if len(ss) != 2 || ss[0].Name != "main" || ss[0].Status() != "1/2 running" {
+	if len(ss) != 2 || ss[0].Name != "main" || ss[0].Status() != "running" || ss[0].Ready() != "1/2" {
 		t.Errorf("sessions: %+v", ss)
 	}
 	se.exit("main", "claude-2")
 	ss, _ = m.Sessions(ctx, w, true)
-	if ss[0].Status() != "exited" || ss[0].Windows != 2 {
+	if ss[0].Status() != "exited" || ss[0].Ready() != "0/2" {
 		t.Errorf("exited: %+v", ss[0])
 	}
 	if err := m.Attach(ctx, w, "main", ""); err == nil || !strings.Contains(err.Error(), "jm resume main") {

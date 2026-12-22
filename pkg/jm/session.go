@@ -26,18 +26,19 @@ type SessionInfo struct {
 	Windows  int // windows jm knows about, running or not
 	Running  int // windows whose process is running
 	Attached bool
+	Created  time.Time // zero for a tmux session jm did not start
 }
 
-// Status is running, exited, or "1/2 running".
+// Status is running while any window runs, else exited.
 func (s SessionInfo) Status() string {
-	switch {
-	case s.Running == 0:
+	if s.Running == 0 {
 		return "exited"
-	case s.Running >= s.Windows:
-		return "running"
 	}
-	return fmt.Sprintf("%d/%d running", s.Running, s.Windows)
+	return "running"
 }
+
+// Ready is running/total windows, like kubectl's READY column.
+func (s SessionInfo) Ready() string { return fmt.Sprintf("%d/%d", s.Running, s.Windows) }
 
 // SessionRecord is what jm remembers about a session.
 type SessionRecord struct {
@@ -447,7 +448,7 @@ func (m *Manager) Sessions(ctx context.Context, w *Workspace, sandboxRunning boo
 	seen := map[string]bool{}
 	for _, r := range recs {
 		seen[r.Name] = true
-		info := SessionInfo{Name: r.Name, Attached: st.attached[r.Name]}
+		info := SessionInfo{Name: r.Name, Attached: st.attached[r.Name], Created: r.Created}
 		names := map[string]bool{}
 		for _, win := range r.Windows {
 			names[win.Name] = true

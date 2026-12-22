@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // runJM runs Main with captured stdout/stderr.
@@ -113,7 +115,7 @@ func TestContextCommands(t *testing.T) {
 	if out, code := runJM(t, "delete", "ctx", "org"); code != 0 {
 		t.Errorf("delete ctx: %s", out)
 	}
-	if out, _ := runJM(t, "get", "ctx"); !strings.Contains(out, "no contexts") {
+	if out, _ := runJM(t, "get", "ctx"); !strings.Contains(out, "No contexts found.") {
 		t.Errorf("after delete: %s", out)
 	}
 }
@@ -133,27 +135,39 @@ func TestInitAndArgs(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"run", "main", "-w", "ws", "claude"}, "usage: jm run <session>"},
-		{[]string{"run", "-w", "ws", "--", "claude"}, "usage: jm run <session>"},
-		{[]string{"run", "main", "--", "claude"}, "which workspace? pass -w"},
+		{[]string{"run", "main", "-w", "ws", "claude"}, "error: missing command: put it after --"},
+		{[]string{"run", "-w", "ws", "--", "claude"}, "error: missing session name"},
+		{[]string{"run", "main", "--", "claude"}, "error: missing workspace: pass -w"},
+		{[]string{"attach"}, "error: missing session name"},
+		{[]string{"attach", "main"}, "error: missing workspace: pass -w"},
+		{[]string{"diff"}, "error: missing workspace: pass -w"},
+		{[]string{"link", "ctx", "org"}, "error: missing workspace: pass -w"},
+		{[]string{"delete", "session"}, "error: missing session name"},
+		{[]string{"create", "ws"}, "error: missing workspace name"},
+		{[]string{"create", "ws", "a", "b"}, `error: unexpected argument "b"`},
+		{[]string{"get"}, "error: missing type: use one of ws, ctx, session, repo"},
+		{[]string{"get", "pods"}, `error: unknown type "pods"`},
+		{[]string{"auth"}, "error: missing command"},
+		{[]string{"get", "ws", "--bogus"}, "unknown flag: --bogus"},
 		{[]string{"get", "session", "-w", "ghost"}, "not found"},
 		{[]string{"get", "repo", "-w", "ghost"}, "not found"},
-		{[]string{"diff"}, "which workspace? pass -w"},
-		{[]string{"attach", "main"}, "which workspace? pass -w"},
-		{[]string{"link", "ctx", "org"}, "which workspace? pass -w"},
 		{[]string{"add", "repo", "api", "-w", "ghost"}, "not found"},
 		{[]string{"get", "ws", "-w", "x"}, "does not take -w"},
 		{[]string{"create", "ws", "x", "-w", "y"}, "does not take -w"},
 		{[]string{"delete", "ws", "ghost"}, "not found"},
-		{[]string{"get", "pods"}, "unknown command"},
 	} {
-		if out, code := runJM(t, tc.args...); code == 0 || !strings.Contains(out, tc.want) {
+		out, code := runJM(t, tc.args...)
+		if code == 0 || !strings.Contains(out, tc.want) {
 			t.Errorf("jm %v: %d %s", tc.args, code, out)
+		}
+		// Wrong calls show the usage line and examples, like kubectl.
+		if strings.HasPrefix(tc.want, "error: ") && (!strings.Contains(out, "Usage:\n  jm ") || !strings.Contains(out, "See 'jm ")) {
+			t.Errorf("jm %v: no usage in\n%s", tc.args, out)
 		}
 	}
 	for args, want := range map[string]string{
-		"get ws": "no workspaces", "get workspaces": "no workspaces",
-		"get session": "no sessions", "get repo": "no repos", "get ctx": "no contexts",
+		"get ws": "No workspaces found.", "get workspaces": "No workspaces found.",
+		"get session": "No sessions found.", "get repo": "No repos found.", "get ctx": "No contexts found.",
 	} {
 		if out, code := runJM(t, strings.Fields(args)...); code != 0 || !strings.Contains(out, want) {
 			t.Errorf("jm %s: %d %s", args, code, out)
@@ -179,7 +193,7 @@ func TestContextLocalFlags(t *testing.T) {
 	if strings.Count(out, "- "+repo) != 1 || !strings.Contains(out, "local_roots:") {
 		t.Errorf("get ctx:\n%s", out)
 	}
-	if !strings.Contains(out, "api") || !strings.Contains(out, "local: ") {
+	if !hasRow(out, []string{"api", repo}) {
 		t.Errorf("get ctx repos:\n%s", out)
 	}
 	if out, code := runJM(t, "set", "ctx", "org", "--local", t.TempDir()); code == 0 {
@@ -198,4 +212,54 @@ func hasRow(table string, cells []string) bool {
 		}
 	}
 	return false
+}
+
+// TestHelp: every command has a description and examples, and the root help
+// lists every command once, grouped by object type.
+func TestHelp(t *testing.T) {
+	out, code := runJM(t, "--help")
+	if code != 0 {
+		t.Fatal(out)
+	}
+	for _, sec := range []string{"Workspaces", "Sessions", "Repos", "Contexts", "Setup"} {
+		if !strings.Contains(out, "\n"+sec) {
+			t.Errorf("root help has no section %s", sec)
+		}
+	}
+	listed := 0
+	for _, sec := range helpSections {
+		for _, path := range sec.cmds {
+			listed++
+			use := strings.Fields(path)
+			if !strings.Contains(out, "  "+path) {
+				t.Errorf("root help misses %q", path)
+			}
+			hout, _ := runJM(t, append(use, "--help")...)
+			if !strings.Contains(hout, "Examples:") {
+				t.Errorf("jm %s --help has no examples", path)
+			}
+		}
+	}
+	// Every runnable leaf command appears in the root help.
+	var leaves int
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, s := range c.Commands() {
+			if s.Hidden || s.Name() == "completion" || s.Name() == "help" {
+				continue
+			}
+			if s.HasSubCommands() {
+				walk(s)
+			} else {
+				leaves++
+				if s.Long == "" || s.Example == "" {
+					t.Errorf("jm %s: missing Long or Example", s.CommandPath())
+				}
+			}
+		}
+	}
+	walk(newRoot(&app{}))
+	if leaves != listed {
+		t.Errorf("root help lists %d commands, jm has %d", listed, leaves)
+	}
 }

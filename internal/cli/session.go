@@ -22,10 +22,17 @@ func (a *app) cmdMCP() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the jm tools to agents and approve their repo requests (foreground)",
-		Long: `Runs one MCP server for every workspace of this home on 127.0.0.1 and an
-approval loop in this terminal. Agents call request_repo; you answer
-y (write), r (read-only), n (deny) or s (later). Ctrl-C stops it.`,
-		Args: cobra.NoArgs,
+		Long: `Run the MCP server that agents in every workspace of this home use, and an
+approval loop in this terminal. Keep it running in its own terminal tab.
+
+Agents call list_repos to see what their contexts offer and request_repo to
+ask for a repo. Requests that a context's auto-approve rules allow are
+cloned at once; for the others jm asks here: y (clone for writing),
+r (read-only reference), n (deny) or s (decide later). Ctrl-C stops it.
+Only one jm mcp runs per home.`,
+		Example: `  jm mcp
+  jm mcp --port 7800`,
+		Args: needArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := a.manager()
 			if err != nil {
@@ -48,7 +55,21 @@ y (write), r (read-only), n (deny) or s (later). Ctrl-C stops it.`,
 }
 
 func (a *app) cmdAuth() *cobra.Command {
-	c := &cobra.Command{Use: "auth", Short: "Store agent credentials"}
+	c := &cobra.Command{
+		Use:   "auth <command>",
+		Short: "Store agent credentials",
+		Long: `Store the credentials agents use inside sandboxes. Nothing else from your
+machine (ssh keys, git credentials, environment) reaches a sandbox.`,
+		Example: `  jm auth claude
+  jm auth status`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return usagef(cmd, "unknown command %q", args[0])
+			}
+			return usagef(cmd, "missing command")
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return nil },
+	}
 	var apiKey, remove bool
 	claude := &cobra.Command{
 		Use:   "claude",
@@ -61,7 +82,14 @@ allows inference and can be revoked at claude.ai.
 
 --api-key stores an Anthropic API key in sbx secrets instead. The sbx proxy
 injects it, so it never enters the sandbox; it is billed per API use.`,
-		Args: cobra.NoArgs,
+		Example: `  # subscription token: run claude setup-token, then paste its token here
+  jm auth claude
+
+  # an API key instead, kept outside the sandbox
+  jm auth claude --api-key
+
+  jm auth claude --remove`,
+		Args: needArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := a.manager()
 			if err != nil {
@@ -94,15 +122,20 @@ injects it, so it never enters the sandbox; it is billed per API use.`,
 	c.AddCommand(&cobra.Command{
 		Use:   "codex",
 		Short: "Store a dedicated OpenAI key for Codex in sbx secrets",
-		Args:  cobra.NoArgs,
+		Long: `Store an OpenAI API key for Codex in sbx secrets. The sbx proxy injects it
+into requests, so the key never enters the sandbox. Use a dedicated key.`,
+		Example: `  jm auth codex`,
+		Args:    needArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.storeSecret(cmd.Context(), "openai", "Paste a dedicated OpenAI API key for Codex")
 		},
 	})
 	c.AddCommand(&cobra.Command{
-		Use:   "status",
-		Short: "Show which credentials are configured",
-		Args:  cobra.NoArgs,
+		Use:     "status",
+		Short:   "Show which credentials are configured",
+		Long:    `Show whether a Claude setup-token is stored, and which agent keys are in sbx secrets.`,
+		Example: `  jm auth status`,
+		Args:    needArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := a.manager()
 			if err != nil {
@@ -165,12 +198,30 @@ func (a *app) storeSecret(ctx context.Context, service, prompt string) error {
 }
 
 func (a *app) cmdCache() *cobra.Command {
-	c := &cobra.Command{Use: "cache", Short: "Manage the mirror and catalog cache"}
+	c := &cobra.Command{
+		Use:   "cache <command>",
+		Short: "Manage the mirror and catalog cache",
+		Long: `jm keeps a bare mirror of every remote repo it clones (so new workspaces
+clone fast) and a cached list of each context's remote repos.`,
+		Example: `  jm cache prune
+  jm cache path`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return usagef(cmd, "unknown command %q", args[0])
+			}
+			return usagef(cmd, "missing command")
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return nil },
+	}
 	var older time.Duration
 	prune := &cobra.Command{
 		Use:   "prune",
 		Short: "Remove mirrors not used by any workspace and not fetched recently",
-		Args:  cobra.NoArgs,
+		Long: `Remove repo mirrors that no workspace uses and that were not fetched for
+--older (default 30 days). They are re-created when needed.`,
+		Example: `  jm cache prune
+  jm cache prune --older 24h`,
+		Args: needArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := a.manager()
 			if err != nil {
@@ -189,9 +240,11 @@ func (a *app) cmdCache() *cobra.Command {
 	prune.Flags().DurationVar(&older, "older", 30*24*time.Hour, "remove mirrors not fetched for this long")
 	c.AddCommand(prune)
 	c.AddCommand(&cobra.Command{
-		Use:   "path",
-		Short: "Print the home folder",
-		Args:  cobra.NoArgs,
+		Use:     "path",
+		Short:   "Print the home folder",
+		Long:    `Print the jm home folder in use: --home, $JALALARM_HOME, the nearest .jalalarm above the current folder, or ~/.jalalarm.`,
+		Example: `  jm cache path`,
+		Args:    needArgs(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := a.manager()
 			if err != nil {

@@ -188,7 +188,7 @@ func TestFullChain(t *testing.T) {
 	ws := "e2e/" + hex.EncodeToString(buf)
 	slug := jm.Slug(ws)
 	out := e.jm("create", "ws", ws, "-c", "org", "-r", "api")
-	mustContain(t, "jm new", out, "ready")
+	mustContain(t, "jm new", out, "created")
 
 	var meta jm.Workspace
 	b, err := os.ReadFile(filepath.Join(home, "ws-meta", slug+".yaml"))
@@ -222,11 +222,14 @@ func TestFullChain(t *testing.T) {
 	// --- sessions: two processes in one session
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "600")
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "601")
-	mustContain(t, "get ws", e.jm("get", "ws"), ws, "running", "agent(2)")
+	mustRow(t, e.jm("get", "ws"), ws, "running", "org", "1", "1/1")
 	mustContain(t, "typo", e.jmFail("run", "typo", "-w", ws, "--", "caude"), "caude: command not found in the sandbox")
 	mustContain(t, "quick exit", e.jmFail("run", "quick", "-w", ws, "--", "false"), "false exited right away")
-	mustRow(t, e.jm("get", "session"), ws, "agent", "running", "2", "no") // no -w: all workspaces
-	mustContain(t, "describe ws", e.jm("describe", "ws", ws), "folder", "agent(2)", "api")
+	mustRow(t, e.jm("get", "session"), ws, "agent", "2/2", "running", "no") // no -w: all workspaces
+	desc := e.jm("describe", "ws", ws)
+	mustContain(t, "describe ws", desc, "Folder:", "Repos:", "Sessions:")
+	mustRow(t, desc, "agent", "2/2", "running")
+	mustRow(t, desc, "api", "write")
 
 	// --- jm mcp with answers from a pipe
 	mcpOut := &syncBuf{}
@@ -285,8 +288,8 @@ func TestFullChain(t *testing.T) {
 for r in api billing; do (cd $r && echo "change for $r" > feature.txt && git add . && git commit -qm "feature in $r"); done
 echo wip > api/wip.txt`, wsDir)
 	repos := e.jm("get", "repo", "-w", ws)
-	mustRow(t, repos, ws, "api", "write", ws, "+1", "1", "no")
-	mustRow(t, repos, ws, "billing", "write", ws, "+1", "0", "no")
+	mustRow(t, repos, "api", "write", ws, "1", "1", "no")
+	mustRow(t, repos, "billing", "write", ws, "1", "0", "no")
 	mustContain(t, "push refused", e.jmFail("push", "-w", ws), "uncommitted")
 	mustContain(t, "rm refused", e.jmFail("delete", "ws", ws), "unsaved work")
 	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
@@ -302,7 +305,7 @@ echo wip > api/wip.txt`, wsDir)
 	}
 	calls := strings.Join(testutil.ReadLog(t, ghLog), "\n")
 	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ws, "pr create --repo acme/billing", "pr edit")
-	mustRow(t, e.jm("get", "repo"), ws, "api", "write", ws, "+1", "0", "yes")
+	mustRow(t, e.jm("get", "repo"), ws, "api", "write", ws, "1", "0", "yes")
 
 	// --- upstream moves; sync brings it into origin/main inside the sandbox
 	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")
@@ -336,11 +339,11 @@ echo wip > api/wip.txt`, wsDir)
 	}
 	id := args[1]
 	inside(t, sb, `tmux kill-window -t =cl:claude`)
-	mustRow(t, e.jm("get", "session", "-w", ws), ws, "cl", "exited", "1")
+	mustRow(t, e.jm("get", "session", "-w", ws), "cl", "0/1", "exited", "no")
 	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-w", ws), "jm resume cl -w "+ws)
 	e.jm("resume", "cl", "-w", ws, "-d")
 	mustContain(t, "resumed args", inside(t, sb, `tail -1 /tmp/fake/args`), "--resume "+id)
-	mustRow(t, e.jm("get", "session", "-w", ws), ws, "cl", "running", "1")
+	mustRow(t, e.jm("get", "session", "-w", ws), "cl", "1/1", "running", "no")
 	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
 	mustContain(t, "token after resume", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
 	e.jm("delete", "session", "cl", "-w", ws)
@@ -350,7 +353,7 @@ echo wip > api/wip.txt`, wsDir)
 
 	// --- sessions end, workspace goes away
 	e.jm("delete", "session", "agent", "-w", ws)
-	if s := e.jm("get", "ws"); strings.Contains(s, "agent(") {
+	if s := e.jm("get", "session", "-w", ws); !strings.Contains(s, "No sessions found in workspace "+ws) {
 		t.Fatalf("session still listed:\n%s", s)
 	}
 	e.jm("delete", "ws", ws)
