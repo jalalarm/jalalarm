@@ -202,10 +202,17 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 	return m.Attach(ctx, w, session, "")
 }
 
-// Resume restarts the windows of a session whose processes have exited
-// (or whose sandbox was stopped), then attaches. Claude windows reopen
-// their conversation with --resume.
-func (m *Manager) Resume(ctx context.Context, w *Workspace, session string, detach bool) error {
+// ResumeOpts are the options of jm resume.
+type ResumeOpts struct {
+	Detach bool   // restart exited windows without attaching
+	Window string // window number to open at
+}
+
+// Resume gets the user back into a session: it restarts the windows whose
+// processes have exited (or whose sandbox was stopped), then attaches.
+// Claude windows reopen their conversation with --resume. For a session
+// that is fully running it only attaches.
+func (m *Manager) Resume(ctx context.Context, w *Workspace, session string, o ResumeOpts) error {
 	if err := validName("session", session); err != nil {
 		return err
 	}
@@ -245,15 +252,13 @@ func (m *Manager) Resume(ctx context.Context, w *Workspace, session string, deta
 		}
 	}
 	unlock()
-	if n == 0 {
-		m.logf("session %s is already running", session)
-	} else {
-		m.logf("resumed %d window(s) of session %s", n, session)
+	if n > 0 {
+		m.logf("restarted %d exited window(s) of session %s", n, session)
 	}
-	if detach {
+	if o.Detach {
 		return nil
 	}
-	return m.Attach(ctx, w, session, "")
+	return m.Attach(ctx, w, session, o.Window)
 }
 
 // startWindow opens one window running argv: a new session if there is
@@ -394,7 +399,7 @@ func newUUID() string {
 func (m *Manager) Attach(ctx context.Context, w *Workspace, session, window string) error {
 	if !m.hasSession(ctx, w, session) {
 		if rec, _ := m.loadSession(w, session); rec != nil {
-			return fmt.Errorf("session %q has exited; resume it: jm resume %s -w %s", session, session, w.Name)
+			return fmt.Errorf("session %q has exited; restart it with jm resume %s -w %s", session, session, w.Name)
 		}
 		return fmt.Errorf("no session %q in %s (list them: jm get session -w %s)", session, w.Name, w.Name)
 	}

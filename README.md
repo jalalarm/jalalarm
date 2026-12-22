@@ -11,7 +11,7 @@ jm auth claude               # paste the token from `claude setup-token`; jm run
 jm create ctx org --remote github:acme --local-root ~/code --auto-approve 'acme/lib-*'
 jm create ws feature/123 -c org -r api -r ~/code/web
 jm run main -w feature/123 -- claude         # leave: Ctrl-b d
-jm attach main -w feature/123
+jm resume main -w feature/123             # back into the session; restarts exited windows
 jm mcp                                       # in another tab: agent tools + approval loop
 jm get repo -w feature/123
 jm push -w feature/123 --pr
@@ -37,7 +37,6 @@ Sessions and repos live inside a workspace, named with `-w`. There are no defaul
 | `jm add repo <repo>... -w <ws> [--ref] [--as name]` | clone repos in; `--ref` is a read-only reference under `_ref/` |
 | `jm link ctx <name> -w <ws>` / `jm unlink ctx <name> -w <ws>` | link or unlink a context |
 | `jm run <session> -w <ws> [-d] [--dir repo] -- <cmd>` | start a process as a new window of a session |
-| `jm attach <session> -w <ws> [--window n]` | attach to a session |
 | `jm resume <session> -w <ws> [-d]` | restart exited windows; claude reopens its own conversation |
 | `jm delete ws <name> [--force]` | delete a workspace (refuses unsaved work) |
 | `jm delete ctx <name>` | delete a context (refused while a workspace links it) |
