@@ -1,0 +1,117 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { errText } from './api'
+
+// ---- notices
+
+interface Notice { id: number; text: string; error: boolean }
+interface Notices {
+  notify: (text: string, error?: boolean) => void
+  // run does fn, shows its error, and calls after() (a refresh) either way.
+  run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>
+}
+const NoticeCtx = createContext<Notices>({ notify: () => {}, run: async () => false })
+export const useNotices = () => useContext(NoticeCtx)
+
+export function NoticeProvider({ children, after }: { children: ReactNode; after: () => void }) {
+  const [list, setList] = useState<Notice[]>([])
+  const next = useRef(1)
+  const notify = useCallback((text: string, error = false) => {
+    const id = next.current++
+    setList(l => [...l, { id, text, error }])
+    setTimeout(() => setList(l => l.filter(n => n.id !== id)), error ? 12000 : 4000)
+  }, [])
+  const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
+    try {
+      await fn()
+      if (ok) notify(ok)
+      return true
+    } catch (e) {
+      notify(errText(e), true)
+      return false
+    } finally {
+      after()
+    }
+  }, [notify, after])
+  return (
+    <NoticeCtx.Provider value={{ notify, run }}>
+      {children}
+      <div className="notices">
+        {list.map(n => (
+          <div key={n.id} className={'notice' + (n.error ? ' error' : '')}
+            onClick={() => setList(l => l.filter(x => x.id !== n.id))}>{n.text}</div>
+        ))}
+      </div>
+    </NoticeCtx.Provider>
+  )
+}
+
+// ---- buttons
+
+export function Btn(props: {
+  onClick: () => unknown | Promise<unknown>
+  children: ReactNode
+  kind?: 'primary' | 'danger' | 'plain'
+  disabled?: boolean
+  title?: string
+  small?: boolean
+}) {
+  const [busy, setBusy] = useState(false)
+  const mounted = useRef(true)
+  useEffect(() => () => { mounted.current = false }, [])
+  return (
+    <button
+      className={`btn ${props.kind ?? 'plain'}${props.small ? ' small' : ''}`}
+      disabled={props.disabled || busy}
+      title={props.title}
+      onClick={async () => {
+        setBusy(true)
+        try { await props.onClick() } finally { if (mounted.current) setBusy(false) }
+      }}>
+      {busy ? <span className="spin" /> : null}{props.children}
+    </button>
+  )
+}
+
+// ---- modal dialogs
+
+export function Modal(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onClose() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [props.onClose])
+  return (
+    <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) props.onClose() }}>
+      <div className={'modal' + (props.wide ? ' wide' : '')}>
+        <div className="modal-head">
+          <span>{props.title}</span>
+          <button className="x" onClick={props.onClose}>×</button>
+        </div>
+        <div className="modal-body">{props.children}</div>
+      </div>
+    </div>
+  )
+}
+
+export function Field(props: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="label">{props.label}</span>
+      {props.children}
+      {props.hint ? <span className="hint">{props.hint}</span> : null}
+    </label>
+  )
+}
+
+// confirmAction asks before something that cannot be undone.
+export function confirmAction(text: string) {
+  return window.confirm(text)
+}
+
+export function Dot({ state }: { state: 'run' | 'part' | 'off' | 'warn' }) {
+  return <span className={'dot ' + state} />
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="empty">{children}</div>
+}

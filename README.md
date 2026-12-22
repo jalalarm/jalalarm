@@ -21,7 +21,7 @@ jm delete ws feature/123
 ## Commands
 
 Commands are `jm <verb> <type> [name] [flags]`, like kubectl.
-Types: `ws` (workspace), `ctx` (context), `session`, `repo`; plurals and full names work too (`workspaces`, `contexts`).
+Types: `ws` (workspace), `ctx` (context), `session`, `repo`, `host`; plurals and full names work too (`workspaces`, `contexts`).
 Sessions and repos live inside a workspace, named with `-w`. There are no defaults: commands that change a workspace need `-w`; `get session` and `get repo` without it list all workspaces. `get` always prints a table; `describe` shows one object in detail.
 
 | Command | What it does |
@@ -48,7 +48,9 @@ Sessions and repos live inside a workspace, named with `-w`. There are no defaul
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
 | `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
 | `jm init [dir]` / `jm cache prune` | create a `.jalalarm/` home in a folder / remove unused mirrors |
-| `--home`, `--host user@server` | global flags |
+| `jm create host <name> --ssh user@server [--jm path] [--home-dir dir]` | add a remote server that runs jm |
+| `jm get host [name]` / `jm set host <name> …` / `jm delete host <name>` | list hosts (with the jm version each answers with), change, forget |
+| `--home`, `--host <host>\|user@server` | global flags; `--host` runs the command on that server over ssh |
 
 Repo references can be a local path, any ssh/https git URL, `github:owner/repo`, `gitlab:group/sub/repo`, or a bare name resolved through a context.
 
@@ -94,10 +96,42 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **The host never runs git inside a workspace clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and sync run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
 - **Agent requests accept names only**, never URLs or paths, and are checked against context remotes. Approvals are stored outside the mount, so an agent can't approve itself.
 
+## Remote hosts
+
+A host is a server with jm and sbx installed. It keeps its own home, contexts and workspaces; this machine only stores how to reach it (`<home>/hosts.yaml`).
+
+```sh
+jm create host box --ssh me@box.example.com      # ssh must log in without prompts
+jm get host                                      # NAME SSH JM HOME VERSION
+jm --host box create ws feature/9 -c org -r api  # any command, run on box
+jm --host box attach main -w feature/9
+```
+
+The GUI talks to a host by running the hidden `jm api` over ssh: one JSON call per line on stdin/stdout. That is the same `jm.Service` the GUI runs in-process for this machine.
+
+## GUI
+
+`cmd/jm-gui` is a desktop app (Wails: Go plus a React/TypeScript page) for macOS and Linux.
+
+- **Sidebar:** this machine and each remote host. Under each: workspaces, their sessions, and contexts. Status dots show running, partly running and closed sessions; badges count pending requests.
+- **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`, or `ssh -t host jm attach` for a remote host). Each window is a tab. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches.
+- **Workspaces:** git status of every repo, diff, push (optionally opening PRs), sync, add/remove repos, link/unlink contexts, new session.
+- **Contexts:** what each offers, an editor for every setting, and the list of repos it offers, which can be added to a linked workspace.
+- **Requests:** repos agents asked for, from all hosts, answered with Write, Read-only or Deny. The app serves the agent tools for this machine while it runs, unless a `jm mcp` already does.
+- **Hosts:** add, edit, remove, reconnect; the Claude token and the agent tool server per host.
+
+```sh
+make gui          # build/bin/jm.app (macOS) or build/bin/jm-gui (Linux)
+make gui-dev      # live reload
+```
+
+Building needs Go, Node and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`). On Linux it also needs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`; the Makefile adds the `webkit2_41` build tag there.
+
 ## Tests
 
 ```sh
 make test   # unit + CLI tests; a local git server (git http-backend) stands in for GitHub, a fake gh records PR calls
+make gui-test  # GUI backend (terminals, local and remote calls) and a type-check of the frontend
 make e2e    # the whole chain against real Docker Sandboxes (needs `sbx login`, ssh agent forwarding off)
 ```
 
