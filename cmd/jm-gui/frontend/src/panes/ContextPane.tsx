@@ -60,7 +60,7 @@ export function ContextForm(props: { initial: Context; create: boolean; host: st
         </Field>
       </div>
       <div className="grid2">
-        <Field label="Default repos" hint="Added to every new workspace with this context">
+        <Field label="Default repos" hint="Full paths; added to every new workspace with this context">
           <textarea rows={2} value={defaults} onChange={e => setDefaults(e.target.value)} />
         </Field>
         <Field label="Auto-approve" hint="One rule per line: write: api, lib-* or read: *">
@@ -103,7 +103,7 @@ export function ContextPane(props: { host: string; ctx: ContextView; workspaces:
     setLoading(true)
     try { setOffered(await api(host).contextRepos(ctx.name, refresh) ?? []) } catch (e) { notify(String(e), true) } finally { setLoading(false) }
   }
-  const shown = useMemo(() => (offered ?? []).filter(r => r.full_name.toLowerCase().includes(filter.toLowerCase())).slice(0, 300), [offered, filter])
+  const shown = useMemo(() => (offered ?? []).filter(r => r.source.toLowerCase().includes(filter.toLowerCase())).slice(0, 300), [offered, filter])
   const inTarget = new Set((props.workspaces.find(w => w.name === target)?.repos ?? []).map(r => r.source))
 
   return (
@@ -155,14 +155,14 @@ export function ContextPane(props: { host: string; ctx: ContextView; workspaces:
             <table>
               <tbody>
                 {shown.map(r => (
-                  <tr key={r.full_name}>
-                    <td className="mono">{r.full_name}{r.archived ? <span className="dim"> (archived)</span> : null}</td>
-                    <td className="dim">{r.description}</td>
+                  <tr key={r.source}>
+                    <td className="mono">{r.source}{r.archived ? <span className="dim"> (archived)</span> : null}</td>
+                    <td className="dim">{(r.description ?? '').startsWith('local: ') ? '' : r.description}</td>
                     <td className="nowrap">{target ? <>
-                      <button className="link" onClick={() => run(() => api(host).addRepo(target, r.full_name, '', false), `added to ${target}`).then(props.refresh)}>add</button>
+                      <button className="link" onClick={() => run(() => api(host).addRepo(target, r.source, '', false), `added to ${target}`).then(props.refresh)}>add</button>
                       {' · '}
-                      <button className="link" onClick={() => run(() => api(host).addRepo(target, r.full_name, '', true), `added to ${target} read-only`).then(props.refresh)}>read-only</button>
-                    </> : null}{inTarget.has(r.full_name) ? ' ✓' : ''}</td>
+                      <button className="link" onClick={() => run(() => api(host).addRepo(target, r.source, '', true), `added to ${target} read-only`).then(props.refresh)}>read-only</button>
+                    </> : null}{inTarget.has(r.source) ? ' ✓' : ''}</td>
                   </tr>
                 ))}
               </tbody>

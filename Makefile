@@ -45,8 +45,11 @@ e2e:
 
 # Desktop app (needs the wails CLI, Node; on Linux libgtk-3-dev and libwebkit2gtk-4.1-dev).
 GUI_TAGS := $(if $(filter Linux,$(shell uname -s)),-tags webkit2_41,)
+# wails build runs the app once to generate bindings, so it gets a home of its
+# own: opening your real one could migrate it.
 gui:
-	cd cmd/jm-gui && wails build -clean $(GUI_TAGS) -ldflags "$(LDFLAGS)"
+	mkdir -p cmd/jm-gui/build/home
+	cd cmd/jm-gui && JALALARM_HOME="$(CURDIR)/cmd/jm-gui/build/home" wails build -clean $(GUI_TAGS) -ldflags "$(LDFLAGS)"
 
 gui-dev:
 	cd cmd/jm-gui && wails dev $(GUI_TAGS)

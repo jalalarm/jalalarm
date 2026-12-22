@@ -49,7 +49,7 @@ export namespace main {
 	}
 	export class Session {
 	    host: string;
-	    ws: string;
+	    feature: string;
 	    session: string;
 	    window: string;
 	
@@ -60,7 +60,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.host = source["host"];
-	        this.ws = source["ws"];
+	        this.feature = source["feature"];
 	        this.session = source["session"];
 	        this.window = source["window"];
 	    }

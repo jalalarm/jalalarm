@@ -166,7 +166,7 @@ func dedupe(list []string) []string {
 }
 
 // checkLocalPath makes a path absolute and refuses anything inside the jm
-// home: workspace folders there are written by agents.
+// home: feature folders there are written by agents.
 func (h *Home) checkLocalPath(p string) (string, error) {
 	abs, err := filepath.Abs(expandTilde(p))
 	if err != nil {
@@ -196,7 +196,7 @@ func (c *Context) LocalRepos() []CatalogRepo {
 			return
 		}
 		seen[n] = true
-		out = append(out, CatalogRepo{FullName: n, Description: "local: " + p})
+		out = append(out, CatalogRepo{FullName: n, Source: p, Description: "local: " + p})
 	}
 	for _, p := range c.Local {
 		add(p)

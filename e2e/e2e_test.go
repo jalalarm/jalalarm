@@ -1,7 +1,7 @@
 //go:build e2e
 
 // Package e2e runs the whole jm chain against real Docker Sandboxes:
-// context → new → sessions → agent requests over MCP (approved in jm mcp)
+// context → workspace → feature → sessions → agent requests over MCP (approved in jm mcp)
 // → file requests (auto-approved) → commits in the sandbox → status/diff
 // → push with PRs → sync → terminate → rm.
 //
@@ -181,16 +181,18 @@ func TestFullChain(t *testing.T) {
 	docs := filepath.Join(root, "docs")
 	testutil.WriteFile(t, filepath.Join(docs, "STYLE.md"), "Use tabs.\n")
 
-	// --- context and workspace
+	// --- context, workspace and feature
 	e.jm("create", "ctx", "org", "--docs", docs, "--remote", "github:acme", "--auto-approve-read", "acme/docs-*")
 	buf := make([]byte, 3)
 	rand.Read(buf)
-	ws := "e2e/" + hex.EncodeToString(buf)
-	slug := jm.Slug(ws)
-	out := e.jm("create", "ws", ws, "-c", "org", "-r", "api")
-	mustContain(t, "jm new", out, "created")
+	ft := "e2e/" + hex.EncodeToString(buf)
+	slug := jm.Slug(ft)
+	mustContain(t, "short repo name", e.jmFail("create", "ws", "shop", "-c", "org", "-r", "api"), "did you mean github.com/acme/api?")
+	e.jm("create", "ws", "shop", "-c", "org", "-r", "github.com/acme/api")
+	out := e.jm("create", "feature", ft, "-w", "shop")
+	mustContain(t, "create feature", out, "created")
 
-	var meta jm.Workspace
+	var meta jm.Feature
 	b, err := os.ReadFile(filepath.Join(home, "ws-meta", slug+".yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -206,8 +208,8 @@ func TestFullChain(t *testing.T) {
 			mcpCmd.Process.Kill()
 			mcpCmd.Wait()
 		}
-		e.cmd("delete", "ws", ws, "--force").Run()
-		// If jm could not delete it (e.g. the test broke the workspace), the
+		e.cmd("delete", "feature", ft, "--force").Run()
+		// If jm could not delete it (e.g. the test broke the feature), the
 		// sandbox must still go.
 		exec.Command("sbx", "--no-input", "rm", "--force", sb).Run()
 		exec.Command("sbx", "--no-input", "mcp", "rm", "--force", mcpName).Run()
@@ -220,19 +222,20 @@ func TestFullChain(t *testing.T) {
 (touch /ctx/org/x 2>/dev/null && echo docs-writable || echo docs-ro) &&
 (touch /jm/feed/x 2>/dev/null && echo feed-writable || echo feed-ro) &&
 (ssh-add -l >/dev/null 2>&1 && echo ssh-agent-available || echo no-ssh-agent)`, wsDir)
-	mustContain(t, "sandbox view", got, ws, "Use tabs.", "docs-ro", "feed-ro", "no-ssh-agent")
+	mustContain(t, "sandbox view", got, ft, "Use tabs.", "docs-ro", "feed-ro", "no-ssh-agent")
 
 	// --- sessions: two processes in one session
-	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "600")
-	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "601")
-	mustRow(t, e.jm("get", "ws"), ws, "running", "org", "1", "1/1")
-	mustContain(t, "typo", e.jmFail("run", "typo", "-w", ws, "--", "caude"), "caude: command not found in the sandbox")
-	mustContain(t, "quick exit", e.jmFail("run", "quick", "-w", ws, "--", "false"), "false exited right away")
-	mustRow(t, e.jm("get", "session"), ws, "agent", "2/2", "running", "no") // no -w: all workspaces
-	desc := e.jm("describe", "ws", ws)
-	mustContain(t, "describe ws", desc, "Folder:", "Repos:", "Sessions:")
+	e.jm("run", "agent", "-f", ft, "-d", "--", "sleep", "600")
+	e.jm("run", "agent", "-f", ft, "-d", "--", "sleep", "601")
+	mustRow(t, e.jm("get", "ws"), "shop", "org", "1", "1")
+	mustRow(t, e.jm("get", "feature"), ft, "shop", "running", "1", "1/1")
+	mustContain(t, "typo", e.jmFail("run", "typo", "-f", ft, "--", "caude"), "caude: command not found in the sandbox")
+	mustContain(t, "quick exit", e.jmFail("run", "quick", "-f", ft, "--", "false"), "false exited right away")
+	mustRow(t, e.jm("get", "session"), ft, "agent", "2/2", "running", "no") // no -f: all features
+	desc := e.jm("describe", "feature", ft)
+	mustContain(t, "describe feature", desc, "Folder:", "Repos:", "Sessions:")
 	mustRow(t, desc, "agent", "2/2", "running")
-	mustRow(t, desc, "api", "write")
+	mustRow(t, desc, "github.com/acme/api", "write", "api")
 
 	// --- jm mcp with answers from a pipe
 	mcpOut := &syncBuf{}
@@ -290,32 +293,36 @@ func TestFullChain(t *testing.T) {
 	inside(t, sb, `set -e; cd "$1"
 for r in api billing; do (cd $r && echo "change for $r" > feature.txt && git add . && git commit -qm "feature in $r"); done
 echo wip > api/wip.txt`, wsDir)
-	repos := e.jm("get", "repo", "-w", ws)
-	mustRow(t, repos, "api", "write", ws, "1", "1", "no")
-	mustRow(t, repos, "billing", "write", ws, "1", "0", "no")
-	mustContain(t, "push refused", e.jmFail("push", "-w", ws), "uncommitted")
-	mustContain(t, "rm refused", e.jmFail("delete", "ws", ws), "unsaved work")
+	repos := e.jm("get", "repo", "-f", ft)
+	mustRow(t, repos, "github.com/acme/api", "write", ft, "1", "1", "no")
+	mustRow(t, repos, "github.com/acme/billing", "write", ft, "1", "0", "no")
+	if s := e.jm("get", "repo", "-w", "shop"); strings.Contains(s, "billing") {
+		t.Fatalf("the agent's request changed the workspace:\n%s", s)
+	}
+	mustContain(t, "push refused", e.jmFail("push", "-f", ft), "uncommitted")
+	mustContain(t, "rm refused", e.jmFail("delete", "feature", ft), "unsaved work")
+	mustContain(t, "delete ws refused", e.jmFail("delete", "ws", "shop"), "still has features")
 	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
-	mustContain(t, "diff", e.jm("diff", "-w", ws), "b/api/feature.txt", "b/billing/feature.txt", "change for billing")
+	mustContain(t, "diff", e.jm("diff", "-f", ft), "b/api/feature.txt", "b/billing/feature.txt", "change for billing")
 
 	// --- push with linked PRs
-	out = e.jm("push", "-w", ws, "--pr")
-	mustContain(t, "push", out, "✓ api", "✓ billing", "https://github.com/acme/api/pull/7")
+	out = e.jm("push", "-f", ft, "--pr")
+	mustContain(t, "push", out, "✓ github.com/acme/api", "✓ github.com/acme/billing", "https://github.com/acme/api/pull/7")
 	for _, repo := range []string{"acme/api", "acme/billing"} {
-		if gs.Branch(t, repo, ws) == "" {
-			t.Fatalf("branch %s missing on server repo %s", ws, repo)
+		if gs.Branch(t, repo, ft) == "" {
+			t.Fatalf("branch %s missing on server repo %s", ft, repo)
 		}
 	}
 	calls := strings.Join(testutil.ReadLog(t, ghLog), "\n")
-	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ws, "pr create --repo acme/billing", "pr edit")
-	mustRow(t, e.jm("get", "repo"), ws, "api", "write", ws, "1", "0", "yes")
+	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ft, "pr create --repo acme/billing", "pr edit")
+	mustRow(t, e.jm("get", "repo", "-f", ft), "github.com/acme/api", "write", ft, "1", "0", "yes")
 
 	// --- upstream moves; sync brings it into origin/main inside the sandbox
 	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")
 	testutil.Git(t, apiWork, "add", ".")
 	testutil.Git(t, apiWork, "commit", "-q", "-m", "upstream change")
 	testutil.Git(t, apiWork, "push", "-q", "origin", "main")
-	e.jm("sync", "-w", ws, "api")
+	e.jm("sync", "-f", ft, "github.com/acme/api")
 	got = inside(t, sb, `git -C "$1/api" log -1 --format=%s origin/main`, wsDir)
 	mustContain(t, "sync", got, "upstream change")
 
@@ -326,7 +333,7 @@ echo wip > api/wip.txt`, wsDir)
 		t.Fatal(err)
 	}
 	inside(t, sb, `mkdir -p /tmp/fake && printf '#!/bin/sh\necho "$*" >> /tmp/fake/args\nsleep 600\n' > /tmp/fake/claude && chmod +x /tmp/fake/claude`)
-	e.jm("run", "cl", "-w", ws, "-d", "--", "/tmp/fake/claude")
+	e.jm("run", "cl", "-f", ft, "-d", "--", "/tmp/fake/claude")
 	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
 	mustContain(t, "claude token env", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
 	got = inside(t, sb, `pid=$(tmux list-panes -t =agent -F '#{pane_pid}' | head -1); tr '\0' '\n' < /proc/$pid/environ | grep -c '^CLAUDE_CODE_OAUTH_TOKEN=' || true`)
@@ -342,30 +349,31 @@ echo wip > api/wip.txt`, wsDir)
 	}
 	id := args[1]
 	inside(t, sb, `tmux kill-window -t =cl:claude`)
-	mustRow(t, e.jm("get", "session", "-w", ws), "cl", "0/1", "exited", "no")
-	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-w", ws), "jm resume cl -w "+ws)
-	e.jm("resume", "cl", "-w", ws, "-d")
+	mustRow(t, e.jm("get", "session", "-f", ft), "cl", "0/1", "exited", "no")
+	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-f", ft), "jm resume cl -f "+ft)
+	e.jm("resume", "cl", "-f", ft, "-d")
 	mustContain(t, "resumed args", inside(t, sb, `tail -1 /tmp/fake/args`), "--resume "+id)
-	mustRow(t, e.jm("get", "session", "-w", ws), "cl", "1/1", "running", "no")
-	mustContain(t, "resume running", e.jmFail("resume", "cl", "-w", ws), "nothing to resume", "jm attach cl -w "+ws)
+	mustRow(t, e.jm("get", "session", "-f", ft), "cl", "1/1", "running", "no")
+	mustContain(t, "resume running", e.jmFail("resume", "cl", "-f", ft), "nothing to resume", "jm attach cl -f "+ft)
 	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
 	mustContain(t, "token after resume", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
-	e.jm("delete", "session", "cl", "-w", ws)
-	if strings.Contains(e.jm("get", "session", "-w", ws), " cl ") {
+	e.jm("delete", "session", "cl", "-f", ft)
+	if strings.Contains(e.jm("get", "session", "-f", ft), " cl ") {
 		t.Fatal("deleted session still listed")
 	}
 
-	// --- sessions end, workspace goes away
-	e.jm("delete", "session", "agent", "-w", ws)
-	if s := e.jm("get", "session", "-w", ws); !strings.Contains(s, "No sessions found in workspace "+ws) {
+	// --- sessions end, feature and workspace go away
+	e.jm("delete", "session", "agent", "-f", ft)
+	if s := e.jm("get", "session", "-f", ft); !strings.Contains(s, "No sessions found in feature "+ft) {
 		t.Fatalf("session still listed:\n%s", s)
 	}
-	e.jm("delete", "ws", ws)
+	e.jm("delete", "feature", ft)
+	e.jm("delete", "ws", "shop")
 	if out, _ := exec.Command("sbx", "ls", "-q").Output(); strings.Contains(string(out), sb) {
 		t.Fatalf("sandbox %s still exists", sb)
 	}
 	if _, err := os.Stat(wsDir); !os.IsNotExist(err) {
-		t.Fatalf("workspace folder still exists")
+		t.Fatalf("feature folder still exists")
 	}
 }
 

@@ -8,11 +8,11 @@ import (
 )
 
 // openPRs opens one PR/MR per pushed remote repo and links them to each other.
-func (m *Manager) openPRs(ctx context.Context, w *Workspace, results []PushResult) {
+func (m *Manager) openPRs(ctx context.Context, ft *Feature, results []PushResult) {
 	var pushed []*PushResult
 	for i := range results {
 		r := &results[i]
-		e := w.Repos[r.Repo]
+		e := ft.Repos[r.Repo]
 		if r.Err != nil || e == nil || e.Source.Kind != "remote" {
 			continue
 		}
@@ -24,13 +24,13 @@ func (m *Manager) openPRs(ctx context.Context, w *Workspace, results []PushResul
 	others := func(self string) string {
 		var lines []string
 		for _, r := range pushed {
-			e := w.Repos[r.Repo]
+			e := ft.Repos[r.Repo]
 			if r.Repo == self {
 				continue
 			}
 			link := e.PR
 			if link == "" {
-				link = e.Source.FullName + " (branch " + w.Name + ")"
+				link = e.Source.FullName + " (branch " + ft.Name + ")"
 			}
 			lines = append(lines, "- "+link)
 		}
@@ -38,16 +38,16 @@ func (m *Manager) openPRs(ctx context.Context, w *Workspace, results []PushResul
 			return ""
 		}
 		sort.Strings(lines)
-		return "\n\nPart of workspace `" + w.Name + "`, together with:\n" + strings.Join(lines, "\n")
+		return "\n\nPart of feature `" + ft.Name + "`, together with:\n" + strings.Join(lines, "\n")
 	}
 	// First pass creates PRs, second pass updates bodies so all links are present.
 	for _, r := range pushed {
-		e := w.Repos[r.Repo]
+		e := ft.Repos[r.Repo]
 		if e.PR != "" {
 			r.PR = e.PR
 			continue
 		}
-		url, err := m.createPR(ctx, w, e, "Changes for "+w.Name+"."+others(r.Repo))
+		url, err := m.createPR(ctx, ft, e, "Changes for "+ft.Name+"."+others(r.Repo))
 		if err != nil {
 			r.Err = fmt.Errorf("pushed, but PR failed: %w", err)
 			continue
@@ -56,29 +56,29 @@ func (m *Manager) openPRs(ctx context.Context, w *Workspace, results []PushResul
 	}
 	if len(pushed) > 1 {
 		for _, r := range pushed {
-			e := w.Repos[r.Repo]
+			e := ft.Repos[r.Repo]
 			if e.PR != "" {
-				_ = m.editPR(ctx, e, "Changes for "+w.Name+"."+others(r.Repo))
+				_ = m.editPR(ctx, e, "Changes for "+ft.Name+"."+others(r.Repo))
 			}
 		}
 	}
 }
 
-func (m *Manager) createPR(ctx context.Context, w *Workspace, e *RepoEntry, body string) (string, error) {
+func (m *Manager) createPR(ctx context.Context, ft *Feature, e *RepoEntry, body string) (string, error) {
 	base := e.DefaultBranch
 	if base == "" {
 		base = "main"
 	}
 	switch e.Source.Provider {
 	case "github":
-		if url, err := m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "view", w.Name, "--repo", e.Source.FullName, "--json", "url", "--jq", ".url"}}); err == nil && url != "" {
+		if url, err := m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "view", ft.Name, "--repo", e.Source.FullName, "--json", "url", "--jq", ".url"}}); err == nil && url != "" {
 			return url, nil
 		}
 		return m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "create", "--repo", e.Source.FullName,
-			"--head", w.Name, "--base", base, "--title", w.Name, "--body", body}})
+			"--head", ft.Name, "--base", base, "--title", ft.Name, "--body", body}})
 	case "gitlab":
 		out, err := m.R.Output(ctx, Cmd{Name: "glab", Dir: m.Home.Dir, Args: []string{"mr", "create", "-R", e.Source.FullName,
-			"--source-branch", w.Name, "--target-branch", base, "--title", w.Name, "--description", body, "--yes"}})
+			"--source-branch", ft.Name, "--target-branch", base, "--title", ft.Name, "--description", body, "--yes"}})
 		if err != nil {
 			return "", err
 		}

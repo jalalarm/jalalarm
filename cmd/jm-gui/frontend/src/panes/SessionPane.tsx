@@ -2,17 +2,17 @@ import { useState } from 'react'
 import { OpenExternal } from '../../wailsjs/go/main/App'
 import { api, age, splitArgs } from '../api'
 import { Terminal } from '../Terminal'
-import type { SessionInfo, WindowInfo, WorkspaceView } from '../types'
+import type { FeatureView, SessionInfo, WindowInfo } from '../types'
 import { Btn, Empty, Field, Modal, confirmAction, useNotices } from '../ui'
 
 export function SessionPane(props: {
   host: string
-  ws: WorkspaceView
+  feature: FeatureView
   session: SessionInfo | undefined
   name: string
   onGone: () => void
 }) {
-  const { host, ws, session, name } = props
+  const { host, feature: ft, session, name } = props
   const h = api(host)
   const { run } = useNotices()
   const [attempt, setAttempt] = useState(0)
@@ -20,7 +20,7 @@ export function SessionPane(props: {
   const [newWin, setNewWin] = useState(false)
 
   if (!session) {
-    return <Empty>Session {name} is gone from {ws.name}.</Empty>
+    return <Empty>Session {name} is gone from {ft.name}.</Empty>
   }
   const running = session.running > 0
   const exited = session.windows - session.running
@@ -31,7 +31,7 @@ export function SessionPane(props: {
     const last = wins.length === 1
     if (!await confirmAction((w.running ? `Close ${w.name}? Its program is stopped.` : `Close ${w.name}? Resume will no longer restart it.`) +
       (last ? ` It is the last window, so session ${session.name} is removed too.` : ''), 'Close')) return
-    if (await run(() => h.closeWindow(ws.name, session.name, w.name, w.index)) && last) props.onGone()
+    if (await run(() => h.closeWindow(ft.name, session.name, w.name, w.index)) && last) props.onGone()
   }
 
   return (
@@ -40,7 +40,7 @@ export function SessionPane(props: {
         <div>
           <h2>{session.name}</h2>
           <div className="sub">
-            {ws.name} · {running ? `${session.running}/${session.windows} running` : 'closed'}
+            {ft.name} · {running ? `${session.running}/${session.windows} running` : 'closed'}
             {session.attached ? ' · attached elsewhere too' : ''}
             {session.created && age(session.created) ? ` · ${age(session.created)} old` : ''}
           </div>
@@ -48,18 +48,18 @@ export function SessionPane(props: {
         <div className="actions">
           {exited > 0 ? (
             <Btn kind="primary" title="Restart exited windows; claude picks up its conversation"
-              onClick={() => run(() => h.resume(ws.name, session.name), 'resumed').then(ok => ok && reattach())}>
+              onClick={() => run(() => h.resume(ft.name, session.name), 'resumed').then(ok => ok && reattach())}>
               {running ? `Resume ${exited} exited` : 'Resume'}
             </Btn>
           ) : null}
           <Btn onClick={() => setNewWin(true)}>New window</Btn>
           <Btn disabled={!running} title="Attach in the system terminal app"
-            onClick={() => run(() => OpenExternal({ host, ws: ws.name, session: session.name, window: '' }))}>
+            onClick={() => run(() => OpenExternal({ host, feature: ft.name, session: session.name, window: '' }))}>
             Open in Terminal
           </Btn>
           <Btn kind="danger" onClick={async () => {
             if (!await confirmAction(`Delete session ${session.name}? Its windows are stopped.`, 'Delete')) return
-            if (await run(() => h.deleteSession(ws.name, session.name), 'session deleted')) props.onGone()
+            if (await run(() => h.deleteSession(ft.name, session.name), 'session deleted')) props.onGone()
           }}>Delete</Btn>
         </div>
       </div>
@@ -71,7 +71,7 @@ export function SessionPane(props: {
               <button className="tab-name"
                 title={(w.argv ?? []).join(' ') + (w.running ? '' : ' (exited)')}
                 disabled={!w.running || !running}
-                onClick={() => run(() => h.selectWindow(ws.name, session.name, String(w.index)))}>
+                onClick={() => run(() => h.selectWindow(ft.name, session.name, String(w.index)))}>
                 {w.running ? <span className="tab-num">{w.index}</span> : null}{w.name}
               </button>
               <button className="tab-x" title={`Close ${w.name}`} onClick={() => closeWindow(w)}>×</button>
@@ -81,7 +81,7 @@ export function SessionPane(props: {
       ) : null}
 
       {running && !detached ? (
-        <Terminal key={`${host}/${ws.name}/${session.name}/${attempt}`} host={host} ws={ws.name}
+        <Terminal key={`${host}/${ft.name}/${session.name}/${attempt}`} host={host} feature={ft.name}
           session={session.name} attempt={attempt} onExit={() => setDetached(true)} />
       ) : running ? (
         <Empty>
@@ -93,13 +93,13 @@ export function SessionPane(props: {
           (claude continues its conversation), or delete the session.
         </Empty>
       )}
-      {newWin ? <NewWindow host={host} ws={ws.name} session={session.name}
+      {newWin ? <NewWindow host={host} feature={ft.name} session={session.name}
         onClose={() => setNewWin(false)} onDone={() => { setNewWin(false); reattach() }} /> : null}
     </div>
   )
 }
 
-export function NewWindow(props: { host: string; ws: string; session: string; onClose: () => void; onDone: () => void }) {
+export function NewWindow(props: { host: string; feature: string; session: string; onClose: () => void; onDone: () => void }) {
   const [cmd, setCmd] = useState('claude')
   const { run } = useNotices()
   return (
@@ -110,21 +110,21 @@ export function NewWindow(props: { host: string; ws: string; session: string; on
       <div className="modal-actions">
         <Btn onClick={props.onClose}>Cancel</Btn>
         <Btn kind="primary" disabled={!splitArgs(cmd).length} onClick={async () => {
-          if (await run(() => api(props.host).run(props.ws, props.session, splitArgs(cmd)))) props.onDone()
+          if (await run(() => api(props.host).run(props.feature, props.session, splitArgs(cmd)))) props.onDone()
         }}>Start</Btn>
       </div>
     </Modal>
   )
 }
 
-export function NewSession(props: { host: string; ws: string; existing: string[]; onClose: () => void; onDone: (name: string) => void }) {
+export function NewSession(props: { host: string; feature: string; existing: string[]; onClose: () => void; onDone: (name: string) => void }) {
   let n = 'main'
   for (let i = 2; props.existing.includes(n); i++) n = `main-${i}`
   const [name, setName] = useState(n)
   const [cmd, setCmd] = useState('claude')
   const { run } = useNotices()
   return (
-    <Modal title={`New session in ${props.ws}`} onClose={props.onClose}>
+    <Modal title={`New session in ${props.feature}`} onClose={props.onClose}>
       <Field label="Session name">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} />
       </Field>
@@ -134,7 +134,7 @@ export function NewSession(props: { host: string; ws: string; existing: string[]
       <div className="modal-actions">
         <Btn onClick={props.onClose}>Cancel</Btn>
         <Btn kind="primary" disabled={!name || !splitArgs(cmd).length} onClick={async () => {
-          if (await run(() => api(props.host).run(props.ws, name, splitArgs(cmd)))) props.onDone(name)
+          if (await run(() => api(props.host).run(props.feature, name, splitArgs(cmd)))) props.onDone(name)
         }}>Start</Btn>
       </div>
     </Modal>

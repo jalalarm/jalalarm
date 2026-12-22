@@ -19,7 +19,7 @@ function decode(b64: string): Uint8Array {
 // with xterm.js. Closing the view only detaches: the session keeps running.
 export function Terminal(props: {
   host: string
-  ws: string
+  feature: string
   session: string
   attempt: number
   onExit: () => void
@@ -51,7 +51,7 @@ export function Terminal(props: {
       open = false
       if (!gone) onExit.current()
     })
-    OpenTerminal(id, { host: props.host, ws: props.ws, session: props.session, window: '' }, term.cols, term.rows)
+    OpenTerminal(id, { host: props.host, feature: props.feature, session: props.session, window: '' }, term.cols, term.rows)
       .then(() => {
         open = true
         if (gone) CloseTerminal(id)
@@ -79,7 +79,7 @@ export function Terminal(props: {
       if (open) CloseTerminal(id)
       term.dispose()
     }
-  }, [props.host, props.ws, props.session, props.attempt])
+  }, [props.host, props.feature, props.session, props.attempt])
 
   return <div className="terminal" ref={box} />
 }

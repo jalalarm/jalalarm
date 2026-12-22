@@ -221,10 +221,10 @@ func (a *App) call(host, method string, params json.RawMessage) (json.RawMessage
 	return res, nil
 }
 
-// Session names one tmux session of a workspace on a host.
+// Session names one tmux session of a feature on a host.
 type Session struct {
 	Host    string `json:"host"`
-	WS      string `json:"ws"`
+	Feature string `json:"feature"`
 	Session string `json:"session"`
 	Window  string `json:"window"`
 }
@@ -234,7 +234,7 @@ type Session struct {
 // host it is `jm attach` over ssh with a terminal.
 func (a *App) attachCommand(s Session) ([]string, error) {
 	if s.Host == Local || s.Host == "" {
-		raw, _ := json.Marshal(jm.SessionParams{WS: s.WS, Session: s.Session, Window: s.Window})
+		raw, _ := json.Marshal(jm.SessionParams{Feature: s.Feature, Session: s.Session, Window: s.Window})
 		res, err := a.local.Call(context.Background(), "AttachCommand", raw)
 		if err != nil {
 			return nil, err
@@ -246,7 +246,7 @@ func (a *App) attachCommand(s Session) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"attach", s.Session, "-w", s.WS}
+	args := []string{"attach", s.Session, "-f", s.Feature}
 	if s.Window != "" {
 		args = append(args, "--window", s.Window)
 	}
@@ -276,7 +276,7 @@ func (a *App) OpenExternal(s Session) error {
 	if s.Host != Local && s.Host != "" {
 		args = append(args, "--host", s.Host)
 	}
-	args = append(args, "attach", s.Session, "-w", s.WS)
+	args = append(args, "attach", s.Session, "-f", s.Feature)
 	if s.Window != "" {
 		args = append(args, "--window", s.Window)
 	}

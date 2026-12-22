@@ -29,7 +29,8 @@ const (
 // outside the mount, so the agent cannot approve itself.
 type Request struct {
 	ID      string    `yaml:"id" json:"id"`
-	WS      string    `yaml:"ws" json:"ws"`
+	Feature string    `yaml:"feature" json:"feature"`
+	OldWS   string    `yaml:"ws,omitempty" json:"-"` // the feature, in files of an older jm
 	Slug    string    `yaml:"slug" json:"slug"`
 	Repo    string    `yaml:"repo" json:"repo"` // as resolved: host/full_name
 	Ref     string    `yaml:"ref" json:"ref"`   // as the agent asked
@@ -52,6 +53,18 @@ func newID() string {
 	return time.Now().UTC().Format("0102-150405") + "-" + hex.EncodeToString(b)
 }
 
+func readRequest(path string) (*Request, error) {
+	var r Request
+	if err := readYAML(path, &r); err != nil {
+		return nil, err
+	}
+	if r.Feature == "" {
+		r.Feature = r.OldWS
+	}
+	r.OldWS = ""
+	return &r, nil
+}
+
 func (m *Manager) saveRequest(r *Request) error { return writeYAML(m.reqPath(r.Slug, r.ID), r) }
 
 // GetRequest reads one request.
@@ -59,14 +72,10 @@ func (m *Manager) GetRequest(slug, id string) (*Request, error) {
 	if strings.ContainsAny(id, "/\\.") {
 		return nil, fmt.Errorf("invalid request id")
 	}
-	var r Request
-	if err := readYAML(m.reqPath(slug, id), &r); err != nil {
-		return nil, err
-	}
-	return &r, nil
+	return readRequest(m.reqPath(slug, id))
 }
 
-// Requests lists requests of all workspaces (or one slug), oldest first.
+// Requests lists requests of all features (or one slug), oldest first.
 func (m *Manager) Requests(slug string, status string) ([]*Request, error) {
 	root := m.Home.Path("requests")
 	dirs, err := os.ReadDir(root)
@@ -83,9 +92,8 @@ func (m *Manager) Requests(slug string, status string) ([]*Request, error) {
 			if !strings.HasSuffix(f.Name(), ".yaml") {
 				continue
 			}
-			var r Request
-			if readYAML(filepath.Join(root, d.Name(), f.Name()), &r) == nil && (status == "" || r.Status == status) {
-				out = append(out, &r)
+			if r, err := readRequest(filepath.Join(root, d.Name(), f.Name())); err == nil && (status == "" || r.Status == status) {
+				out = append(out, r)
 			}
 		}
 	}
@@ -93,8 +101,8 @@ func (m *Manager) Requests(slug string, status string) ([]*Request, error) {
 	return out, nil
 }
 
-// autoApproved checks the workspace and context rules.
-func (m *Manager) autoApproved(w *Workspace, ctxs []*Context, src RepoSource, mode string) bool {
+// autoApproved checks the rules of the workspace and its contexts.
+func (m *Manager) autoApproved(ws *Workspace, ctxs []*Context, src RepoSource, mode string) bool {
 	// Remote repos match "owner/repo"; local repos match their folder name.
 	key := src.FullName
 	if src.Kind == "local" {
@@ -103,7 +111,7 @@ func (m *Manager) autoApproved(w *Workspace, ctxs []*Context, src RepoSource, mo
 		}
 		key = src.DefaultName()
 	}
-	rules := append([]RuleSpec{}, w.AutoApprove...)
+	rules := append([]RuleSpec{}, ws.AutoApprove...)
 	for _, c := range ctxs {
 		rules = append(rules, c.AutoApprove...)
 	}
@@ -117,14 +125,18 @@ func (m *Manager) autoApproved(w *Workspace, ctxs []*Context, src RepoSource, mo
 
 // SubmitRequest validates an agent request. If a rule approves it, the repo
 // is added at once; otherwise it is queued as pending.
-func (m *Manager) SubmitRequest(ctx context.Context, w *Workspace, ref, mode, reason, via string) (*Request, error) {
+func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, reason, via string) (*Request, error) {
 	if mode == "" {
 		mode = "write"
 	}
 	if mode != "write" && mode != "read" {
 		return nil, fmt.Errorf("mode must be write or read")
 	}
-	ctxs, err := m.Contexts(w)
+	ws, err := m.LoadWorkspace(ft.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	ctxs, err := m.workspaceContexts(ws)
 	if err != nil {
 		return nil, err
 	}
@@ -136,44 +148,66 @@ func (m *Manager) SubmitRequest(ctx context.Context, w *Workspace, ref, mode, re
 		reason = reason[:500]
 	}
 	r := &Request{
-		ID: newID(), WS: w.Name, Slug: w.Slug, Repo: src.String(), Ref: ref, Mode: mode,
+		ID: newID(), Feature: ft.Name, Slug: ft.Slug, Repo: src.String(), Ref: ref, Mode: mode,
 		Reason: oneLine(reason), Via: via, Status: ReqPending, Created: time.Now().UTC(),
 	}
 	// Already there?
-	for _, e := range w.Repos {
+	for _, e := range ft.Repos {
 		if e.Source.String() == src.String() && (e.Mode == "write" || e.Mode == mode) {
-			r.Status, r.Path, r.Decided = ReqApproved, filepath.Join(m.WSDir(w.Slug), e.Rel()), r.Created
+			r.Status, r.Path, r.Decided = ReqApproved, filepath.Join(m.FeatureDir(ft.Slug), e.Rel()), r.Created
 			return r, nil
 		}
 	}
 	// Same request already pending?
-	if pend, _ := m.Requests(w.Slug, ReqPending); len(pend) > 0 {
+	if pend, _ := m.Requests(ft.Slug, ReqPending); len(pend) > 0 {
 		for _, p := range pend {
 			if p.Repo == r.Repo && p.Mode == r.Mode {
 				return p, nil
 			}
 		}
 	}
-	if m.autoApproved(w, ctxs, src, mode) {
+	if m.autoApproved(ws, ctxs, src, mode) {
 		r.Auto = true
 		return r, m.Decide(ctx, r, mode)
 	}
 	return r, m.saveRequest(r)
 }
 
-// Decide approves (mode write|read) or denies (mode "") a request.
+// DecideForWorkspace approves a request and also adds the repo to the
+// feature's workspace, so new features clone it too.
+func (m *Manager) DecideForWorkspace(ctx context.Context, r *Request, mode string) error {
+	if err := m.Decide(ctx, r, mode); err != nil || r.Status != ReqApproved {
+		return err
+	}
+	ft, err := m.LoadFeature(r.Feature)
+	if err != nil {
+		return err
+	}
+	e := ft.bySource(r.Repo)
+	if e == nil {
+		return fmt.Errorf("%s was not added to %s", r.Repo, ft.Name)
+	}
+	_, err = m.updateWorkspace(ft.Workspace, func(ws *Workspace) error { return ws.add(e.Source, "", mode) })
+	if err != nil {
+		return fmt.Errorf("added to feature %s, but not to workspace %s: %w", ft.Name, ft.Workspace, err)
+	}
+	return nil
+}
+
+// Decide approves (mode write|read) or denies (mode "") a request. The repo
+// is added to the requesting feature only.
 func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
 	r.Decided = time.Now().UTC()
 	if mode == "" {
 		r.Status = ReqDenied
 	} else {
-		w, err := m.Load(r.WS)
+		ft, err := m.LoadFeature(r.Feature)
 		if err != nil {
 			r.Status, r.Error = ReqFailed, err.Error()
-		} else if e, err := m.AddRepo(ctx, w, r.Ref, AddOpts{Mode: mode, Refs: AgentRefs}); err != nil {
+		} else if e, err := m.AddRepo(ctx, ft, r.Ref, AddOpts{Mode: mode, Refs: AgentRefs}); err != nil {
 			r.Status, r.Error = ReqFailed, err.Error()
 		} else {
-			r.Status, r.Mode, r.Path = ReqApproved, mode, filepath.Join(m.WSDir(w.Slug), e.Rel())
+			r.Status, r.Mode, r.Path = ReqApproved, mode, filepath.Join(m.FeatureDir(ft.Slug), e.Rel())
 		}
 	}
 	m.writeResultFile(r)
@@ -185,8 +219,8 @@ func (m *Manager) writeResultFile(r *Request) {
 	if r.Via != "file" {
 		return
 	}
-	dir := filepath.Join(m.WSDir(r.Slug), HomeDirName, "requests", "results")
-	if !realDir(filepath.Join(m.WSDir(r.Slug), HomeDirName, "requests")) {
+	dir := filepath.Join(m.FeatureDir(r.Slug), HomeDirName, "requests", "results")
+	if !realDir(filepath.Join(m.FeatureDir(r.Slug), HomeDirName, "requests")) {
 		return
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil || !realDir(dir) {
@@ -205,9 +239,9 @@ func (m *Manager) writeResultFile(r *Request) {
 // ImportFileRequests turns request files written by the agent into queued
 // requests. The folder is agent-controlled, so symlinks and big files are
 // ignored, and files are opened without following links.
-func (m *Manager) ImportFileRequests(ctx context.Context, w *Workspace) []*Request {
-	dir := filepath.Join(m.WSDir(w.Slug), HomeDirName, "requests")
-	if !realDir(filepath.Join(m.WSDir(w.Slug), HomeDirName)) || !realDir(dir) {
+func (m *Manager) ImportFileRequests(ctx context.Context, ft *Feature) []*Request {
+	dir := filepath.Join(m.FeatureDir(ft.Slug), HomeDirName, "requests")
+	if !realDir(filepath.Join(m.FeatureDir(ft.Slug), HomeDirName)) || !realDir(dir) {
 		return nil
 	}
 	ents, err := os.ReadDir(dir)
@@ -232,12 +266,12 @@ func (m *Manager) ImportFileRequests(ctx context.Context, w *Workspace) []*Reque
 			Reason string `yaml:"reason"`
 		}
 		if err := yaml.Unmarshal(b, &spec); err != nil || spec.Repo == "" {
-			m.writeResultFile(&Request{Slug: w.Slug, Ref: strings.TrimSuffix(n, filepath.Ext(n)), Via: "file", Repo: n, Status: ReqFailed, Error: "could not read: want repo/mode/reason YAML"})
+			m.writeResultFile(&Request{Slug: ft.Slug, Ref: strings.TrimSuffix(n, filepath.Ext(n)), Via: "file", Repo: n, Status: ReqFailed, Error: "could not read: want repo/mode/reason YAML"})
 			continue
 		}
-		r, err := m.SubmitRequest(ctx, w, spec.Repo, spec.Mode, spec.Reason, "file")
+		r, err := m.SubmitRequest(ctx, ft, spec.Repo, spec.Mode, spec.Reason, "file")
 		if err != nil {
-			m.writeResultFile(&Request{Slug: w.Slug, Ref: spec.Repo, Via: "file", Repo: spec.Repo, Status: ReqFailed, Error: err.Error()})
+			m.writeResultFile(&Request{Slug: ft.Slug, Ref: spec.Repo, Via: "file", Repo: spec.Repo, Status: ReqFailed, Error: err.Error()})
 			continue
 		}
 		if r.Status != ReqPending {

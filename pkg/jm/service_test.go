@@ -51,21 +51,36 @@ func TestServiceOverRPC(t *testing.T) {
 	}
 
 	var name string
-	call("CreateWorkspace", CreateWorkspaceParams{Name: "gui/1", Contexts: []string{"org"}, Repos: []string{"api"}}, &name)
-	call("Link", LinkParams{WS: "gui/1", Context: "loc"}, nil)
-	call("AddRepo", AddRepoParams{WS: "gui/1", Ref: "web"}, &name)
+	if err := c.Call(ctx, "CreateWorkspace", CreateWorkspaceParams{Name: "gui", Contexts: []string{"org"}, Repos: []string{"api"}}, nil); err == nil ||
+		!strings.Contains(err.Error(), "did you mean github.com/acme/api?") {
+		t.Errorf("short repo name: %v", err)
+	}
+	call("CreateWorkspace", CreateWorkspaceParams{Name: "gui", Contexts: []string{"org"}, Repos: []string{"github.com/acme/api"}}, &name)
+	call("CreateFeature", CreateFeatureParams{WS: "gui", Name: "gui/1"}, &name)
+	call("Link", LinkParams{WS: "gui", Context: "loc"}, nil)
+	call("AddRepo", AddRepoParams{WS: "gui", Ref: local}, &name)
 	if name != "web" {
 		t.Errorf("added %q", name)
 	}
 
 	var snap Snapshot
 	call("Snapshot", Empty{}, &snap)
-	if len(snap.Workspaces) != 1 || len(snap.Contexts) != 2 {
+	if len(snap.Workspaces) != 1 || len(snap.Workspaces[0].Features) != 1 || len(snap.Contexts) != 2 {
 		t.Fatalf("snapshot: %+v", snap)
 	}
 	ws := snap.Workspaces[0]
-	if ws.Name != "gui/1" || ws.State != StateRunning || len(ws.Repos) != 2 || strings.Join(ws.Contexts, ",") != "org,loc" {
+	if ws.Name != "gui" || len(ws.Repos) != 2 || ws.Repos[0].Source != "github.com/acme/api" || strings.Join(ws.Contexts, ",") != "org,loc" {
 		t.Errorf("workspace view: %+v", ws)
+	}
+	// The repo added later is not in the feature until it is synced.
+	ft := ws.Features[0]
+	if ft.Name != "gui/1" || ft.Workspace != "gui" || ft.State != StateRunning || len(ft.Repos) != 1 || strings.Join(ft.Missing, ",") != local {
+		t.Errorf("feature view: %+v", ft)
+	}
+	var synced SyncResult
+	call("Sync", SyncParams{Feature: "gui/1"}, &synced)
+	if strings.Join(synced.Cloned, ",") != local || strings.Join(synced.Synced, ",") != "github.com/acme/api" {
+		t.Errorf("sync: %+v", synced)
 	}
 	if snap.Contexts[0].Name != "loc" || snap.Contexts[0].Items[0] != (ContextItem{"local", snap.Contexts[0].Settings.Local[0]}) {
 		t.Errorf("context view: %+v", snap.Contexts[0])
@@ -75,20 +90,20 @@ func TestServiceOverRPC(t *testing.T) {
 	}
 
 	// Git work inside the "sandbox" (the fake engine runs on the host).
-	clone := filepath.Join(m.WSDir(Slug("gui/1")), "api")
+	clone := filepath.Join(m.FeatureDir(Slug("gui/1")), "api")
 	testutil.WriteFile(t, filepath.Join(clone, "new.txt"), "hello\n")
 	var sts []RepoStatusView
-	call("RepoStatus", WSParams{WS: "gui/1"}, &sts)
+	call("RepoStatus", FeatureParams{Feature: "gui/1"}, &sts)
 	if len(sts) != 2 || sts[0].Name != "api" || sts[0].Uncommitted != 1 || sts[0].Branch != "gui/1" {
 		t.Errorf("status: %+v", sts)
 	}
 	var diff string
-	call("Diff", WSParams{WS: "gui/1"}, &diff)
+	call("Diff", FeatureParams{Feature: "gui/1"}, &diff)
 	if !strings.Contains(diff, "b/api/new.txt") || !strings.Contains(diff, "+hello") || strings.Contains(diff, "\x1b[") {
 		t.Errorf("diff:\n%s", diff)
 	}
 	var pushed []PushResultView
-	if err := c.Call(ctx, "Push", PushParams{WS: "gui/1"}, &pushed); err != nil {
+	if err := c.Call(ctx, "Push", PushParams{Feature: "gui/1"}, &pushed); err != nil {
 		t.Fatal(err)
 	}
 	if len(pushed) != 2 || pushed[0].Error == "" {
@@ -96,13 +111,13 @@ func TestServiceOverRPC(t *testing.T) {
 	}
 
 	// A pending request answered through Decide.
-	w, _ := m.Load("gui/1")
+	w, _ := m.LoadFeature("gui/1")
 	r, err := m.SubmitRequest(ctx, w, "billing", "write", "needs it", "mcp")
 	if err != nil || r.Status != ReqPending {
 		t.Fatalf("submit: %+v %v", r, err)
 	}
 	call("Snapshot", Empty{}, &snap)
-	if len(snap.Requests) != 1 || snap.Workspaces[0].Pending != 1 {
+	if len(snap.Requests) != 1 || snap.Workspaces[0].Features[0].Pending != 1 {
 		t.Fatalf("pending: %+v", snap.Requests)
 	}
 	var decided Request
@@ -116,11 +131,11 @@ func TestServiceOverRPC(t *testing.T) {
 
 	// Errors come back as errors.
 	for method, params := range map[string]any{
-		"NoSuchCall":      Empty{},
-		"RepoStatus":      WSParams{},
-		"DeleteWorkspace": DeleteParams{Name: "gui/1"}, // unsaved work
-		"DeleteContext":   NameParams{Name: "org"},     // linked
-		"AttachCommand":   SessionParams{WS: "gui/1", Session: "bad name"},
+		"NoSuchCall":    Empty{},
+		"RepoStatus":    FeatureParams{},
+		"DeleteFeature": DeleteFeatureParams{Name: "gui/1"}, // unsaved work
+		"DeleteContext": NameParams{Name: "org"},            // linked
+		"AttachCommand": SessionParams{Feature: "gui/1", Session: "bad name"},
 	} {
 		if err := c.Call(ctx, method, params, nil); err == nil {
 			t.Errorf("%s: no error", method)
@@ -131,7 +146,8 @@ func TestServiceOverRPC(t *testing.T) {
 	if !strings.Contains(string(raw), `"claude_token":false`) {
 		t.Errorf("raw snapshot: %.200s", raw)
 	}
-	call("DeleteWorkspace", DeleteParams{Name: "gui/1", Force: true}, nil)
+	call("DeleteFeature", DeleteFeatureParams{Name: "gui/1", Force: true}, nil)
+	call("DeleteWorkspace", NameParams{Name: "gui"}, nil)
 	call("DeleteContext", NameParams{Name: "loc"}, nil)
 }
 
@@ -141,24 +157,24 @@ func TestServiceSessions(t *testing.T) {
 	se := &sessEngine{fakeEngine: fe}
 	m.Engine = se
 	svc := NewService(m)
-	if _, err := svc.CreateWorkspace(ctx, CreateWorkspaceParams{Name: "s"}); err != nil {
+	if _, err := newFeature(ctx, m, featureOpts{Name: "s"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Run(ctx, RunParams{WS: "s", Session: "main", Argv: []string{"claude"}}); err != nil {
+	if _, err := svc.Run(ctx, RunParams{Feature: "s", Session: "main", Argv: []string{"claude"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Run(ctx, RunParams{WS: "s", Session: "main", Argv: []string{"bash"}}); err != nil {
+	if _, err := svc.Run(ctx, RunParams{Feature: "s", Session: "main", Argv: []string{"bash"}}); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := svc.Snapshot(ctx, Empty{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ss := snap.Workspaces[0].Sessions
+	ss := snap.Workspaces[0].Features[0].Sessions
 	if len(ss) != 1 || ss[0].Name != "main" || len(ss[0].Wins) != 2 || ss[0].Wins[0].Name != "bash" {
 		t.Fatalf("sessions: %+v", ss)
 	}
-	argv, err := svc.AttachCommand(ctx, SessionParams{WS: "s", Session: "main", Window: "2"})
+	argv, err := svc.AttachCommand(ctx, SessionParams{Feature: "s", Session: "main", Window: "2"})
 	if err != nil || strings.Join(argv, " ") != "tmux attach-session -t =main" {
 		t.Errorf("attach command: %v %v", argv, err)
 	}
@@ -167,16 +183,16 @@ func TestServiceSessions(t *testing.T) {
 	}
 	se.exit("main", "claude")
 	se.exit("main", "bash")
-	if _, err := svc.AttachCommand(ctx, SessionParams{WS: "s", Session: "main"}); err == nil {
+	if _, err := svc.AttachCommand(ctx, SessionParams{Feature: "s", Session: "main"}); err == nil {
 		t.Error("attach to an exited session")
 	}
-	if _, err := svc.Resume(ctx, SessionParams{WS: "s", Session: "main"}); err != nil {
+	if _, err := svc.Resume(ctx, SessionParams{Feature: "s", Session: "main"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.DeleteSession(ctx, SessionParams{WS: "s", Session: "main"}); err != nil {
+	if _, err := svc.DeleteSession(ctx, SessionParams{Feature: "s", Session: "main"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SelectWindow(ctx, SessionParams{WS: "s", Session: "main", Window: "x"}); err == nil {
+	if _, err := svc.SelectWindow(ctx, SessionParams{Feature: "s", Session: "main", Window: "x"}); err == nil {
 		t.Error("bad window accepted")
 	}
 }
@@ -187,16 +203,16 @@ func TestServiceCloseWindow(t *testing.T) {
 	se := &sessEngine{fakeEngine: fe}
 	m.Engine = se
 	svc := NewService(m)
-	if _, err := svc.CreateWorkspace(ctx, CreateWorkspaceParams{Name: "s"}); err != nil {
+	if _, err := newFeature(ctx, m, featureOpts{Name: "s"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []string{"bash", "claude", "codex"} {
-		if _, err := svc.Run(ctx, RunParams{WS: "s", Session: "main", Argv: []string{c}}); err != nil {
+		if _, err := svc.Run(ctx, RunParams{Feature: "s", Session: "main", Argv: []string{c}}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	closeWin := func(name string, index int) error {
-		_, err := svc.CloseWindow(ctx, CloseWindowParams{WS: "s", Session: "main", Name: name, Index: index})
+		_, err := svc.CloseWindow(ctx, CloseWindowParams{Feature: "s", Session: "main", Name: name, Index: index})
 		return err
 	}
 	windows := func() string {
@@ -205,7 +221,7 @@ func TestServiceCloseWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := []string{}
-		for _, s := range snap.Workspaces[0].Sessions {
+		for _, s := range snap.Workspaces[0].Features[0].Sessions {
 			for _, w := range s.Wins {
 				out = append(out, w.Name)
 			}
@@ -228,8 +244,8 @@ func TestServiceCloseWindow(t *testing.T) {
 	if err := closeWin("claude", 0); err != nil {
 		t.Fatal(err)
 	}
-	if snap, _ := svc.Snapshot(ctx, Empty{}); len(snap.Workspaces[0].Sessions) != 0 {
-		t.Errorf("session left: %+v", snap.Workspaces[0].Sessions)
+	if snap, _ := svc.Snapshot(ctx, Empty{}); len(snap.Workspaces[0].Features[0].Sessions) != 0 {
+		t.Errorf("session left: %+v", snap.Workspaces[0].Features[0].Sessions)
 	}
 }
 

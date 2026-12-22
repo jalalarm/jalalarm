@@ -1,4 +1,4 @@
-import type { HostView, Selection, Snapshot } from './types'
+import type { FeatureView, HostView, Selection, Snapshot } from './types'
 import { Dot } from './ui'
 
 export interface HostState { snap?: Snapshot; error: string; loading: boolean }
@@ -17,12 +17,35 @@ export function Sidebar(props: {
   pending: number
   onAddHost: () => void
   onNewWS: (host: string) => void
+  onNewFeature: (host: string, ws: string) => void
   onNewCtx: (host: string) => void
 }) {
   const { sel, select } = props
   const item = (s: Selection, label: React.ReactNode, cls = '') => (
-    <div className={'item ' + cls + (same(s, sel) ? ' selected' : '')} onClick={() => select(s)}>{label}</div>
+    <div key={JSON.stringify(s)} className={'item ' + cls + (same(s, sel) ? ' selected' : '')} onClick={() => select(s)}>{label}</div>
   )
+  const feature = (host: string, f: FeatureView) => {
+    const key = `${host}/feature/${f.name}`
+    const open = props.open[key] ?? true
+    const ss = f.sessions ?? []
+    return (
+      <div key={f.name}>
+        <div className={'item ws feature' + (same({ kind: 'feature', host, name: f.name }, sel) ? ' selected' : '')}>
+          <button className="twisty" onClick={() => props.toggle(key)}>{ss.length ? (open ? '▾' : '▸') : ''}</button>
+          <span className="grow" onClick={() => select({ kind: 'feature', host, name: f.name })}>
+            <Dot state={f.state === 'running' ? 'run' : f.state === 'missing' ? 'warn' : 'off'} />{f.name}
+            {f.pending ? <span className="badge">{f.pending}</span> : null}
+          </span>
+        </div>
+        {open ? ss.map(s => item(
+          { kind: 'session', host, feature: f.name, name: s.name },
+          <><Dot state={s.running === 0 ? 'off' : s.running < s.windows ? 'part' : 'run'} />{s.name}
+            <span className="dim small">{s.running ? ` ${s.running}/${s.windows}` : ' closed'}</span></>,
+          'session',
+        )) : null}
+      </div>
+    )
+  }
   return (
     <div className="sidebar">
       <div className="side-top">
@@ -56,22 +79,15 @@ export function Sidebar(props: {
                       {(snap.workspaces ?? []).map(w => {
                         const key = `${h.name}/ws/${w.name}`
                         const wopen = props.open[key] ?? true
-                        const ss = w.sessions ?? []
+                        const fts = w.features ?? []
                         return (
                           <div key={w.name}>
                             <div className={'item ws' + (same({ kind: 'ws', host: h.name, name: w.name }, sel) ? ' selected' : '')}>
-                              <button className="twisty" onClick={() => props.toggle(key)}>{ss.length ? (wopen ? '▾' : '▸') : ''}</button>
-                              <span className="grow" onClick={() => select({ kind: 'ws', host: h.name, name: w.name })}>
-                                <Dot state={w.state === 'running' ? 'run' : w.state === 'missing' ? 'warn' : 'off'} />{w.name}
-                                {w.pending ? <span className="badge">{w.pending}</span> : null}
-                              </span>
+                              <button className="twisty" onClick={() => props.toggle(key)}>{fts.length ? (wopen ? '▾' : '▸') : ''}</button>
+                              <span className="grow" onClick={() => select({ kind: 'ws', host: h.name, name: w.name })}>{w.name}</span>
+                              <button className="add" title={`New feature in ${w.name}`} onClick={() => props.onNewFeature(h.name, w.name)}>+</button>
                             </div>
-                            {wopen ? ss.map(s => item(
-                              { kind: 'session', host: h.name, ws: w.name, name: s.name },
-                              <><Dot state={s.running === 0 ? 'off' : s.running < s.windows ? 'part' : 'run'} />{s.name}
-                                <span className="dim small">{s.running ? ` ${s.running}/${s.windows}` : ' closed'}</span></>,
-                              'session',
-                            )) : null}
+                            {wopen ? fts.map(f => feature(h.name, f)) : null}
                           </div>
                         )
                       })}

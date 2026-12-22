@@ -37,16 +37,16 @@ func NewService(m *Manager) *Service {
 
 type logWriter struct{ s *Service }
 
-func (w logWriter) Write(p []byte) (int, error) {
-	w.s.mu.Lock()
-	defer w.s.mu.Unlock()
+func (ft logWriter) Write(p []byte) (int, error) {
+	ft.s.mu.Lock()
+	defer ft.s.mu.Unlock()
 	for _, l := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
 		if l = strings.TrimSpace(l); l != "" {
-			w.s.log = append(w.s.log, time.Now().Format("15:04:05")+" "+l)
+			ft.s.log = append(ft.s.log, time.Now().Format("15:04:05")+" "+l)
 		}
 	}
-	if n := len(w.s.log); n > 200 {
-		w.s.log = w.s.log[n-200:]
+	if n := len(ft.s.log); n > 200 {
+		ft.s.log = ft.s.log[n-200:]
 	}
 	return len(p), nil
 }
@@ -73,20 +73,35 @@ type ContextView struct {
 	Workspaces []string      `json:"workspaces"`
 }
 
+// WorkspaceView is a workspace with its features.
 type WorkspaceView struct {
-	Name     string        `json:"name"`
-	Folder   string        `json:"folder"`
-	Sandbox  string        `json:"sandbox"`
-	State    string        `json:"state"`
-	Agent    string        `json:"agent"`
-	Contexts []string      `json:"contexts"`
-	Repos    []RepoView    `json:"repos"`
-	Sessions []SessionInfo `json:"sessions"`
-	Ports    []PortMap     `json:"ports"`
-	Pending  int           `json:"pending"`
-	Created  time.Time     `json:"created"`
+	Name        string        `json:"name"`
+	Contexts    []string      `json:"contexts"`
+	Repos       []RepoView    `json:"repos"`
+	AutoApprove []RuleSpec    `json:"auto_approve"`
+	Memory      string        `json:"memory"`
+	CPUs        int           `json:"cpus"`
+	Features    []FeatureView `json:"features"`
+	Created     time.Time     `json:"created"`
 }
 
+type FeatureView struct {
+	Name      string        `json:"name"`
+	Folder    string        `json:"folder"`
+	Sandbox   string        `json:"sandbox"`
+	State     string        `json:"state"`
+	Agent     string        `json:"agent"`
+	Workspace string        `json:"workspace"`
+	Repos     []RepoView    `json:"repos"`
+	Missing   []string      `json:"missing"` // workspace repos it has no clone of, by full path
+	Sessions  []SessionInfo `json:"sessions"`
+	Ports     []PortMap     `json:"ports"`
+	Pending   int           `json:"pending"`
+	Created   time.Time     `json:"created"`
+}
+
+// RepoView is a repo of a workspace, or a feature's clone of one. Source is
+// its full path, Name its folder in features.
 type RepoView struct {
 	Name   string `json:"name"`
 	Mode   string `json:"mode"`
@@ -115,6 +130,7 @@ type RepoStatusView struct {
 
 type PushResultView struct {
 	Repo   string `json:"repo"`
+	Source string `json:"source"`
 	Target string `json:"target"`
 	Commit string `json:"commit"`
 	PR     string `json:"pr,omitempty"`
@@ -126,26 +142,45 @@ type PushResultView struct {
 
 type Empty struct{}
 
-type WSParams struct {
-	WS string `json:"ws"`
+type FeatureParams struct {
+	Feature string `json:"feature"`
 }
 
 type CreateWorkspaceParams struct {
-	Name          string   `json:"name"`
-	Contexts      []string `json:"contexts"`
-	Repos         []string `json:"repos"`
-	Ports         []int    `json:"ports"`
-	AutoApprove   []string `json:"auto_approve"`
-	Memory        string   `json:"memory"`
-	CPUs          int      `json:"cpus"`
-	Agent         string   `json:"agent"`
-	AllowSSHAgent bool     `json:"allow_ssh_agent"`
+	Name        string   `json:"name"`
+	Contexts    []string `json:"contexts"`
+	Repos       []string `json:"repos"` // full paths
+	AutoApprove []string `json:"auto_approve"`
+	Memory      string   `json:"memory"`
+	CPUs        int      `json:"cpus"`
 }
 
-type DeleteParams struct {
-	WS    string `json:"ws"`
+type CreateFeatureParams struct {
+	WS            string `json:"ws"`
+	Name          string `json:"name"`
+	Ports         []int  `json:"ports"`
+	Memory        string `json:"memory"`
+	CPUs          int    `json:"cpus"`
+	Agent         string `json:"agent"`
+	AllowSSHAgent bool   `json:"allow_ssh_agent"`
+}
+
+type DeleteFeatureParams struct {
 	Name  string `json:"name"`
 	Force bool   `json:"force"`
+}
+
+// DeleteCloneParams names a feature's clone by its folder.
+type DeleteCloneParams struct {
+	Feature string `json:"feature"`
+	Name    string `json:"name"`
+	Force   bool   `json:"force"`
+}
+
+// DeleteRepoParams names a workspace repo by its full path.
+type DeleteRepoParams struct {
+	WS     string `json:"ws"`
+	Source string `json:"source"`
 }
 
 type SaveContextParams struct {
@@ -164,33 +199,33 @@ type LinkParams struct {
 
 type AddRepoParams struct {
 	WS       string `json:"ws"`
-	Ref      string `json:"ref"`
+	Ref      string `json:"ref"` // full path
 	As       string `json:"as"`
 	ReadOnly bool   `json:"read_only"`
 }
 
 type RunParams struct {
-	WS      string   `json:"ws"`
+	Feature string   `json:"feature"`
 	Session string   `json:"session"`
 	Argv    []string `json:"argv"`
 	Dir     string   `json:"dir"`
 }
 
 type SessionParams struct {
-	WS      string `json:"ws"`
+	Feature string `json:"feature"`
 	Session string `json:"session"`
 	Window  string `json:"window"`
 }
 
 type CloseWindowParams struct {
-	WS      string `json:"ws"`
+	Feature string `json:"feature"`
 	Session string `json:"session"`
 	Name    string `json:"name"`
 	Index   int    `json:"index"`
 }
 
 type PushParams struct {
-	WS        string   `json:"ws"`
+	Feature   string   `json:"feature"`
 	Repos     []string `json:"repos"`
 	PR        bool     `json:"pr"`
 	Upstream  bool     `json:"upstream"`
@@ -199,14 +234,16 @@ type PushParams struct {
 }
 
 type SyncParams struct {
-	WS    string   `json:"ws"`
-	Repos []string `json:"repos"`
+	Feature string   `json:"feature"`
+	Repos   []string `json:"repos"`
 }
 
 type DecideParams struct {
 	Slug string `json:"slug"`
 	ID   string `json:"id"`
 	Mode string `json:"mode"` // write | read | deny
+	// ToWorkspace also adds the repo to the workspace, for its new features.
+	ToWorkspace bool `json:"to_workspace"`
 }
 
 type TokenParams struct {
@@ -229,14 +266,18 @@ type ContextReposParams struct {
 func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	m := s.M
 	snap := &Snapshot{Home: m.Home.Dir, Version: Version, OS: runtime.GOOS}
-	all, err := m.List()
+	wss, err := m.Workspaces()
+	if err != nil {
+		return nil, err
+	}
+	all, err := m.Features()
 	if err != nil {
 		return nil, err
 	}
 	used := map[string][]string{}
-	for _, w := range all {
-		for _, n := range w.Contexts {
-			used[n] = append(used[n], w.Name)
+	for _, ws := range wss {
+		for _, n := range ws.Contexts {
+			used[n] = append(used[n], ws.Name)
 		}
 	}
 	names, err := m.Home.ListContexts()
@@ -250,32 +291,52 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 		}
 		snap.Contexts = append(snap.Contexts, ContextView{Name: n, Items: c.Items(used[n]), Settings: c, Workspaces: used[n]})
 	}
+	byWS := map[string]*Workspace{}
+	for _, ws := range wss {
+		byWS[ws.Name] = ws
+	}
 	states, _ := m.Engine.List(ctx)
-	snap.Workspaces = make([]WorkspaceView, len(all))
+	views := make([]FeatureView, len(all))
 	var wg sync.WaitGroup
-	for i, w := range all {
-		m.ImportFileRequests(ctx, w)
-		state, ok := states[w.Sandbox]
+	for i, ft := range all {
+		m.ImportFileRequests(ctx, ft)
+		state, ok := states[ft.Sandbox]
 		if !ok {
 			state = StateMissing
 		}
-		v := WorkspaceView{Name: w.Name, Folder: m.WSDir(w.Slug), Sandbox: w.Sandbox, State: state, Agent: w.Agent,
-			Contexts: w.Contexts, Ports: w.Ports, Created: w.Created}
-		for _, n := range sortedRepoNames(w) {
-			e := w.Repos[n]
+		v := FeatureView{Name: ft.Name, Workspace: ft.Workspace, Folder: m.FeatureDir(ft.Slug), Sandbox: ft.Sandbox, State: state,
+			Agent: ft.Agent, Ports: ft.Ports, Created: ft.Created}
+		for _, n := range sortedRepoNames(ft) {
+			e := ft.Repos[n]
 			v.Repos = append(v.Repos, RepoView{Name: n, Mode: e.Mode, Source: e.Source.String(), PR: e.PR})
 		}
-		pend, _ := m.Requests(w.Slug, ReqPending)
+		if ws := byWS[ft.Workspace]; ws != nil {
+			for _, r := range ws.MissingRepos(ft) {
+				v.Missing = append(v.Missing, r.Source.String())
+			}
+		}
+		pend, _ := m.Requests(ft.Slug, ReqPending)
 		v.Pending = len(pend)
-		snap.Workspaces[i] = v
+		views[i] = v
 		wg.Add(1)
-		go func(i int, w *Workspace, running bool) {
+		go func(i int, ft *Feature, running bool) {
 			defer wg.Done()
-			ss, _ := m.Sessions(ctx, w, running)
-			snap.Workspaces[i].Sessions = ss
-		}(i, w, state == StateRunning)
+			views[i].Sessions, _ = m.Sessions(ctx, ft, running)
+		}(i, ft, state == StateRunning)
 	}
 	wg.Wait()
+	for _, ws := range wss {
+		v := WorkspaceView{Name: ws.Name, Contexts: ws.Contexts, AutoApprove: ws.AutoApprove, Memory: ws.Memory, CPUs: ws.CPUs, Created: ws.Created}
+		for _, r := range ws.Repos {
+			v.Repos = append(v.Repos, RepoView{Name: r.Folder, Mode: r.Mode, Source: r.Source.String()})
+		}
+		for _, f := range views {
+			if f.Workspace == ws.Name {
+				v.Features = append(v.Features, f)
+			}
+		}
+		snap.Workspaces = append(snap.Workspaces, v)
+	}
 	pend, _ := m.Requests("", ReqPending)
 	sort.Slice(pend, func(i, j int) bool { return pend[i].Created.Before(pend[j].Created) })
 	snap.Requests = pend
@@ -291,24 +352,37 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 // Version is jm's version on this machine.
 func (s *Service) Version(_ context.Context, _ Empty) (string, error) { return Version, nil }
 
-func (s *Service) load(name string) (*Workspace, error) {
+func (s *Service) load(name string) (*Feature, error) {
 	if name == "" {
-		return nil, errors.New("missing workspace")
+		return nil, errors.New("missing feature")
 	}
-	return s.M.Load(name)
+	return s.M.LoadFeature(name)
 }
 
-func (s *Service) CreateWorkspace(ctx context.Context, p CreateWorkspaceParams) (string, error) {
-	w, err := s.M.New(ctx, NewOpts{Name: p.Name, Contexts: p.Contexts, Repos: p.Repos, Ports: p.Ports,
-		AutoApprove: p.AutoApprove, Memory: p.Memory, CPUs: p.CPUs, Agent: p.Agent, AllowSSHAgent: p.AllowSSHAgent})
+func (s *Service) CreateWorkspace(_ context.Context, p CreateWorkspaceParams) (string, error) {
+	ws, err := s.M.NewWorkspace(WorkspaceOpts{Name: p.Name, Contexts: p.Contexts, Repos: p.Repos,
+		AutoApprove: p.AutoApprove, Memory: p.Memory, CPUs: p.CPUs})
 	if err != nil {
 		return "", err
 	}
-	return w.Name, nil
+	return ws.Name, nil
 }
 
-func (s *Service) DeleteWorkspace(ctx context.Context, p DeleteParams) (Empty, error) {
-	return Empty{}, s.M.Remove(ctx, p.Name, p.Force)
+func (s *Service) DeleteWorkspace(_ context.Context, p NameParams) (Empty, error) {
+	return Empty{}, s.M.RemoveWorkspace(p.Name)
+}
+
+func (s *Service) CreateFeature(ctx context.Context, p CreateFeatureParams) (string, error) {
+	ft, err := s.M.NewFeature(ctx, NewOpts{Name: p.Name, Workspace: p.WS, Ports: p.Ports,
+		Memory: p.Memory, CPUs: p.CPUs, Agent: p.Agent, AllowSSHAgent: p.AllowSSHAgent})
+	if err != nil {
+		return "", err
+	}
+	return ft.Name, nil
+}
+
+func (s *Service) DeleteFeature(ctx context.Context, p DeleteFeatureParams) (Empty, error) {
+	return Empty{}, s.M.RemoveFeature(ctx, p.Name, p.Force)
 }
 
 func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, error) {
@@ -341,64 +415,51 @@ func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) ([]Cat
 	if err != nil {
 		return nil, err
 	}
-	out := c.LocalRepos()
-	if c.Remote != "" {
-		repos, err := s.M.Catalog(ctx, c, p.Refresh)
-		if err != nil {
-			return out, fmt.Errorf("repo list of %s: %w", c.Remote, err)
-		}
-		out = append(out, SearchCatalog(repos, "")...)
-	}
-	return out, nil
+	return s.M.Offered(ctx, c, p.Refresh)
 }
 
 func (s *Service) Link(_ context.Context, p LinkParams) (Empty, error) {
-	w, err := s.load(p.WS)
-	if err != nil {
-		return Empty{}, err
-	}
-	_, err = s.M.AttachContext(w, p.Context)
+	_, err := s.M.LinkContext(p.WS, p.Context)
 	return Empty{}, err
 }
 
 func (s *Service) Unlink(_ context.Context, p LinkParams) (Empty, error) {
-	w, err := s.load(p.WS)
-	if err != nil {
-		return Empty{}, err
-	}
-	return Empty{}, s.M.DetachContext(w, p.Context)
+	return Empty{}, s.M.UnlinkContext(p.WS, p.Context)
 }
 
-func (s *Service) AddRepo(ctx context.Context, p AddRepoParams) (string, error) {
-	w, err := s.load(p.WS)
-	if err != nil {
-		return "", err
-	}
+// AddRepo adds a repo to a workspace and returns its folder name.
+func (s *Service) AddRepo(_ context.Context, p AddRepoParams) (string, error) {
 	mode := "write"
 	if p.ReadOnly {
 		mode = "read"
 	}
-	e, err := s.M.AddRepo(ctx, w, p.Ref, AddOpts{As: p.As, Mode: mode, Refs: CLIRefs})
+	r, err := s.M.AddWorkspaceRepo(p.WS, p.Ref, AddOpts{As: p.As, Mode: mode})
 	if err != nil {
 		return "", err
 	}
-	return e.Name, nil
+	return r.Folder, nil
 }
 
-func (s *Service) DeleteRepo(ctx context.Context, p DeleteParams) (Empty, error) {
-	w, err := s.load(p.WS)
+// DeleteRepo takes a repo off a workspace; clones in features stay.
+func (s *Service) DeleteRepo(_ context.Context, p DeleteRepoParams) (Empty, error) {
+	return Empty{}, s.M.RemoveWorkspaceRepo(p.WS, p.Source)
+}
+
+// DeleteClone removes one repo from a feature.
+func (s *Service) DeleteClone(ctx context.Context, p DeleteCloneParams) (Empty, error) {
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return Empty{}, err
 	}
-	return Empty{}, s.M.RemoveRepo(ctx, w, p.Name, p.Force)
+	return Empty{}, s.M.RemoveRepo(ctx, ft, p.Name, p.Force)
 }
 
-func (s *Service) RepoStatus(ctx context.Context, p WSParams) ([]RepoStatusView, error) {
-	w, err := s.load(p.WS)
+func (s *Service) RepoStatus(ctx context.Context, p FeatureParams) ([]RepoStatusView, error) {
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return nil, err
 	}
-	sts, err := s.M.Status(ctx, w)
+	sts, err := s.M.Status(ctx, ft)
 	if err != nil {
 		return nil, err
 	}
@@ -414,23 +475,23 @@ func (s *Service) RepoStatus(ctx context.Context, p WSParams) ([]RepoStatusView,
 	return out, nil
 }
 
-func (s *Service) Diff(ctx context.Context, p WSParams) (string, error) {
-	w, err := s.load(p.WS)
+func (s *Service) Diff(ctx context.Context, p FeatureParams) (string, error) {
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return "", err
 	}
-	return s.M.DiffText(ctx, w)
+	return s.M.DiffText(ctx, ft)
 }
 
 func (s *Service) Push(ctx context.Context, p PushParams) ([]PushResultView, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.M.Push(ctx, w, PushOpts{PR: p.PR, Upstream: p.Upstream, Force: p.Force, ForcePush: p.ForcePush, Only: p.Repos})
+	res, err := s.M.Push(ctx, ft, PushOpts{PR: p.PR, Upstream: p.Upstream, Force: p.Force, ForcePush: p.ForcePush, Only: p.Repos})
 	out := []PushResultView{}
 	for _, r := range res {
-		v := PushResultView{Repo: r.Repo, Target: r.Target, Commit: r.Commit, PR: r.PR, Note: r.Note}
+		v := PushResultView{Repo: r.Repo, Source: ft.Repos[r.Repo].Source.String(), Target: r.Target, Commit: r.Commit, PR: r.PR, Note: r.Note}
 		if r.Err != nil {
 			v.Error = r.Err.Error()
 		}
@@ -439,87 +500,82 @@ func (s *Service) Push(ctx context.Context, p PushParams) ([]PushResultView, err
 	return out, err
 }
 
-func (s *Service) Sync(ctx context.Context, p SyncParams) ([]string, error) {
-	w, err := s.load(p.WS)
+// SyncResult is what a sync did, by full repo path.
+type SyncResult struct {
+	Cloned []string `json:"cloned"`
+	Synced []string `json:"synced"`
+}
+
+// Sync clones the workspace repos the feature misses, then refreshes
+// origin/* of its write repos (or only of those named).
+func (s *Service) Sync(ctx context.Context, p SyncParams) (SyncResult, error) {
+	ft, err := s.load(p.Feature)
 	if err != nil {
-		return nil, err
+		return SyncResult{}, err
 	}
-	names := p.Repos
-	if len(names) == 0 {
-		for _, n := range sortedRepoNames(w) {
-			if w.Repos[n].Mode == "write" {
-				names = append(names, n)
-			}
-		}
-	}
-	for _, n := range names {
-		if err := s.M.SyncRepo(ctx, w, n); err != nil {
-			return nil, fmt.Errorf("%s: %w", n, err)
-		}
-	}
-	return names, nil
+	return s.M.Sync(ctx, ft, p.Repos)
 }
 
 // Run starts a command in a session without attaching (the GUI attaches
 // through AttachCommand).
 func (s *Service) Run(ctx context.Context, p RunParams) (Empty, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return Empty{}, err
 	}
-	return Empty{}, s.M.Run(ctx, w, p.Session, p.Argv, RunOpts{Detach: true, Dir: p.Dir})
+	return Empty{}, s.M.Run(ctx, ft, p.Session, p.Argv, RunOpts{Detach: true, Dir: p.Dir})
 }
 
 // Resume restarts the exited windows of a closed session without attaching.
 func (s *Service) Resume(ctx context.Context, p SessionParams) (Empty, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return Empty{}, err
 	}
-	return Empty{}, s.M.Resume(ctx, w, p.Session, true)
+	return Empty{}, s.M.Resume(ctx, ft, p.Session, true)
 }
 
 func (s *Service) DeleteSession(ctx context.Context, p SessionParams) (Empty, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return Empty{}, err
 	}
-	return Empty{}, s.M.Terminate(ctx, w, p.Session)
+	return Empty{}, s.M.Terminate(ctx, ft, p.Session)
 }
 
 // CloseWindow stops and forgets one window; the last one takes the session with it.
 func (s *Service) CloseWindow(ctx context.Context, p CloseWindowParams) (Empty, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return Empty{}, err
 	}
-	return Empty{}, s.M.CloseWindow(ctx, w, p.Session, p.Name, p.Index)
+	return Empty{}, s.M.CloseWindow(ctx, ft, p.Session, p.Name, p.Index)
 }
 
 // SelectWindow makes a window current; terminals attached to the session follow.
 func (s *Service) SelectWindow(ctx context.Context, p SessionParams) (Empty, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return Empty{}, err
 	}
 	if _, err := strconv.Atoi(p.Window); err != nil {
 		return Empty{}, errors.New("window must be a number")
 	}
-	_, err = s.M.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "tmux", "select-window", "-t", "="+p.Session+":"+p.Window)
+	_, err = s.M.Engine.Output(ctx, ft.Sandbox, ExecOpts{}, "tmux", "select-window", "-t", "="+p.Session+":"+p.Window)
 	return Empty{}, err
 }
 
 // AttachCommand is the host command that attaches a terminal to a running
 // session; the caller runs it in a PTY on this machine.
 func (s *Service) AttachCommand(ctx context.Context, p SessionParams) ([]string, error) {
-	w, err := s.load(p.WS)
+	ft, err := s.load(p.Feature)
 	if err != nil {
 		return nil, err
 	}
 	if err := validName("session", p.Session); err != nil {
 		return nil, err
 	}
-	if !s.M.hasSession(ctx, w, p.Session) {
+	if !s.M.hasSession(ctx, ft, p.Session) {
 		return nil, fmt.Errorf("session %q is not running", p.Session)
 	}
 	if p.Window != "" {
@@ -527,7 +583,7 @@ func (s *Service) AttachCommand(ctx context.Context, p SessionParams) ([]string,
 			return nil, err
 		}
 	}
-	return s.M.Engine.CommandLine(w.Sandbox, ExecOpts{Interactive: true}, "tmux", "attach-session", "-t", "="+p.Session), nil
+	return s.M.Engine.CommandLine(ft.Sandbox, ExecOpts{Interactive: true}, "tmux", "attach-session", "-t", "="+p.Session), nil
 }
 
 // Decide answers a pending repo request: write, read or deny.
@@ -547,7 +603,11 @@ func (s *Service) Decide(ctx context.Context, p DecideParams) (*Request, error) 
 	default:
 		return nil, fmt.Errorf("mode must be write, read or deny")
 	}
-	err = s.M.Decide(ctx, r, mode)
+	if p.ToWorkspace && mode != "" {
+		err = s.M.DecideForWorkspace(ctx, r, mode)
+	} else {
+		err = s.M.Decide(ctx, r, mode)
+	}
 	return r, err
 }
 
@@ -672,6 +732,8 @@ func (s *Service) Handlers() map[string]Handler {
 		"Snapshot":          handler(s.Snapshot),
 		"CreateWorkspace":   handler(s.CreateWorkspace),
 		"DeleteWorkspace":   handler(s.DeleteWorkspace),
+		"CreateFeature":     handler(s.CreateFeature),
+		"DeleteFeature":     handler(s.DeleteFeature),
 		"SaveContext":       handler(s.SaveContext),
 		"DeleteContext":     handler(s.DeleteContext),
 		"ContextRepos":      handler(s.ContextRepos),
@@ -679,6 +741,7 @@ func (s *Service) Handlers() map[string]Handler {
 		"Unlink":            handler(s.Unlink),
 		"AddRepo":           handler(s.AddRepo),
 		"DeleteRepo":        handler(s.DeleteRepo),
+		"DeleteClone":       handler(s.DeleteClone),
 		"RepoStatus":        handler(s.RepoStatus),
 		"Diff":              handler(s.Diff),
 		"Push":              handler(s.Push),

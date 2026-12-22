@@ -10,8 +10,8 @@ import (
 )
 
 // Notify tells the user about a pending request: a desktop notification on
-// macOS or Linux, plus the webhooks (ntfy, Slack) set in the workspace's contexts.
-func (m *Manager) Notify(ctx context.Context, w *Workspace, title, msg string) {
+// macOS or Linux, plus the webhooks (ntfy, Slack) set in the feature's contexts.
+func (m *Manager) Notify(ctx context.Context, ft *Feature, title, msg string) {
 	switch runtime.GOOS {
 	case "darwin":
 		script := `on run argv
@@ -24,7 +24,7 @@ end run`
 			_ = exec.CommandContext(ctx, p, "--app-name=jm", "--", title, msg).Run()
 		}
 	}
-	ctxs, _ := m.Contexts(w)
+	ctxs, _ := m.Contexts(ft)
 	for _, c := range ctxs {
 		if c.Notify == "" || !(strings.HasPrefix(c.Notify, "https://") || strings.HasPrefix(c.Notify, "http://")) {
 			continue

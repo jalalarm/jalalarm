@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// RepoSource is where a workspace repo comes from.
+// RepoSource is where a feature repo comes from.
 type RepoSource struct {
 	Kind     string `yaml:"kind"`                // local | remote
 	URL      string `yaml:"url,omitempty"`       // remote: git URL used by the host
@@ -20,7 +20,7 @@ type RepoSource struct {
 	Context  string `yaml:"context,omitempty"`   // context whose remote resolved it
 }
 
-// DefaultName is the folder name in the workspace: the last path segment.
+// DefaultName is the default folder name in a feature: the last path segment.
 func (s RepoSource) DefaultName() string {
 	if s.Kind == "local" {
 		return filepath.Base(s.Path)
@@ -110,6 +110,57 @@ func ResolveRef(ref string, contexts []*Context, opt RefOptions) (RepoSource, er
 	return resolveName(ref, contexts, "", !opt.AllowURL)
 }
 
+// ResolveFull resolves a repo the user names by its full path: an absolute
+// path, host/owner/name (as jm prints it), a git URL, or github:owner/name.
+// Short names like "api" are refused, because they mean different repos in
+// different places; the error says what the name could be.
+func ResolveFull(ref string, contexts []*Context) (RepoSource, error) {
+	ref = strings.TrimSpace(ref)
+	var src RepoSource
+	var err error
+	host, rest, _ := strings.Cut(ref, "/")
+	switch {
+	case ref == "" || strings.HasPrefix(ref, "-"):
+		return RepoSource{}, fmt.Errorf("invalid repo %q", ref)
+	case strings.HasPrefix(ref, "/"), strings.HasPrefix(ref, "~/"):
+		src, err = resolveLocal(ref)
+	case strings.Contains(ref, ":"):
+		src, err = ResolveRef(ref, nil, CLIRefs)
+	case strings.Contains(host, ".") && strings.Trim(host, ".") != "" && strings.Contains(rest, "/"):
+		src, err = resolveURL("git@" + host + ":" + rest)
+		if err == nil && !strings.HasSuffix(src.URL, ".git") {
+			src.URL += ".git"
+		}
+	default:
+		hint := ""
+		if s, err := ResolveRef(ref, contexts, CLIRefs); err == nil {
+			hint = fmt.Sprintf(": did you mean %s?", s)
+		}
+		return RepoSource{}, fmt.Errorf("%q is not a full repo path (/path/to/repo, github.com/owner/name or a git URL)%s", ref, hint)
+	}
+	if err != nil {
+		return RepoSource{}, err
+	}
+	src.Context = contextOf(src, contexts)
+	return src, nil
+}
+
+// contextOf is the first context that offers a repo; host git uses its ssh key.
+func contextOf(src RepoSource, contexts []*Context) string {
+	for _, c := range contexts {
+		if src.Kind == "local" {
+			if c.localPath(filepath.Base(src.Path)) == src.Path {
+				return c.Name
+			}
+			continue
+		}
+		if rs, _, err := parseRemote(c.Remote); err == nil && rs.host == src.Host && strings.HasPrefix(src.FullName, rs.prefix+"/") {
+			return c.Name
+		}
+	}
+	return ""
+}
+
 func anyRemote(cs []*Context) bool {
 	for _, c := range cs {
 		if c.Remote != "" || len(c.Local) > 0 || len(c.LocalRoots) > 0 {
@@ -156,7 +207,7 @@ func resolveName(name string, contexts []*Context, wantProvider string, strict b
 		return remoteSource(rs.provider, rs.host, full, c.Name)
 	}
 	if strict {
-		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm link ctx <context> -w <ws>` (a context made with `jm create ctx <context> --remote github:<owner>`, `--local <path>` or `--local-root <dir>`) or `jm add repo <repo> -w <ws>`", name)
+		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm link ctx <context> -w <workspace>` (a context made with `jm create ctx <context> --remote github:<owner>`, `--local <path>` or `--local-root <dir>`) or `jm add repo <repo> -w <workspace>`", name)
 	}
 	return RepoSource{}, fmt.Errorf("cannot resolve %q: give a path, URL, github:owner/repo, or use a context with a remote", name)
 }

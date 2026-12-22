@@ -16,6 +16,7 @@ import (
 type app struct {
 	homeFlag string
 	ws       string
+	feature  string
 	mgr      *jm.Manager
 }
 
@@ -36,6 +37,9 @@ func (a *app) manager() (*jm.Manager, error) {
 // loadWS loads the manager and the workspace named by -w, which is required:
 // jm has no default workspace.
 func (a *app) loadWS(cmd *cobra.Command) (*jm.Manager, *jm.Workspace, error) {
+	if a.feature != "" {
+		return nil, nil, usagef(cmd, "%s does not take -f; name the workspace with -w", cmd.CommandPath())
+	}
 	if a.ws == "" {
 		return nil, nil, usagef(cmd, "missing workspace: pass -w <name> (list them with jm get ws)")
 	}
@@ -43,14 +47,32 @@ func (a *app) loadWS(cmd *cobra.Command) (*jm.Manager, *jm.Workspace, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	w, err := m.Load(a.ws)
-	return m, w, err
+	ws, err := m.LoadWorkspace(a.ws)
+	return m, ws, err
 }
 
-// noWS refuses -w on commands that name their object as an argument.
-func (a *app) noWS(cmd *cobra.Command) error {
+// loadFeature is loadWS for commands on the feature named by -f.
+func (a *app) loadFeature(cmd *cobra.Command) (*jm.Manager, *jm.Feature, error) {
 	if a.ws != "" {
-		return usagef(cmd, "jm %s does not take -w", cmd.CommandPath()[len("jm "):])
+		return nil, nil, usagef(cmd, "%s does not take -w; name the feature with -f", cmd.CommandPath())
+	}
+	if a.feature == "" {
+		return nil, nil, usagef(cmd, "missing feature: pass -f <name> (list them with jm get feature)")
+	}
+	m, err := a.manager()
+	if err != nil {
+		return nil, nil, err
+	}
+	ft, err := m.LoadFeature(a.feature)
+	return m, ft, err
+}
+
+// noScope refuses -w and -f on commands that name their object as an argument.
+func (a *app) noScope(cmd *cobra.Command) error {
+	for flag, v := range map[string]string{"-w": a.ws, "-f": a.feature} {
+		if v != "" {
+			return usagef(cmd, "%s does not take %s", cmd.CommandPath(), flag)
+		}
 	}
 	return nil
 }
@@ -61,9 +83,10 @@ var helpSections = []struct {
 	title string
 	cmds  []string
 }{
-	{"Workspaces (a sandbox plus a branch in each repo)", []string{"create ws", "get ws", "describe ws", "delete ws", "diff", "push", "sync"}},
-	{"Sessions (processes like claude inside a workspace)", []string{"run", "attach", "resume", "get session", "delete session"}},
-	{"Repos (inside a workspace)", []string{"add repo", "get repo", "delete repo"}},
+	{"Workspaces (a set of repos and the features that clone them)", []string{"create ws", "get ws", "describe ws", "delete ws"}},
+	{"Repos (of a workspace, or a feature's clones)", []string{"add repo", "get repo", "delete repo"}},
+	{"Features (a sandbox plus a branch in a clone of each repo)", []string{"create feature", "get feature", "describe feature", "delete feature", "diff", "push", "sync"}},
+	{"Sessions (processes like claude inside a feature)", []string{"run", "attach", "resume", "get session", "delete session"}},
 	{"Contexts (where repos come from, docs, auto-approve rules)", []string{"create ctx", "set ctx", "get ctx", "describe ctx", "delete ctx", "link ctx", "unlink ctx"}},
 	{"Hosts (remote servers that run jm, reached over ssh)", []string{"create host", "set host", "get host", "delete host"}},
 	{"Setup", []string{"mcp", "auth claude", "auth codex", "auth status", "init", "cache prune", "cache path"}},
@@ -74,7 +97,8 @@ func rootHelp(root *cobra.Command) {
 	fmt.Fprintln(w, `jm runs Claude/Codex agents in sandboxes (sbx) across many repos.
 
 Commands are jm <verb> <type> [name] [flags], like kubectl. There are no
-defaults: commands that work inside a workspace name it with -w.`)
+defaults: commands name their workspace with -w or their feature with -f.
+Repos are always given by full path.`)
 	for _, sec := range helpSections {
 		fmt.Fprintf(w, "\n%s:\n", sec.title)
 		for _, path := range sec.cmds {
@@ -199,7 +223,8 @@ func newRoot(a *app) *cobra.Command {
 		Version:       jm.Version,
 	}
 	pf := root.PersistentFlags()
-	pf.StringVarP(&a.ws, "workspace", "w", "", "workspace that sessions and repos belong to")
+	pf.StringVarP(&a.ws, "workspace", "w", "", "workspace that repos, contexts and features belong to")
+	pf.StringVarP(&a.feature, "feature", "f", "", "feature that sessions and clones belong to")
 	pf.StringVar(&a.homeFlag, "home", "", "jalalarm home (default: $JALALARM_HOME, nearest .jalalarm/, ~/.jalalarm)")
 	pf.String("host", "", "run on a remote host: a name from jm get host, or user@server")
 

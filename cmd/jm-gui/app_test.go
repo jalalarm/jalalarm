@@ -116,7 +116,7 @@ func TestLocalAndRemoteCalls(t *testing.T) {
 	if err := a.SaveHost(jm.Host{Name: Local, SSH: "x"}); err == nil {
 		t.Error(`host "local" accepted`)
 	}
-	if err := a.SaveHost(jm.Host{Name: "box", SSH: "me@box", Home: remote}); err != nil {
+	if err := a.SaveHost(jm.Host{Name: "box", SSH: "me@box", Home: remote, JM: filepath.Join(bin, "jm")}); err != nil {
 		t.Fatal(err)
 	}
 	a.SaveHost(jm.Host{Name: "broken", SSH: "me@x", JM: "/nonexistent/jm"})
@@ -146,11 +146,11 @@ func TestLocalAndRemoteCalls(t *testing.T) {
 		t.Error("unknown call")
 	}
 	// Remote attach goes through ssh with a terminal.
-	argv, err := a.attachCommand(Session{Host: "box", WS: "w", Session: "main", Window: "2"})
-	if err != nil || argv[0] != fake || argv[1] != "-t" || !strings.Contains(argv[len(argv)-1], "attach main -w w --window 2") {
+	argv, err := a.attachCommand(Session{Host: "box", Feature: "w", Session: "main", Window: "2"})
+	if err != nil || argv[0] != fake || argv[1] != "-t" || !strings.Contains(argv[len(argv)-1], "attach main -f w --window 2") {
 		t.Errorf("remote attach: %q %v", argv, err)
 	}
-	if _, err := a.attachCommand(Session{Host: "ghost", WS: "w", Session: "m"}); err == nil {
+	if _, err := a.attachCommand(Session{Host: "ghost", Feature: "w", Session: "m"}); err == nil {
 		t.Error("unknown host")
 	}
 	if err := a.RemoveHost("box"); err != nil {

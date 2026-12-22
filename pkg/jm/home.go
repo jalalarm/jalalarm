@@ -15,18 +15,18 @@ import (
 // HomeDirName is the folder name of a jalalarm home.
 const HomeDirName = ".jalalarm"
 
-// homeMarker marks a folder as a jalalarm home. A workspace's own
+// homeMarker marks a folder as a jalalarm home. A feature's own
 // .jalalarm/ folder (agent requests) has no marker, so it is never mistaken
 // for a home when walking up from the cwd.
 const homeMarker = "home.yaml"
 
-// Home is the root where jm keeps contexts, mirrors and workspaces.
+// Home is the root where jm keeps contexts, workspaces, features and mirrors.
 type Home struct {
 	Dir string
 }
 
 // HomeConfig is home.yaml. It marks a folder as a jm home; jm keeps no
-// defaults in it (every command names its workspace and contexts).
+// defaults in it (every command names its feature and contexts).
 type HomeConfig struct{}
 
 // ResolveHome picks the home: flag, then JALALARM_HOME, then the nearest
@@ -65,7 +65,7 @@ func ResolveHome(flag, cwd string) (*Home, error) {
 
 // Init creates the home layout if missing.
 func (h *Home) Init() error {
-	for _, d := range []string{"contexts", "mirrors", "cache/catalog", "ws", "ws-meta", "requests", "run/locks"} {
+	for _, d := range []string{"contexts", "mirrors", "cache/catalog", "workspaces", "ws", "ws-meta", "requests", "run/locks"} {
 		if err := os.MkdirAll(filepath.Join(h.Dir, d), 0o700); err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ func (h *Home) Init() error {
 	if !fileExists(h.Path(homeMarker)) {
 		return writeYAML(h.Path(homeMarker), &HomeConfig{})
 	}
-	return nil
+	return h.migrate()
 }
 
 func (h *Home) Path(parts ...string) string {

@@ -29,7 +29,7 @@ func (a *app) createHost() *cobra.Command {
 		Use:   "host <name> --ssh <user@server>",
 		Short: "Add a remote server that runs jm, reached over ssh",
 		Long: `Add a remote server. jm must be installed there (and sbx set up); the server
-keeps its own contexts and workspaces. Afterwards any command runs there
+keeps its own contexts, workspaces and features. Afterwards any command runs there
 with --host <name>, and the GUI shows the host in its sidebar.
 
 ssh must log in without prompts: use a key in your ssh-agent (or with no
@@ -41,7 +41,7 @@ passphrase) and accept the server's host key once with a plain ssh.`,
   jm --host box get ws`,
 		Args: needArgs("host name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := a.noWS(cmd); err != nil {
+			if err := a.noScope(cmd); err != nil {
 				return err
 			}
 			if h.SSH == "" {
@@ -76,7 +76,7 @@ func (a *app) setHost() *cobra.Command {
   jm set host box --jm /opt/jm/bin/jm`,
 		Args: needArgs("host name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := a.noWS(cmd); err != nil {
+			if err := a.noScope(cmd); err != nil {
 				return err
 			}
 			f := cmd.Flags()
@@ -123,7 +123,7 @@ reason printed below the table.`,
   jm get host box`,
 		Args: optArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := a.noWS(cmd); err != nil {
+			if err := a.noScope(cmd); err != nil {
 				return err
 			}
 			m, err := a.manager()
@@ -198,7 +198,7 @@ func (a *app) deleteHost() *cobra.Command {
 		Example: `  jm delete host box`,
 		Args:    needArgs("host name..."),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := a.noWS(cmd); err != nil {
+			if err := a.noScope(cmd); err != nil {
 				return err
 			}
 			m, err := a.manager()

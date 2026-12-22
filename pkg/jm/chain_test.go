@@ -37,7 +37,7 @@ func TestRemoteChain(t *testing.T) {
 	ctx := context.Background()
 	m, _, gs := remoteSetup(t)
 
-	w, err := m.New(ctx, NewOpts{Name: "feature/9", Contexts: []string{"org"}, Repos: []string{"api"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "feature/9", Contexts: []string{"org"}, Repos: []string{"github.com/acme/api"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRemoteChain(t *testing.T) {
 	if !fileExists(filepath.Join(mirror, "jm-fetched")) {
 		t.Fatal("mirror not created")
 	}
-	clone := filepath.Join(m.WSDir(w.Slug), "api")
+	clone := filepath.Join(m.FeatureDir(w.Slug), "api")
 	if got := testutil.Git(t, clone, "config", "remote.origin.url"); got != "git@github.com:acme/api.git" {
 		t.Errorf("origin: %s", got)
 	}
@@ -67,9 +67,9 @@ func TestRemoteChain(t *testing.T) {
 		t.Fatalf("server branch %q, want %q", got, head)
 	}
 
-	// A second workspace reuses the fresh mirror (no refetch inside the TTL).
+	// A second feature reuses the fresh mirror (no refetch inside the TTL).
 	stamp, _ := os.Stat(filepath.Join(mirror, "jm-fetched"))
-	w2, err := m.New(ctx, NewOpts{Name: "feature/10", Contexts: []string{"org"}, Repos: []string{"github:acme/api"}})
+	w2, err := newFeature(ctx, m, featureOpts{Name: "feature/10", Contexts: []string{"org"}, Repos: []string{"github:acme/api"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestRemoteChain(t *testing.T) {
 		t.Error("mirror refetched within TTL")
 	}
 	// An existing remote branch is checked out instead of a new one.
-	gs2 := filepath.Join(m.WSDir(w2.Slug), "api")
+	gs2 := filepath.Join(m.FeatureDir(w2.Slug), "api")
 	testutil.Git(t, gs2, "rev-parse", "HEAD")
 
 	// Upstream moves; sync refreshes the mirror and origin/main in the clone.
@@ -104,24 +104,24 @@ func TestPushPRs(t *testing.T) {
 	bin, log := testutil.FakeGH(t, "[]")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	w, err := m.New(ctx, NewOpts{Name: "feat/x", Contexts: []string{"org"}, Repos: []string{"api", "billing"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "feat/x", Contexts: []string{"org"}, Repos: []string{"github.com/acme/api", "github.com/acme/billing"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// All or nothing: a dirty repo blocks pushing the clean one too.
-	billing := filepath.Join(m.WSDir(w.Slug), "billing")
+	billing := filepath.Join(m.FeatureDir(w.Slug), "billing")
 	testutil.WriteFile(t, filepath.Join(billing, "b.txt"), "b")
 	testutil.Git(t, billing, "add", ".")
 	testutil.Git(t, billing, "commit", "-q", "-m", "billing first")
-	testutil.WriteFile(t, filepath.Join(m.WSDir(w.Slug), "api", "wip.txt"), "wip")
+	testutil.WriteFile(t, filepath.Join(m.FeatureDir(w.Slug), "api", "wip.txt"), "wip")
 	res, _ := m.Push(ctx, w, PushOpts{})
 	if len(res) != 2 || res[0].Err == nil || res[1].Note != "not pushed: other repos are not ready" || gs.Branch(t, "acme/billing", "feat/x") != "" {
 		t.Fatalf("partial push: %+v", res)
 	}
-	os.Remove(filepath.Join(m.WSDir(w.Slug), "api", "wip.txt"))
+	os.Remove(filepath.Join(m.FeatureDir(w.Slug), "api", "wip.txt"))
 
 	for _, n := range []string{"api", "billing"} {
-		dir := filepath.Join(m.WSDir(w.Slug), n)
+		dir := filepath.Join(m.FeatureDir(w.Slug), n)
 		testutil.WriteFile(t, filepath.Join(dir, "f.txt"), n)
 		testutil.Git(t, dir, "add", ".")
 		testutil.Git(t, dir, "commit", "-q", "-m", "change "+n)
@@ -146,7 +146,7 @@ func TestPushPRs(t *testing.T) {
 			t.Errorf("gh calls missing %q:\n%s", want, calls)
 		}
 	}
-	w, _ = m.Load("feat/x")
+	w, _ = m.LoadFeature("feat/x")
 	if w.Repos["api"].PR == "" || w.Repos["api"].Pushed == "" {
 		t.Error("PR/pushed not saved")
 	}
@@ -197,7 +197,7 @@ func TestAutoApproveClones(t *testing.T) {
 	c, _ := m.Home.LoadContext("org")
 	c.AutoApprove = []RuleSpec{{Mode: "write", Repos: []string{"acme/lib-*"}}, {Mode: "read", Repos: []string{"acme/*"}}}
 	m.Home.SaveContext(c)
-	w, err := m.New(ctx, NewOpts{Name: "f", Contexts: []string{"org"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"org"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestApprovalLoop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	m, _, _ := remoteSetup(t)
-	w, err := m.New(ctx, NewOpts{Name: "f", Contexts: []string{"org"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"org"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestEmptyRepo(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)
 	src := testutil.NewRepo(t, filepath.Join(t.TempDir(), "empty"), true)
-	w, err := m.New(ctx, NewOpts{Name: "start", Repos: []string{src}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "start", Repos: []string{src}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestEmptyRepo(t *testing.T) {
 	if err := m.SyncRepo(ctx, w, "empty"); err != nil {
 		t.Errorf("sync of empty source: %v", err)
 	}
-	clone := filepath.Join(m.WSDir(w.Slug), "empty")
+	clone := filepath.Join(m.FeatureDir(w.Slug), "empty")
 	testutil.WriteFile(t, filepath.Join(clone, "main.go"), "package main\n")
 	testutil.Git(t, clone, "add", ".")
 	testutil.Git(t, clone, "commit", "-q", "-m", "first commit")
@@ -522,11 +522,11 @@ func TestSessions(t *testing.T) {
 	m, fe := newTestManager(t)
 	se := &sessEngine{fakeEngine: fe}
 	m.Engine = se
-	w, err := m.New(ctx, NewOpts{Name: "s"})
+	w, err := newFeature(ctx, m, featureOpts{Name: "s"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := m.WSDir(w.Slug)
+	dir := m.FeatureDir(w.Slug)
 	se.calls = nil
 	must := func(err error) {
 		t.Helper()
@@ -620,7 +620,7 @@ func TestSessions(t *testing.T) {
 		t.Error("a window that never ran was recorded")
 	}
 	if err := m.Run(ctx, w, "x", []string{"sh"}, RunOpts{Dir: "../../etc"}); err == nil {
-		t.Error("--dir escaping the workspace accepted")
+		t.Error("--dir escaping the feature accepted")
 	}
 	if err := m.Run(ctx, w, "bad name", []string{"sh"}, RunOpts{}); err == nil {
 		t.Error("bad session name accepted")
@@ -647,11 +647,11 @@ func TestClaudeToken(t *testing.T) {
 	m, fe := newTestManager(t)
 	se := &sessEngine{fakeEngine: fe}
 	m.Engine = se
-	w, err := m.New(ctx, NewOpts{Name: "s"})
+	w, err := newFeature(ctx, m, featureOpts{Name: "s"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := m.WSDir(w.Slug)
+	dir := m.FeatureDir(w.Slug)
 	// Claude gets the setup-token through stdin, never in an argument.
 	if err := m.SetClaudeToken("sk-ant-api03-not-a-setup-token"); err == nil {
 		t.Error("API key accepted as setup-token")
@@ -691,8 +691,14 @@ func TestClaudeToken(t *testing.T) {
 func TestPruneCache(t *testing.T) {
 	ctx := context.Background()
 	m, _, _ := remoteSetup(t)
-	w, _ := m.New(ctx, NewOpts{Name: "f", Contexts: []string{"org"}, Repos: []string{"api", "billing"}})
+	w, _ := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"org"}, Repos: []string{"github.com/acme/api", "github.com/acme/billing"}})
 	if err := m.RemoveRepo(ctx, w, "billing", true); err != nil {
+		t.Fatal(err)
+	}
+	if removed, _ := m.PruneCache(0); len(removed) != 0 {
+		t.Errorf("mirror of a workspace repo removed: %v", removed)
+	}
+	if err := m.RemoveWorkspaceRepo("f", "github.com/acme/billing"); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := m.PruneCache(0)
@@ -734,32 +740,31 @@ func TestServeSingleInstance(t *testing.T) {
 	waitFor(t, "re-register", func() bool { return strings.Contains(out2.String(), "registering") })
 }
 
-func TestAttachContext(t *testing.T) {
+func TestLinkContext(t *testing.T) {
 	ctx := context.Background()
 	m, _, _ := remoteSetup(t)
-	w, err := m.New(ctx, NewOpts{Name: "late"})
+	w, err := newFeature(ctx, m, featureOpts{Name: "late"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.SubmitRequest(ctx, w, "billing", "write", "x", "mcp"); err == nil {
 		t.Fatal("request resolved without a context")
 	}
-	if _, err := m.AttachContext(w, "nope"); err == nil {
-		t.Error("missing context attached")
+	if _, err := m.LinkContext("late", "nope"); err == nil {
+		t.Error("missing context linked")
 	}
-	if _, err := m.AttachContext(w, "org"); err != nil {
+	if _, err := m.LinkContext("late", "org"); err != nil {
 		t.Fatal(err)
 	}
-	m.AttachContext(w, "org") // idempotent
-	w, _ = m.Load("late")
-	if len(w.Contexts) != 1 {
-		t.Errorf("contexts: %v", w.Contexts)
+	m.LinkContext("late", "org") // idempotent
+	if ws, _ := m.LoadWorkspace("late"); len(ws.Contexts) != 1 {
+		t.Errorf("contexts: %v", ws.Contexts)
 	}
 	r, err := m.SubmitRequest(ctx, w, "billing", "write", "x", "mcp")
 	if err != nil || r.Status != ReqPending || r.Repo != "github.com/acme/billing" {
 		t.Fatalf("after attach: %+v %v", r, err)
 	}
-	if err := m.DetachContext(w, "org"); err != nil {
+	if err := m.UnlinkContext("late", "org"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.SubmitRequest(ctx, w, "api", "write", "x", "mcp"); err == nil {
@@ -800,7 +805,7 @@ func TestLocalContextRepos(t *testing.T) {
 		t.Errorf("local repos: %v", names)
 	}
 
-	w, err := m.New(ctx, NewOpts{Name: "loc", Contexts: []string{"org"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "loc", Contexts: []string{"org"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -834,11 +839,11 @@ func TestLocalContextRepos(t *testing.T) {
 	}
 
 	// The agent's commit goes back into the user's local checkout.
-	clone := filepath.Join(m.WSDir(w.Slug), "api")
+	clone := filepath.Join(m.FeatureDir(w.Slug), "api")
 	testutil.WriteFile(t, filepath.Join(clone, "x.go"), "package x\n")
 	testutil.Git(t, clone, "add", ".")
 	testutil.Git(t, clone, "commit", "-q", "-m", "local change")
-	w, _ = m.Load("loc") // the approval added api; reload like the CLI does
+	w, _ = m.LoadFeature("loc") // the approval added api; reload like the CLI does
 	if res, err := m.Push(ctx, w, PushOpts{Only: []string{"api"}}); err != nil || len(res) != 1 || res[0].Err != nil {
 		t.Fatalf("push: %v %+v", err, res)
 	}

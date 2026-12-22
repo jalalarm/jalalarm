@@ -138,26 +138,35 @@ func TestInitAndArgs(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"run", "main", "-w", "ws", "claude"}, "error: missing command: put it after --"},
-		{[]string{"run", "-w", "ws", "--", "claude"}, "error: missing session name"},
-		{[]string{"run", "main", "--", "claude"}, "error: missing workspace: pass -w"},
+		{[]string{"run", "main", "-f", "x", "claude"}, "error: missing command: put it after --"},
+		{[]string{"run", "-f", "x", "--", "claude"}, "error: missing session name"},
+		{[]string{"run", "main", "--", "claude"}, "error: missing feature: pass -f"},
+		{[]string{"run", "main", "-w", "ws", "--", "claude"}, "does not take -w; name the feature with -f"},
 		{[]string{"attach"}, "error: missing session name"},
-		{[]string{"attach", "main"}, "error: missing workspace: pass -w"},
-		{[]string{"diff"}, "error: missing workspace: pass -w"},
+		{[]string{"attach", "main"}, "error: missing feature: pass -f"},
+		{[]string{"diff"}, "error: missing feature: pass -f"},
 		{[]string{"link", "ctx", "org"}, "error: missing workspace: pass -w"},
+		{[]string{"link", "ctx", "org", "-f", "x"}, "does not take -f; name the workspace with -w"},
 		{[]string{"delete", "session"}, "error: missing session name"},
+		{[]string{"delete", "repo", "/x"}, "error: pass either -w <workspace> or -f <feature>"},
 		{[]string{"create", "ws"}, "error: missing workspace name"},
 		{[]string{"create", "ws", "a", "b"}, `error: unexpected argument "b"`},
-		{[]string{"get"}, "error: missing type: use one of ws, ctx, session, repo"},
+		{[]string{"create", "feature"}, "error: missing feature name"},
+		{[]string{"create", "feature", "x"}, "error: missing workspace: pass -w"},
+		{[]string{"create", "feature", "x", "-w", "ghost"}, "not found"},
+		{[]string{"get"}, "error: missing type: use one of ws, feature, ctx, session, repo"},
 		{[]string{"get", "pods"}, `error: unknown type "pods"`},
 		{[]string{"auth"}, "error: missing command"},
 		{[]string{"get", "ws", "--bogus"}, "unknown flag: --bogus"},
+		{[]string{"get", "session", "-f", "ghost"}, "not found"},
 		{[]string{"get", "session", "-w", "ghost"}, "not found"},
 		{[]string{"get", "repo", "-w", "ghost"}, "not found"},
-		{[]string{"add", "repo", "api", "-w", "ghost"}, "not found"},
+		{[]string{"get", "repo", "-f", "ghost"}, "not found"},
+		{[]string{"add", "repo", "/x", "-w", "ghost"}, "not found"},
 		{[]string{"get", "ws", "-w", "x"}, "does not take -w"},
 		{[]string{"create", "ws", "x", "-w", "y"}, "does not take -w"},
 		{[]string{"delete", "ws", "ghost"}, "not found"},
+		{[]string{"delete", "feature", "ghost"}, "not found"},
 	} {
 		out, code := runJM(t, tc.args...)
 		if code == 0 || !strings.Contains(out, tc.want) {
@@ -170,6 +179,7 @@ func TestInitAndArgs(t *testing.T) {
 	}
 	for args, want := range map[string]string{
 		"get ws": "No workspaces found.", "get workspaces": "No workspaces found.",
+		"get feature": "No features found.", "get features": "No features found.",
 		"get session": "No sessions found.", "get repo": "No repos found.", "get ctx": "No contexts found.",
 	} {
 		if out, code := runJM(t, strings.Fields(args)...); code != 0 || !strings.Contains(out, want) {
@@ -217,6 +227,62 @@ func hasRow(table string, cells []string) bool {
 	return false
 }
 
+// TestWorkspaceCommands: repos of a workspace are given and shown by full path.
+func TestWorkspaceCommands(t *testing.T) {
+	t.Setenv("JALALARM_HOME", filepath.Join(t.TempDir(), "h"))
+	base, _ := filepath.EvalSymlinks(t.TempDir())
+	api, web := filepath.Join(base, "api"), filepath.Join(base, "web")
+	os.MkdirAll(filepath.Join(api, ".git"), 0o755)
+	os.MkdirAll(filepath.Join(web, ".git"), 0o755)
+	ok := func(args ...string) string {
+		t.Helper()
+		out, code := runJM(t, args...)
+		if code != 0 {
+			t.Fatalf("jm %v: %s", args, out)
+		}
+		return out
+	}
+	fails := func(want string, args ...string) {
+		t.Helper()
+		if out, code := runJM(t, args...); code == 0 || !strings.Contains(out, want) {
+			t.Errorf("jm %v: %d %s", args, code, out)
+		}
+	}
+	ok("create", "ctx", "org", "--remote", "github:acme", "--local-root", base)
+	fails("did you mean "+api+"?", "create", "ws", "shop", "-c", "org", "-r", "api")
+	ok("create", "ws", "shop", "-c", "org", "-r", api)
+	ok("add", "repo", "github.com/acme/lib", "-w", "shop", "--ref")
+	ok("add", "repo", web, "-w", "shop", "--as", "ui")
+	fails("not a full repo path", "add", "repo", "web", "-w", "shop")
+	out := ok("get", "repo")
+	for _, row := range [][]string{
+		{"WORKSPACE", "REPO", "MODE", "FOLDER"}, {"shop", api, "write", "api"},
+		{"shop", "github.com/acme/lib", "read", "lib"}, {"shop", web, "write", "ui"},
+	} {
+		if !hasRow(out, row) {
+			t.Errorf("get repo: no row %v in\n%s", row, out)
+		}
+	}
+	if out := ok("get", "ws"); !strings.Contains(strings.Join(strings.Fields(out), " "), "shop org 3 0") {
+		t.Errorf("get ws:\n%s", out)
+	}
+	if out := ok("describe", "ws", "shop"); !hasRow(out, []string{web, "write", "ui"}) || !strings.Contains(out, "Features:") {
+		t.Errorf("describe ws:\n%s", out)
+	}
+	if out := ok("get", "ctx", "org"); !hasRow(out, []string{"org", "workspace", "shop"}) {
+		t.Errorf("get ctx:\n%s", out)
+	}
+	fails("did you mean "+web+"?", "delete", "repo", "ui", "-w", "shop")
+	ok("delete", "repo", web, "github:acme/lib", "-w", "shop")
+	if out := ok("get", "repo", "-w", "shop"); strings.Contains(out, "WORKSPACE") || strings.Contains(out, web) || strings.Contains(out, "acme/lib") || !hasRow(out, []string{api, "write", "api"}) {
+		t.Errorf("after delete:\n%s", out)
+	}
+	fails("used by shop", "delete", "ctx", "org")
+	ok("unlink", "ctx", "org", "-w", "shop")
+	ok("delete", "ws", "shop")
+	ok("delete", "ctx", "org")
+}
+
 // TestHelp: every command has a description and examples, and the root help
 // lists every command once, grouped by object type.
 func TestHelp(t *testing.T) {
@@ -224,7 +290,7 @@ func TestHelp(t *testing.T) {
 	if code != 0 {
 		t.Fatal(out)
 	}
-	for _, sec := range []string{"Workspaces", "Sessions", "Repos", "Contexts", "Setup"} {
+	for _, sec := range []string{"Workspaces", "Features", "Sessions", "Repos", "Contexts", "Setup"} {
 		if !strings.Contains(out, "\n"+sec) {
 			t.Errorf("root help has no section %s", sec)
 		}
@@ -318,6 +384,8 @@ func TestRemoteHost(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	// ssh [-t|-o BatchMode=yes] -- dest 'remote command': run the command with sh.
+	// By path: a login shell may put an installed jm first on PATH.
+	jmBin := filepath.Join(bin, "jm")
 	fake := filepath.Join(bin, "fake-ssh")
 	os.WriteFile(fake, []byte("#!/bin/sh\nfor a; do last=$a; done\nexec sh -c \"$last\"\n"), 0o755)
 	t.Setenv("JM_SSH", fake)
@@ -327,7 +395,7 @@ func TestRemoteHost(t *testing.T) {
 	local := filepath.Join(t.TempDir(), "local")
 	remote := filepath.Join(t.TempDir(), "remote")
 	t.Setenv("JALALARM_HOME", local)
-	if out, code := runJM(t, "create", "host", "box", "--ssh", "me@box", "--home-dir", remote); code != 0 {
+	if out, code := runJM(t, "create", "host", "box", "--ssh", "me@box", "--home-dir", remote, "--jm", jmBin); code != 0 {
 		t.Fatal(out)
 	}
 	// CLI over the host: the context is created in the remote home only.
@@ -340,7 +408,7 @@ func TestRemoteHost(t *testing.T) {
 	if out, _ := runJM(t, "get", "ctx"); !strings.Contains(out, "No contexts found.") {
 		t.Errorf("context leaked into the local home: %s", out)
 	}
-	if out, _ := runJM(t, "get", "host"); !hasRow(out, []string{"box", "me@box", "<none>", remote, jm.Version}) {
+	if out, _ := runJM(t, "get", "host"); !hasRow(out, []string{"box", "me@box", jmBin, remote, jm.Version}) {
 		t.Errorf("get host:\n%s", out)
 	}
 

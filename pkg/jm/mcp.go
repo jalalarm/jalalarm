@@ -26,12 +26,12 @@ func (m *Manager) MCPName() string { return "jm-" + m.Home.Hash() }
 
 func (m *Manager) registeredPath() string { return m.Home.Path("run", "mcp.registered") }
 
-// LoadMCPInto connects the jm MCP server to a workspace sandbox.
-func (m *Manager) LoadMCPInto(ctx context.Context, w *Workspace) error {
+// LoadMCPInto connects the jm MCP server to a feature sandbox.
+func (m *Manager) LoadMCPInto(ctx context.Context, ft *Feature) error {
 	if !fileExists(m.registeredPath()) {
 		return errors.New("jm mcp has not been started yet")
 	}
-	return m.Engine.LoadMCP(ctx, m.MCPName(), w.Sandbox)
+	return m.Engine.LoadMCP(ctx, m.MCPName(), ft.Sandbox)
 }
 
 func (m *Manager) mcpToken() (string, error) {
@@ -54,7 +54,7 @@ type ServeOpts struct {
 	Out  io.Writer
 }
 
-// Serve runs the MCP server for every workspace of the home plus the
+// Serve runs the MCP server for every feature of the home plus the
 // interactive approval loop, until ctx is done.
 func (m *Manager) Serve(ctx context.Context, o ServeOpts) error {
 	lockPath := m.Home.Path("run", "mcp.lock")
@@ -100,13 +100,13 @@ func (m *Manager) Serve(ctx context.Context, o ServeOpts) error {
 			return err
 		}
 	}
-	all, _ := m.List()
-	for _, w := range all {
-		if err := m.LoadMCPInto(ctx, w); err != nil {
-			fmt.Fprintf(o.Out, "warning: connect %s: %v\n", w.Name, err)
+	all, _ := m.Features()
+	for _, ft := range all {
+		if err := m.LoadMCPInto(ctx, ft); err != nil {
+			fmt.Fprintf(o.Out, "warning: connect %s: %v\n", ft.Name, err)
 		}
 	}
-	fmt.Fprintf(o.Out, "jm mcp: serving %d workspace(s) on %s (Ctrl-C to stop)\n", len(all), url)
+	fmt.Fprintf(o.Out, "jm mcp: serving %d feature(s) on %s (Ctrl-C to stop)\n", len(all), url)
 
 	loopErr := make(chan error, 1)
 	go func() { loopErr <- m.approvalLoop(ctx, o) }()
@@ -125,22 +125,22 @@ func (m *Manager) Serve(ctx context.Context, o ServeOpts) error {
 }
 
 // mcpHandler checks the bearer token, then routes each session to the
-// server of the workspace named by sbx's sandbox identity header.
+// server of the feature named by sbx's sandbox identity header.
 func (m *Manager) mcpHandler(token string) http.Handler {
 	var mu sync.Mutex
 	servers := map[string]*mcp.Server{}
 	h := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		w, err := m.BySandbox(r.Header.Get("X-SBX-Sandbox-Name"))
+		ft, err := m.BySandbox(r.Header.Get("X-SBX-Sandbox-Name"))
 		if err != nil {
 			return nil
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		if s, ok := servers[w.Name]; ok {
+		if s, ok := servers[ft.Name]; ok {
 			return s
 		}
-		s := m.newWSServer(w.Name)
-		servers[w.Name] = s
+		s := m.newFeatureServer(ft.Name)
+		servers[ft.Name] = s
 		return s
 	}, nil)
 	want := []byte("Bearer " + token)
@@ -163,8 +163,9 @@ type repoInfo struct {
 	Mode   string `json:"mode"`
 }
 
-type wsInfoOut struct {
+type featureInfoOut struct {
 	Workspace string     `json:"workspace"`
+	Feature   string     `json:"feature"`
 	Branch    string     `json:"branch"`
 	Dir       string     `json:"dir"`
 	Repos     []repoInfo `json:"repos"`
@@ -179,7 +180,7 @@ type listReposIn struct {
 type catRepo struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
-	InWorkspace bool   `json:"in_workspace,omitempty"`
+	InFeature   bool   `json:"in_feature,omitempty"`
 }
 
 type listReposOut struct {
@@ -208,7 +209,7 @@ type requestStatusIn struct {
 }
 
 type syncRepoIn struct {
-	Repo string `json:"repo" jsonschema:"repo folder name in the workspace"`
+	Repo string `json:"repo" jsonschema:"repo folder name in the feature"`
 }
 
 type syncRepoOut struct {
@@ -230,28 +231,28 @@ func reqOut(r *Request) requestOut {
 	return o
 }
 
-func (m *Manager) newWSServer(wsName string) *mcp.Server {
+func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "jm", Version: Version}, nil)
-	load := func() (*Workspace, error) { return m.Load(wsName) }
+	load := func() (*Feature, error) { return m.LoadFeature(featureName) }
 
-	mcp.AddTool(s, &mcp.Tool{Name: "ws_info", Description: "Show this workspace: branch, repo folders, documentation and pending repo requests."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, wsInfoOut, error) {
-			w, err := load()
+	mcp.AddTool(s, &mcp.Tool{Name: "feature_info", Description: "Show this feature: branch, repo folders, documentation and pending repo requests."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, featureInfoOut, error) {
+			ft, err := load()
 			if err != nil {
-				return nil, wsInfoOut{}, err
+				return nil, featureInfoOut{}, err
 			}
-			out := wsInfoOut{Workspace: w.Name, Branch: w.Name, Dir: m.WSDir(w.Slug)}
-			for _, n := range sortedRepoNames(w) {
-				e := w.Repos[n]
+			out := featureInfoOut{Workspace: ft.Workspace, Feature: ft.Name, Branch: ft.Name, Dir: m.FeatureDir(ft.Slug)}
+			for _, n := range sortedRepoNames(ft) {
+				e := ft.Repos[n]
 				out.Repos = append(out.Repos, repoInfo{Folder: e.Rel(), Source: e.Source.String(), Mode: e.Mode})
 			}
-			ctxs, _ := m.Contexts(w)
+			ctxs, _ := m.Contexts(ft)
 			for _, c := range ctxs {
 				if c.Docs != "" {
 					out.Docs = append(out.Docs, c.DocsMountPath())
 				}
 			}
-			pend, _ := m.Requests(w.Slug, ReqPending)
+			pend, _ := m.Requests(ft.Slug, ReqPending)
 			for _, p := range pend {
 				out.Pending = append(out.Pending, p.ID+" "+p.Repo+" ("+p.Mode+")")
 			}
@@ -260,26 +261,26 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{Name: "list_repos", Description: "Search the repos you may request (from the workspace's contexts)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listReposIn) (*mcp.CallToolResult, listReposOut, error) {
-			w, err := load()
+			ft, err := load()
 			if err != nil {
 				return nil, listReposOut{}, err
 			}
-			ctxs, err := m.Contexts(w)
+			ctxs, err := m.Contexts(ft)
 			if err != nil {
 				return nil, listReposOut{}, err
 			}
 			have := map[string]bool{}
-			for _, e := range w.Repos {
+			for _, e := range ft.Repos {
 				have[e.Source.FullName] = true
 			}
 			out := listReposOut{}
 			for _, c := range ctxs {
 				for _, r := range SearchCatalog(c.LocalRepos(), in.Query) {
 					inWS := false
-					for _, e := range w.Repos {
+					for _, e := range ft.Repos {
 						inWS = inWS || e.Source.Kind == "local" && "local: "+e.Source.Path == r.Description
 					}
-					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InWorkspace: inWS})
+					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InFeature: inWS})
 				}
 			}
 			for _, c := range ctxs {
@@ -292,7 +293,7 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 					continue
 				}
 				for _, r := range SearchCatalog(repos, in.Query) {
-					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InWorkspace: have[r.FullName]})
+					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InFeature: have[r.FullName]})
 					if len(out.Repos) >= 100 {
 						out.Note += "Showing the first 100 matches; refine the query. "
 						return nil, out, nil
@@ -300,38 +301,38 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 				}
 			}
 			if len(out.Repos) == 0 && out.Note == "" {
-				out.Note = "No repos found. The workspace needs a context with a remote or local repos (the user can run `jm link ctx <context> -w <ws>`)."
+				out.Note = fmt.Sprintf("No repos found. The workspace needs a context with a remote or local repos (the user can run `jm link ctx <context> -w %s`).", ft.Workspace)
 			}
 			return nil, out, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "request_repo", Description: "Ask the user to add a repo to this workspace. It appears as a new folder once approved."},
+	mcp.AddTool(s, &mcp.Tool{Name: "request_repo", Description: "Ask the user to add a repo to this feature. It appears as a new folder once approved."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in requestRepoIn) (*mcp.CallToolResult, requestOut, error) {
-			w, err := load()
+			ft, err := load()
 			if err != nil {
 				return nil, requestOut{}, err
 			}
-			r, err := m.SubmitRequest(ctx, w, in.Repo, in.Mode, in.Reason, "mcp")
+			r, err := m.SubmitRequest(ctx, ft, in.Repo, in.Mode, in.Reason, "mcp")
 			if err != nil {
 				return nil, requestOut{Status: ReqFailed, Error: err.Error()}, nil
 			}
 			if r.Status == ReqPending {
-				m.logf("\n[%s] request: %s (%s) — %q", w.Name, r.Repo, r.Mode, r.Reason)
-				go m.Notify(context.Background(), w, "jm: repo request", w.Name+": "+r.Repo+" ("+r.Mode+")")
+				m.logf("\n[%s] request: %s (%s) — %q", ft.Name, r.Repo, r.Mode, r.Reason)
+				go m.Notify(context.Background(), ft, "jm: repo request", ft.Name+": "+r.Repo+" ("+r.Mode+")")
 				r = m.waitRequest(ctx, r, requestWait)
 			} else if r.Auto {
-				m.logf("[%s] auto-approved %s (%s)", w.Name, r.Repo, r.Mode)
+				m.logf("[%s] auto-approved %s (%s)", ft.Name, r.Repo, r.Mode)
 			}
 			return nil, reqOut(r), nil
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "request_status", Description: "Check a repo request made with request_repo."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in requestStatusIn) (*mcp.CallToolResult, requestOut, error) {
-			w, err := load()
+			ft, err := load()
 			if err != nil {
 				return nil, requestOut{}, err
 			}
-			r, err := m.GetRequest(w.Slug, in.ID)
+			r, err := m.GetRequest(ft.Slug, in.ID)
 			if err != nil {
 				return nil, requestOut{Status: ReqFailed, Error: "unknown request id"}, nil
 			}
@@ -341,13 +342,13 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 			return nil, reqOut(r), nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "sync_repo", Description: "Fetch the latest upstream branches into origin/* of a workspace repo, so you can rebase."},
+	mcp.AddTool(s, &mcp.Tool{Name: "sync_repo", Description: "Fetch the latest upstream branches into origin/* of a feature repo, so you can rebase."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in syncRepoIn) (*mcp.CallToolResult, syncRepoOut, error) {
-			w, err := load()
+			ft, err := load()
 			if err != nil {
 				return nil, syncRepoOut{}, err
 			}
-			if err := m.SyncRepo(ctx, w, in.Repo); err != nil {
+			if err := m.SyncRepo(ctx, ft, in.Repo); err != nil {
 				return nil, syncRepoOut{Message: "sync failed: " + firstLine(err.Error())}, nil
 			}
 			return nil, syncRepoOut{Message: "origin/* of " + in.Repo + " is up to date"}, nil
@@ -393,11 +394,11 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 	defer tick.Stop()
 	for {
 		// Import file-based requests and notify new pending ones.
-		if all, err := m.List(); err == nil {
-			for _, w := range all {
-				for _, r := range m.ImportFileRequests(ctx, w) {
+		if all, err := m.Features(); err == nil {
+			for _, ft := range all {
+				for _, r := range m.ImportFileRequests(ctx, ft) {
 					if r.Auto {
-						fmt.Fprintf(o.Out, "[%s] auto-approved %s (%s)\n", w.Name, r.Repo, r.Mode)
+						fmt.Fprintf(o.Out, "[%s] auto-approved %s (%s)\n", ft.Name, r.Repo, r.Mode)
 					}
 				}
 			}
@@ -407,8 +408,8 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			if !notified[p.ID] {
 				notified[p.ID] = true
 				if p.Via == "file" {
-					if w, err := m.Load(p.WS); err == nil {
-						go m.Notify(context.Background(), w, "jm: repo request", p.WS+": "+p.Repo+" ("+p.Mode+")")
+					if ft, err := m.LoadFeature(p.Feature); err == nil {
+						go m.Notify(context.Background(), ft, "jm: repo request", p.Feature+": "+p.Repo+" ("+p.Mode+")")
 					}
 				}
 			}
@@ -422,7 +423,7 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			for _, p := range pend {
 				if !skipped[p.ID] {
 					cur = p
-					fmt.Fprintf(o.Out, "\n[%s] %s (%s) — %q\n  [y]es write / [r]ead-only / [n]o / [s]kip ? ", p.WS, p.Repo, p.Mode, p.Reason)
+					fmt.Fprintf(o.Out, "\n[%s] %s (%s) — %q\n  [y]es write / [a]dd to the workspace too / [r]ead-only / [n]o / [s]kip ? ", p.Feature, p.Repo, p.Mode, p.Reason)
 					break
 				}
 			}
@@ -447,6 +448,8 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			switch strings.ToLower(line) {
 			case "y", "yes", "w":
 				err = m.Decide(ctx, cur, "write")
+			case "a", "add":
+				err = m.DecideForWorkspace(ctx, cur, "write")
 			case "r", "read":
 				err = m.Decide(ctx, cur, "read")
 			case "n", "no":
@@ -456,7 +459,7 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 				cur = nil
 				continue
 			default:
-				fmt.Fprint(o.Out, "  y / r / n / s ? ")
+				fmt.Fprint(o.Out, "  y / a / r / n / s ? ")
 				continue
 			}
 			switch {

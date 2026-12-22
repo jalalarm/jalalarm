@@ -16,14 +16,21 @@
         { type: 'local', address: '/Users/me/code/web' },
         { type: 'local-root', address: '/Users/me/work' },
         { type: 'auto-approve', address: 'read: *' },
-        { type: 'workspace', address: 'feature/login' },
+        { type: 'workspace', address: 'shop' },
       ],
       settings: { name: 'org', docs: '', remote: 'github:acme', local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], default_repos: [], auto_approve: [{ mode: 'read', repos: ['*'] }], policy: 'Never push to main.', ssh_key: '', notify: '', memory: '', cpus: 0 },
-      workspaces: ['feature/login'],
+      workspaces: ['shop'],
     }],
     workspaces: [{
-      name: 'feature/login', folder: '/Users/me/.jalalarm/ws/feature-login', sandbox: 'jm-139031-feature-login', state: 'running', agent: 'claude',
-      contexts: ['org'], ports: [{ host: 3000, sandbox: 3000 }], pending: 1, created: ago(180),
+      name: 'shop', contexts: ['org'], auto_approve: null, memory: '', cpus: 0, created: ago(4000),
+      repos: [
+        { name: 'api', mode: 'write', source: 'github.com/acme/api' },
+        { name: 'web', mode: 'write', source: '/Users/me/code/web' },
+        { name: 'docs', mode: 'read', source: 'github.com/acme/docs' },
+      ],
+      features: [{
+      name: 'feature/login', workspace: 'shop', missing: ['github.com/acme/docs'], folder: '/Users/me/.jalalarm/ws/feature-login', sandbox: 'jm-139031-feature-login', state: 'running', agent: 'claude',
+      ports: [{ host: 3000, sandbox: 3000 }], pending: 1, created: ago(180),
       repos: [
         { name: 'api', mode: 'write', source: 'github.com/acme/api' },
         { name: 'web', mode: 'write', source: '/Users/me/code/web' },
@@ -37,10 +44,11 @@
           { index: 0, name: 'codex', running: false, active: true, argv: ['codex'] }] },
       ],
     }, {
-      name: 'fix/billing', folder: '/Users/me/.jalalarm/ws/fix-billing', sandbox: 'jm-139031-fix-billing', state: 'stopped', agent: 'claude',
-      contexts: ['org'], ports: [], pending: 0, created: ago(3000), repos: [{ name: 'billing', mode: 'write', source: 'github.com/acme/billing' }], sessions: [],
+      name: 'fix/billing', workspace: 'shop', missing: [], folder: '/Users/me/.jalalarm/ws/fix-billing', sandbox: 'jm-139031-fix-billing', state: 'stopped', agent: 'claude',
+      ports: [], pending: 0, created: ago(3000), repos: [{ name: 'billing', mode: 'write', source: 'github.com/acme/billing' }], sessions: [],
     }],
-    requests: [{ id: '1222-101500-abc', ws: 'feature/login', slug: 'feature-login', repo: 'github.com/acme/payments', ref: 'payments', mode: 'write', reason: 'login needs the payments session API', via: 'mcp', status: 'pending', created: ago(4), error: '' }],
+    }, { name: 'empty', contexts: [], repos: [], features: [], auto_approve: null, memory: '', cpus: 0, created: ago(10) }],
+    requests: [{ id: '1222-101500-abc', feature: 'feature/login', slug: 'feature-login', repo: 'github.com/acme/payments', ref: 'payments', mode: 'write', reason: 'login needs the payments session API', via: 'mcp', status: 'pending', created: ago(4), error: '' }],
     mcp: { running: true, owner: 'this app', port: 7777 },
     claude_token: true,
     log: ['10:12:01 cloned api', '10:12:04 cloned web', '10:12:09 sandbox jm-139031-feature-login created'],
@@ -48,21 +56,22 @@
   const results = {
     Snapshot: snap,
     Push: [
-      { repo: 'api', target: 'github.com/acme/api feature/login', commit: '4f1c2d9e8a7b', pr: 'https://github.com/acme/api/pull/42' },
-      { repo: 'web', target: '', commit: '', error: '2 uncommitted changes; commit them in the sandbox or push with force' },
+      { repo: 'api', source: 'github.com/acme/api', target: 'github.com/acme/api feature/login', commit: '4f1c2d9e8a7b', pr: 'https://github.com/acme/api/pull/42' },
+      { repo: 'web', source: '/Users/me/code/web', target: '', commit: '', error: '2 uncommitted changes; commit them in the sandbox or push with force' },
     ],
     RepoStatus: [
       { name: 'api', mode: 'write', source: 'github.com/acme/api', branch: 'feature/login', commits: 3, uncommitted: 2, pushed: false },
       { name: 'web', mode: 'write', source: '/Users/me/code/web', branch: 'feature/login', commits: 1, uncommitted: 0, pushed: true },
       { name: 'lib-auth', mode: 'read', source: 'github.com/acme/lib-auth', branch: '', commits: 0, uncommitted: 0, pushed: true },
     ],
-    ContextRepos: [{ full_name: '/Users/me/code/web' }, { full_name: 'acme/api', description: 'Public API' }, { full_name: 'acme/billing', description: 'Invoices and payments' }, { full_name: 'acme/lib-auth' }],
+    ContextRepos: [{ full_name: 'web', source: '/Users/me/code/web', description: 'local: /Users/me/code/web' }, { full_name: 'acme/api', source: 'github.com/acme/api', description: 'Public API' }, { full_name: 'acme/billing', source: 'github.com/acme/billing', description: 'Invoices and payments' }],
+    Sync: { cloned: ['github.com/acme/docs'], synced: ['github.com/acme/api', '/Users/me/code/web'] },
     Diff: 'diff --git a/api/login.go b/api/login.go\nindex 1..2 100644\n--- a/api/login.go\n+++ b/api/login.go\n@@ -1,3 +1,4 @@\n package api\n-func Login() {}\n+func Login(user string) error {\n+\treturn nil\n+}\n',
   }
   const remoteSnap = JSON.parse(JSON.stringify(snap))
   remoteSnap.home = '/srv/jalalarm'; remoteSnap.os = 'linux'; remoteSnap.requests = []
-  remoteSnap.workspaces = [{ ...snap.workspaces[1], name: 'perf/cache', pending: 0, state: 'running',
-    sessions: [{ name: 'main', windows: 1, running: 1, attached: true, created: ago(30), wins: [{ index: 0, name: 'claude', running: true, active: true }] }] }]
+  remoteSnap.workspaces = [{ ...snap.workspaces[0], name: 'infra', features: [{ ...snap.workspaces[0].features[1], name: 'perf/cache', workspace: 'infra', pending: 0, state: 'running',
+    sessions: [{ name: 'main', windows: 1, running: 1, attached: true, created: ago(30), wins: [{ index: 0, name: 'claude', running: true, active: true }] }] }] }]
   remoteSnap.mcp = { running: true, owner: 'jm mcp (pid 4121)', port: 7777 }
 
   const listeners = {}

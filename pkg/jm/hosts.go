@@ -9,7 +9,7 @@ import (
 
 // Host is a remote server that runs jm, reached over ssh. Hosts are kept in
 // <home>/hosts.yaml of the machine you work from; the server keeps its own
-// jm home with its contexts and workspaces.
+// jm home with its contexts and features.
 type Host struct {
 	Name string `yaml:"-" json:"name"`
 	SSH  string `yaml:"ssh" json:"ssh"`                       // ssh destination: user@server, or an alias from ~/.ssh/config

@@ -106,6 +106,25 @@ func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	return &Manager{Home: h, Engine: fe, R: ExecRunner{}}, fe
 }
 
+// featureOpts make a workspace and a feature in it.
+type featureOpts struct {
+	Name     string
+	Contexts []string
+	Repos    []string // of the workspace
+	Ports    []int
+}
+
+// newFeature creates a workspace named after the feature, then the feature.
+func newFeature(ctx context.Context, m *Manager, o featureOpts) (*Feature, error) {
+	ws := badNameChars.ReplaceAllString(o.Name, "-")
+	if _, err := m.LoadWorkspace(ws); err != nil {
+		if _, err := m.NewWorkspace(WorkspaceOpts{Name: ws, Contexts: o.Contexts, Repos: o.Repos}); err != nil {
+			return nil, err
+		}
+	}
+	return m.NewFeature(ctx, NewOpts{Name: o.Name, Workspace: ws, Ports: o.Ports})
+}
+
 func makeSourceRepo(t *testing.T, name string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), name)
@@ -195,7 +214,7 @@ func TestResolveHome(t *testing.T) {
 	if err := h.Init(); err != nil {
 		t.Fatal(err)
 	}
-	// A workspace's own .jalalarm/ (no home.yaml) must be skipped.
+	// A feature's own .jalalarm/ (no home.yaml) must be skipped.
 	wsDir := filepath.Join(h.Dir, "ws", "f", "api")
 	os.MkdirAll(filepath.Join(h.Dir, "ws", "f", HomeDirName, "requests"), 0o755)
 	os.MkdirAll(wsDir, 0o755)
@@ -214,12 +233,12 @@ func TestResolveHome(t *testing.T) {
 	}
 }
 
-func TestWorkspaceLifecycle(t *testing.T) {
+func TestFeatureLifecycle(t *testing.T) {
 	ctx := context.Background()
 	m, fe := newTestManager(t)
 	src := makeSourceRepo(t, "api")
 
-	w, err := m.New(ctx, NewOpts{Name: "feature/123", Repos: []string{src}, Ports: []int{3000}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "feature/123", Repos: []string{src}, Ports: []int{3000}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,31 +249,31 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Errorf("ports: %+v", w.Ports)
 	}
 	spec := fe.created[0]
-	if spec.Mounts[0].Host != m.WSDir("feature-123") || spec.Mounts[0].ReadOnly || !spec.Mounts[1].ReadOnly {
+	if spec.Mounts[0].Host != m.FeatureDir("feature-123") || spec.Mounts[0].ReadOnly || !spec.Mounts[1].ReadOnly {
 		t.Errorf("mounts: %+v", spec.Mounts)
 	}
-	if _, err := m.New(ctx, NewOpts{Name: "feature/123"}); err == nil {
-		t.Error("duplicate ws accepted")
+	if _, err := newFeature(ctx, m, featureOpts{Name: "feature/123"}); err == nil {
+		t.Error("duplicate feature accepted")
 	}
-	if _, err := m.New(ctx, NewOpts{Name: "feature-123"}); err == nil {
+	if _, err := newFeature(ctx, m, featureOpts{Name: "feature-123"}); err == nil {
 		t.Error("slug clash accepted")
 	}
-	if _, err := m.New(ctx, NewOpts{Name: "bad..name"}); err == nil {
+	if _, err := newFeature(ctx, m, featureOpts{Name: "bad..name"}); err == nil {
 		t.Error("invalid branch accepted")
 	}
 
-	clone := filepath.Join(m.WSDir(w.Slug), "api")
+	clone := filepath.Join(m.FeatureDir(w.Slug), "api")
 	if b := run(t, clone, "git", "rev-parse", "--abbrev-ref", "HEAD"); b != "feature/123" {
 		t.Fatalf("branch %q", b)
 	}
-	docs, _ := os.ReadFile(filepath.Join(m.WSDir(w.Slug), "CLAUDE.md"))
+	docs, _ := os.ReadFile(filepath.Join(m.FeatureDir(w.Slug), "CLAUDE.md"))
 	if !bytes.Contains(docs, []byte("`api/`")) {
 		t.Errorf("CLAUDE.md:\n%s", docs)
 	}
 
 	// Agent works: uncommitted change blocks rm and push.
 	os.WriteFile(filepath.Join(clone, "new.txt"), []byte("x"), 0o644)
-	if err := m.Remove(ctx, "feature/123", false); err == nil || !strings.Contains(err.Error(), "uncommitted") {
+	if err := m.RemoveFeature(ctx, "feature/123", false); err == nil || !strings.Contains(err.Error(), "uncommitted") {
 		t.Fatalf("rm with dirty repo: %v", err)
 	}
 	res, _ := m.Push(ctx, w, PushOpts{})
@@ -268,7 +287,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if sts[0].Ahead != 1 || sts[0].Dirty != 0 || !sts[0].Unpushed {
 		t.Fatalf("status: %+v", sts[0])
 	}
-	if err := m.Remove(ctx, "feature/123", false); err == nil || !strings.Contains(err.Error(), "not pushed") {
+	if err := m.RemoveFeature(ctx, "feature/123", false); err == nil || !strings.Contains(err.Error(), "not pushed") {
 		t.Fatalf("rm with unpushed work: %v", err)
 	}
 
@@ -283,7 +302,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Fatalf("push: %v %+v", err, res)
 	}
 	if fileExists(marker) {
-		t.Fatal("a hook from the workspace clone ran on the host")
+		t.Fatal("a hook from the feature clone ran on the host")
 	}
 	if got := run(t, src, "git", "log", "-1", "--format=%s", "feature/123"); got != "agent work" {
 		t.Fatalf("source branch: %q", got)
@@ -311,7 +330,7 @@ func TestWorkspaceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refDir := filepath.Join(m.WSDir(w.Slug), e.Rel())
+	refDir := filepath.Join(m.FeatureDir(w.Slug), e.Rel())
 	if err := os.WriteFile(filepath.Join(refDir, "README.md"), []byte("x"), 0o644); err == nil {
 		t.Error("reference clone is writable")
 	}
@@ -322,11 +341,11 @@ func TestWorkspaceLifecycle(t *testing.T) {
 		t.Error("reference not removed")
 	}
 
-	if err := m.Remove(ctx, "feature/123", false); err != nil {
+	if err := m.RemoveFeature(ctx, "feature/123", false); err != nil {
 		t.Fatalf("rm after push: %v", err)
 	}
-	if fileExists(m.WSDir(w.Slug)) || len(fe.removed) != 1 {
-		t.Error("workspace not removed")
+	if fileExists(m.FeatureDir(w.Slug)) || len(fe.removed) != 1 {
+		t.Error("feature not removed")
 	}
 }
 
@@ -336,7 +355,7 @@ func TestRequests(t *testing.T) {
 	if err := m.Home.SaveContext(&Context{Name: "org", Remote: "github:acme", AutoApprove: []RuleSpec{{Mode: "read", Repos: []string{"acme/docs-*"}}}}); err != nil {
 		t.Fatal(err)
 	}
-	w, err := m.New(ctx, NewOpts{Name: "f1", Contexts: []string{"org"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "f1", Contexts: []string{"org"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,9 +373,10 @@ func TestRequests(t *testing.T) {
 	if r2.ID != r.ID {
 		t.Error("duplicate pending request")
 	}
+	ws, _ := m.LoadWorkspace(w.Workspace)
 	ctxs, _ := m.Contexts(w)
 	src, _ := ResolveRef("docs-api", ctxs, AgentRefs)
-	if !m.autoApproved(w, ctxs, src, "read") || m.autoApproved(w, ctxs, src, "write") {
+	if !m.autoApproved(ws, ctxs, src, "read") || m.autoApproved(ws, ctxs, src, "write") {
 		t.Error("auto-approve rules")
 	}
 	if err := m.Decide(ctx, r, ""); err != nil || r.Status != ReqDenied {
@@ -367,7 +387,7 @@ func TestRequests(t *testing.T) {
 	}
 
 	// File-based request, plus a symlink that must be ignored.
-	reqDir := filepath.Join(m.WSDir(w.Slug), HomeDirName, "requests")
+	reqDir := filepath.Join(m.FeatureDir(w.Slug), HomeDirName, "requests")
 	os.WriteFile(filepath.Join(reqDir, "payments.yaml"), []byte("repo: payments\nmode: read\nreason: look at API\n"), 0o644)
 	secret := filepath.Join(t.TempDir(), "secret.yaml")
 	os.WriteFile(secret, []byte("repo: leaked\n"), 0o600)
@@ -398,7 +418,7 @@ func TestMCPServer(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)
 	m.Home.SaveContext(&Context{Name: "org", Remote: "github:acme"})
-	w, err := m.New(ctx, NewOpts{Name: "f1", Contexts: []string{"org"}})
+	w, err := newFeature(ctx, m, featureOpts{Name: "f1", Contexts: []string{"org"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,15 +454,15 @@ func TestMCPServer(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	if strings.Join(names, ",") != "list_repos,request_repo,request_status,sync_repo,ws_info" {
+	if strings.Join(names, ",") != "feature_info,list_repos,request_repo,request_status,sync_repo" {
 		t.Errorf("tools: %v", names)
 	}
-	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "ws_info", Arguments: map[string]any{}})
+	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "feature_info", Arguments: map[string]any{}})
 	if err != nil || res.IsError {
-		t.Fatalf("ws_info: %v %+v", err, res)
+		t.Fatalf("feature_info: %v %+v", err, res)
 	}
-	if txt := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(txt, `"workspace":"f1"`) {
-		t.Errorf("ws_info: %s", txt)
+	if txt := res.Content[0].(*mcp.TextContent).Text; !strings.Contains(txt, `"workspace":"f1"`) || !strings.Contains(txt, `"feature":"f1"`) {
+		t.Errorf("feature_info: %s", txt)
 	}
 	res, err = sess.CallTool(ctx, &mcp.CallToolParams{Name: "request_repo", Arguments: map[string]any{"repo": "/etc", "reason": "x"}})
 	if err != nil {

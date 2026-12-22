@@ -34,7 +34,10 @@ a { color: var(--accent); }
 .item.top { font-weight: 600; }
 .item.ws { padding-left: 0; gap: 0; }
 .item.ws .grow { display: flex; align-items: center; gap: 6px; flex: 1; overflow: hidden; }
-.item.session { padding-left: 30px; }
+.item.ws .add { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; line-height: 1; }
+.item.ws .add:hover { color: var(--text); }
+.item.feature { padding-left: 14px; }
+.item.session { padding-left: 44px; }
 .item.ctx { padding-left: 22px; }
 .side-empty { color: var(--dim); padding: 2px 22px; font-size: 12px; }
 .side-error { color: var(--red); padding: 2px 10px; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Hosts } from '../wailsjs/go/main/App'
 import { api, errText } from './api'
 import { ApprovalsPane } from './Approvals'
+import { CreateFeature } from './CreateFeature'
 import { CreateWorkspace } from './CreateWorkspace'
 import { ContextForm, ContextPane, blankContext } from './panes/ContextPane'
+import { FeaturePane } from './panes/FeaturePane'
 import { HostDialog, HostPane } from './panes/HostPane'
 import { SessionPane } from './panes/SessionPane'
 import { WorkspacePane } from './panes/WorkspacePane'
@@ -13,6 +15,11 @@ import { Empty, Modal, NoticeProvider } from './ui'
 
 const POLL_MS = 3000
 
+// savedSelection drops a session remembered by a version without features.
+function savedSelection(s: Selection): Selection {
+  return s.kind === 'session' && !s.feature ? { kind: 'host', host: s.host } : s
+}
+
 export default function App() {
   const [hosts, setHosts] = useState<HostView[]>([{ name: 'local', local: true, connected: true }])
   const [states, setStates] = useState<Record<string, HostState>>({})
@@ -20,9 +27,9 @@ export default function App() {
     try { return JSON.parse(localStorage.getItem('jm.open') ?? '{}') } catch { return {} }
   })
   const [sel, setSel] = useState<Selection>(() => {
-    try { return JSON.parse(localStorage.getItem('jm.sel') ?? '') } catch { return { kind: 'host', host: 'local' } }
+    try { return savedSelection(JSON.parse(localStorage.getItem('jm.sel') ?? '')) } catch { return { kind: 'host', host: 'local' } }
   })
-  const [dialog, setDialog] = useState<null | { kind: 'host' } | { kind: 'ws' | 'ctx'; host: string }>(null)
+  const [dialog, setDialog] = useState<null | { kind: 'host' } | { kind: 'ws' | 'ctx'; host: string } | { kind: 'feature'; host: string; ws: string }>(null)
   const inflight = useRef<Record<string, boolean>>({})
   const openRef = useRef(open)
   openRef.current = open
@@ -99,15 +106,24 @@ export default function App() {
       return c ? <ContextPane host={sel.host} ctx={c} workspaces={snap.workspaces ?? []} refresh={refresh} onGone={back} />
         : <Empty>Context {sel.name} is gone.</Empty>
     }
-    const w = (snap.workspaces ?? []).find(x => x.name === (sel.kind === 'ws' ? sel.name : sel.ws))
-    if (!w) return <Empty>Workspace {sel.kind === 'ws' ? sel.name : sel.ws} is gone.</Empty>
     if (sel.kind === 'ws') {
-      return <WorkspacePane host={sel.host} ws={w} contexts={snap.contexts ?? []} refresh={refresh} onGone={back}
-        requests={(snap.requests ?? []).filter(r => r.ws === w.name)}
-        openSession={n => select({ kind: 'session', host: sel.host, ws: w.name, name: n })} />
+      const w = (snap.workspaces ?? []).find(x => x.name === sel.name)
+      return w ? <WorkspacePane host={sel.host} ws={w} contexts={snap.contexts ?? []} refresh={refresh} onGone={back}
+        newFeature={() => setDialog({ kind: 'feature', host: sel.host, ws: w.name })}
+        openFeature={n => select({ kind: 'feature', host: sel.host, name: n })} />
+        : <Empty>Workspace {sel.name} is gone.</Empty>
     }
-    return <SessionPane host={sel.host} ws={w} name={sel.name} session={(w.sessions ?? []).find(s => s.name === sel.name)}
-      onGone={() => select({ kind: 'ws', host: sel.host, name: w.name })} />
+    const name = sel.kind === 'feature' ? sel.name : sel.feature
+    const f = (snap.workspaces ?? []).flatMap(w => w.features ?? []).find(x => x.name === name)
+    if (!f) return <Empty>Feature {name} is gone.</Empty>
+    const openWorkspace = () => select({ kind: 'ws', host: sel.host, name: f.workspace })
+    if (sel.kind === 'feature') {
+      return <FeaturePane host={sel.host} feature={f} refresh={refresh} onGone={openWorkspace} openWorkspace={openWorkspace}
+        requests={(snap.requests ?? []).filter(r => r.feature === f.name)}
+        openSession={n => select({ kind: 'session', host: sel.host, feature: f.name, name: n })} />
+    }
+    return <SessionPane host={sel.host} feature={f} name={sel.name} session={(f.sessions ?? []).find(s => s.name === sel.name)}
+      onGone={() => select({ kind: 'feature', host: sel.host, name: f.name })} />
   }
 
   return (
@@ -117,6 +133,7 @@ export default function App() {
           pending={allRequests.length}
           onAddHost={() => setDialog({ kind: 'host' })}
           onNewWS={h => setDialog({ kind: 'ws', host: h })}
+          onNewFeature={(h, ws) => setDialog({ kind: 'feature', host: h, ws })}
           onNewCtx={h => setDialog({ kind: 'ctx', host: h })} />
         <main className="main">{pane()}</main>
       </div>
@@ -130,6 +147,11 @@ export default function App() {
       {dialog?.kind === 'ws' && states[dialog.host]?.snap ? (
         <CreateWorkspace host={dialog.host} snap={states[dialog.host]!.snap!} onClose={() => setDialog(null)}
           onDone={n => { const h = dialog.host; setDialog(null); select({ kind: 'ws', host: h, name: n }) }} />
+      ) : null}
+      {dialog?.kind === 'feature' ? (
+        <CreateFeature host={dialog.host} ws={dialog.ws}
+          repos={states[dialog.host]?.snap?.workspaces?.find(w => w.name === dialog.ws)?.repos ?? []} onClose={() => setDialog(null)}
+          onDone={n => { const h = dialog.host; setDialog(null); select({ kind: 'feature', host: h, name: n }) }} />
       ) : null}
       {dialog?.kind === 'ctx' ? (
         <Modal title="New context" wide onClose={() => setDialog(null)}>

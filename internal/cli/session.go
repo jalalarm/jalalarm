@@ -22,13 +22,14 @@ func (a *app) cmdMCP() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "mcp",
 		Short: "Serve the jm tools to agents and approve their repo requests (foreground)",
-		Long: `Run the MCP server that agents in every workspace of this home use, and an
+		Long: `Run the MCP server that agents in every feature of this home use, and an
 approval loop in this terminal. Keep it running in its own terminal tab.
 
 Agents call list_repos to see what their contexts offer and request_repo to
 ask for a repo. Requests that a context's auto-approve rules allow are
-cloned at once; for the others jm asks here: y (clone for writing),
-r (read-only reference), n (deny) or s (decide later). Ctrl-C stops it.
+cloned at once; for the others jm asks here: y (clone for writing, in that
+feature), a (the same, and add it to the workspace for new features), r
+(read-only reference), n (deny) or s (decide later). Ctrl-C stops it.
 Only one jm mcp runs per home.`,
 		Example: `  jm mcp
   jm mcp --port 7800`,
@@ -112,7 +113,7 @@ injects it, so it never enters the sandbox; it is billed per API use.`,
 			if err := m.SetClaudeToken(tok); err != nil {
 				return err
 			}
-			fmt.Fprintln(os.Stderr, "stored; `jm run <session> -w <ws> -- claude` will use it")
+			fmt.Fprintln(os.Stderr, "stored; `jm run <session> -f <feature> -- claude` will use it")
 			return nil
 		},
 	}
@@ -201,7 +202,7 @@ func (a *app) cmdCache() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "cache <command>",
 		Short: "Manage the mirror and catalog cache",
-		Long: `jm keeps a bare mirror of every remote repo it clones (so new workspaces
+		Long: `jm keeps a bare mirror of every remote repo it clones (so new features
 clone fast) and a cached list of each context's remote repos.`,
 		Example: `  jm cache prune
   jm cache path`,
@@ -216,8 +217,8 @@ clone fast) and a cached list of each context's remote repos.`,
 	var older time.Duration
 	prune := &cobra.Command{
 		Use:   "prune",
-		Short: "Remove mirrors not used by any workspace and not fetched recently",
-		Long: `Remove repo mirrors that no workspace uses and that were not fetched for
+		Short: "Remove mirrors not used by any workspace or feature and not fetched recently",
+		Long: `Remove repo mirrors that no workspace or feature uses and that were not fetched for
 --older (default 30 days). They are re-created when needed.`,
 		Example: `  jm cache prune
   jm cache prune --older 24h`,

@@ -16,6 +16,7 @@ type CatalogRepo struct {
 	FullName    string `json:"full_name"`
 	Description string `json:"description,omitempty"`
 	Archived    bool   `json:"archived,omitempty"`
+	Source      string `json:"source,omitempty"` // full path: a folder, or host/owner/name
 }
 
 type catalogFile struct {
@@ -25,6 +26,28 @@ type catalogFile struct {
 }
 
 const catalogTTL = time.Hour
+
+// Offered lists every repo a context offers with its full path: local ones,
+// then its remote's. With an error it still returns the local ones.
+func (m *Manager) Offered(ctx context.Context, c *Context, refresh bool) ([]CatalogRepo, error) {
+	out := c.LocalRepos()
+	if c.Remote == "" {
+		return out, nil
+	}
+	rs, _, err := parseRemote(c.Remote)
+	if err != nil {
+		return out, err
+	}
+	repos, err := m.Catalog(ctx, c, refresh)
+	if err != nil {
+		return out, fmt.Errorf("repo list of %s: %w", c.Remote, err)
+	}
+	for _, r := range SearchCatalog(repos, "") {
+		r.Source = rs.host + "/" + r.FullName
+		out = append(out, r)
+	}
+	return out, nil
+}
 
 // Catalog lists the repos under a context remote, cached for an hour.
 func (m *Manager) Catalog(ctx context.Context, c *Context, refresh bool) ([]CatalogRepo, error) {
