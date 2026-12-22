@@ -118,6 +118,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; flex: 1; }
 .field input, .field textarea, .field select { width: 100%; }
+.field input[type=checkbox] { width: auto; }
 .label { font-weight: 600; font-size: 12px; }
 .hint { color: var(--dim); } /* the one style of explanations, same as .sub */
 .label + .hint { margin-bottom: 2px; }

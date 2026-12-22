@@ -304,7 +304,7 @@ await check('context: items, editor, offered repos', { kind: 'ctx', name: 'org' 
   await p.click('Save')
   has(p.text('.crumbs'), 'Contexts/org')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":"","archived":false}]' && c.params.context.auto_approve[0].mode === 'read' && c.params.context.local_depth === 3, 'SaveContext ' + JSON.stringify(c))
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":""}]' && c.params.context.auto_approve[0].mode === 'read' && c.params.context.local_depth === 3, 'SaveContext ' + JSON.stringify(c))
 })
 
 await check('new context page: lists of items', { kind: 'ctx-new' }, async p => {
@@ -363,7 +363,7 @@ await check('new context: add a server and log in', { kind: 'ctx-new' }, async p
   await p.click('+ Add server') // left empty: not saved
   await p.click('Create')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"https://github.corp.com/team","type":"github","group":"","archived":false}]', 'SaveContext ' + JSON.stringify(c))
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"https://github.corp.com/team","type":"github","group":""}]', 'SaveContext ' + JSON.stringify(c))
 })
 
 await check('known server fills in its type; a row can be removed', { kind: 'ctx-new' }, async p => {
@@ -443,14 +443,17 @@ await check('repo list: only local, only remote, or one server', { kind: 'ctx', 
   has(p.text('.main'), 'No repos match.')
 })
 
-await check('server: include archived repos', { kind: 'ctx-edit', name: 'org' }, async p => {
-  const box = [...p.d.querySelectorAll('.server label')].find(l => l.textContent === 'Include archived repos').querySelector('input')
+await check('servers: include archived repos of all', { kind: 'ctx-edit', name: 'org' }, async p => {
+  await p.click('+ Add server') // still one box for all servers
+  const boxes = [...p.d.querySelectorAll('.form label')].filter(l => l.textContent === 'Include archived repos')
+  expect(boxes.length === 1, boxes.length + ' boxes')
+  const box = boxes[0].querySelector('input')
   expect(!box.checked, 'on at first')
   box.click()
   await sleep(50)
   await p.click('Save')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && c.params.context.servers[0].archived === true, 'SaveContext ' + JSON.stringify(c))
+  expect(c && c.params.context.archived === true, 'SaveContext ' + JSON.stringify(c))
   await until('listed', () => p.text('.main').includes('gl.company.com/platform/legacy-billing (archived)'))
   has(p.text('.main'), 'with archived repos')
 })

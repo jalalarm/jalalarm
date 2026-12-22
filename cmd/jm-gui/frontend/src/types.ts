@@ -4,7 +4,7 @@ export interface ContextItem { type: string; address: string }
 export interface RuleSpec { mode?: string; repos: string[] | null }
 
 // Server is a Git server a context offers repos from; type is gitlab or github.
-export interface Server { host: string; type: string; group: string; archived: boolean } // archived: offer those repos too
+export interface Server { host: string; type: string; group: string }
 export interface ServerStatus {
   host: string
   type: string
@@ -20,6 +20,7 @@ export interface Context {
   prompt: string
   docs: string[] | null
   servers: Server[] | null
+  archived: boolean // offer archived repos of all servers too
   local: string[] | null
   local_roots: string[] | null
   local_depth: number // levels to look for repos in local_roots; 0 is the default

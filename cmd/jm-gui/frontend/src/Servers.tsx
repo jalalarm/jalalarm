@@ -81,7 +81,7 @@ export function ServerLine({ server, onLogin }: { server: Server; onLogin: () =>
   }, [status?.state])
   return (
     <div className="server">
-      <div className="server-row"><span className="mono">{serverName(server)}</span><span className="dim">{server.type === 'github' ? 'GitHub' : 'GitLab'}{server.archived ? ', with archived repos' : ''}</span></div>
+      <div className="server-row"><span className="mono">{serverName(server)}</span><span className="dim">{server.type === 'github' ? 'GitHub' : 'GitLab'}</span></div>
       <LoginLine status={status} recheck={() => check(true)} />
     </div>
   )
@@ -103,14 +103,19 @@ function ServerRow(props: { value: Server; onChange: (s: Server) => void; onRemo
         </select>
         <button type="button" className="x" title={`Remove server ${value.host}`} onClick={props.onRemove}>×</button>
       </div>
-      <label className="check"><input type="checkbox" checked={!!value.archived} onChange={e => props.onChange({ ...value, archived: e.target.checked })} />Include archived repos</label>
       {value.host.trim() ? <LoginLine status={status} recheck={() => check(true)} /> : null}
     </div>
   )
 }
 
-// ServersField edits the servers of a context.
-export function ServersField(props: { value: Server[]; onChange: (change: (old: Server[]) => Server[]) => void }) {
+// ServersField edits the servers of a context, and whether it offers their
+// archived repos.
+export function ServersField(props: {
+  value: Server[]
+  onChange: (change: (old: Server[]) => Server[]) => void
+  archived: boolean
+  setArchived: (on: boolean) => void
+}) {
   // Rows keep their terminal while others come and go.
   const [keys, setKeys] = useState(() => props.value.map((_, i) => i))
   const next = useRef(props.value.length)
@@ -126,8 +131,13 @@ export function ServersField(props: { value: Server[]; onChange: (change: (old: 
         <div className="list-add"><Btn small onClick={() => {
           const key = next.current++
           setKeys(k => [...k, key])
-          props.onChange(old => [...old, { host: '', type: '', group: '', archived: false }])
+          props.onChange(old => [...old, { host: '', type: '', group: '' }])
         }}>+ Add server</Btn></div>
+        {props.value.length ? (
+          <label className="inline depth">
+            <input type="checkbox" checked={props.archived} onChange={e => props.setArchived(e.target.checked)} />Include archived repos
+          </label>
+        ) : null}
       </div>
     </div>
   )

@@ -272,7 +272,7 @@ other commands need only -f <name>.`,
 type ctxFlags struct {
 	prompt, policy, sshKey, serverType string
 	servers                            []string
-	archived, clearServers             bool
+	archived, clearServers             bool // archived: for all servers
 	docs                               []string
 	local, localRoots                  []string
 	localDepth                         int
@@ -282,7 +282,7 @@ type ctxFlags struct {
 func (cf *ctxFlags) bind(fl *pflag.FlagSet) {
 	fl.StringArrayVar(&cf.servers, "server", nil, "add a Git server, e.g. gl.company.com for every repo you are a member of, or gl.company.com/team for one group (repeatable)")
 	fl.StringVar(&cf.serverType, "type", "", "gitlab or github: what the --server is (default: whichever of glab and gh is logged in to it)")
-	fl.BoolVar(&cf.archived, "archived", false, "offer archived repos of the --server too")
+	fl.BoolVar(&cf.archived, "archived", false, "offer archived repos of all servers too; --archived=false turns it off")
 	fl.BoolVar(&cf.clearServers, "clear-servers", false, "remove all servers first")
 	fl.StringArrayVar(&cf.local, "local", nil, "add a local git repo, requested by folder name (repeatable)")
 	fl.StringArrayVar(&cf.localRoots, "local-root", nil, "add a local folder with multiple repos: each git repo inside is offered, see --local-depth (repeatable)")
@@ -310,8 +310,8 @@ func (cf *ctxFlags) apply(ctx context.Context, m *jm.Manager, c *jm.Context, f *
 	if cf.serverType != "" && len(cf.servers) == 0 {
 		return fmt.Errorf("--type goes with --server")
 	}
-	if cf.archived && len(cf.servers) == 0 {
-		return fmt.Errorf("--archived goes with --server")
+	if f.Changed("archived") {
+		c.Archived = cf.archived
 	}
 	if cf.clearServers {
 		c.Servers = nil
@@ -330,7 +330,6 @@ func (cf *ctxFlags) apply(ctx context.Context, m *jm.Manager, c *jm.Context, f *
 		if s.Type == "" {
 			return fmt.Errorf("is %s GitLab or GitHub? Add --type gitlab or --type github", s.Host)
 		}
-		s.Archived = cf.archived
 		c.Servers = append(c.Servers, s)
 	}
 	if cf.clearLocal {
@@ -601,7 +600,7 @@ func (a *app) getCtx() *cobra.Command {
 		Short:   "List contexts, one row per server, local repo, folder, rule and linked workspace",
 		Long: `List contexts, or one by name, with a row for each thing a context holds.
 
-TYPE is one of: prompt, server, local, local-root, local-depth, docs,
+TYPE is one of: prompt, server, archived, local, local-root, local-depth, docs,
 auto-approve, auto-approve-read, ssh-key, policy, memory, cpus,
 workspace (a workspace that links the context). The repos a context offers:
 jm describe ctx <name>.`,

@@ -45,7 +45,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 |---|---|
 | `jm create ws <name> [-c ctx]...` | create a workspace |
 | `jm create feature <name> -w <ws> [-r repo]... [--read repo]... [-p port] [--agent codex]` | create a feature: sandbox plus branch `<name>` in a clone of each `-r` repo; `--read` repos are read-only references under `_ref/` |
-| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github] [--archived]] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
+| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github]] [--archived] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
 | `jm get ws [name]` | table of workspaces |
 | `jm get feature [name] [-w ws]` | table of features |
@@ -80,7 +80,7 @@ A context offers repos from your company's GitLab or GitHub. You only give the a
 glab auth login --hostname gl.company.com                    # once; gh auth login --hostname … for GitHub
 jm create ctx company --server gl.company.com                # every repo you are a member of
 jm create ctx team --server gl.company.com/team              # only one group
-jm set ctx team --server gl.company.com/team --archived      # its archived repos too
+jm set ctx team --archived                                   # archived repos of all its servers too
 ```
 
 - **Logins:** jm stores none. It uses those of `glab` and `gh` on your computer to list, clone, fetch and push repos and to open merge requests. The app shows each server's login and has **Log in** and **Install** buttons.

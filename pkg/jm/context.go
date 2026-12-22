@@ -21,6 +21,7 @@ type Context struct {
 	Prompt      string     `yaml:"prompt,omitempty" json:"prompt"`           // instructions for the agents of linked workspaces
 	Docs        PathList   `yaml:"docs,omitempty" json:"docs"`               // host folders, mounted read-only under /ctx/<name>
 	Servers     []Server   `yaml:"servers,omitempty" json:"servers"`         // Git servers it offers repos from
+	Archived    bool       `yaml:"archived,omitempty" json:"archived"`       // offer archived repos of all servers too
 	Local       []string   `yaml:"local,omitempty" json:"local"`             // local git repos, requested by folder name
 	LocalRoots  []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose git subfolders can be requested
 	LocalDepth  int        `yaml:"local_depth,omitempty" json:"local_depth"` // how deep to look in LocalRoots, see localDepth; 1: directly inside
@@ -131,6 +132,9 @@ func (h *Home) LoadContext(name string) (*Context, error) {
 		}
 		c.Servers = []Server{s}
 	}
+	for i := range c.Servers {
+		c.Servers[i].Archived = c.Archived
+	}
 	for i := range c.Docs {
 		c.Docs[i] = expandTilde(c.Docs[i])
 	}
@@ -155,11 +159,10 @@ func (h *Home) SaveContext(c *Context) error {
 			return err
 		}
 		same := func(o Server) bool { return o.Type == s.Type && o.String() == s.String() }
-		if i := slices.IndexFunc(servers, same); i >= 0 {
-			servers[i].Archived = servers[i].Archived || s.Archived
-			continue
+		if !slices.ContainsFunc(servers, same) {
+			s.Archived = c.Archived
+			servers = append(servers, s)
 		}
-		servers = append(servers, s)
 	}
 	c.Servers = servers
 	c.Prompt = strings.TrimSpace(c.Prompt)
@@ -407,6 +410,9 @@ func (c *Context) Items(workspaces []string) []ContextItem {
 	add("prompt", oneLine(c.Prompt))
 	for _, s := range c.Servers {
 		add("server", s.String())
+	}
+	if c.Archived {
+		add("archived", "included")
 	}
 	add("local", c.Local...)
 	add("local-root", c.LocalRoots...)

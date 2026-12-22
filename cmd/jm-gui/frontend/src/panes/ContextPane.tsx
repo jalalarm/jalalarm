@@ -9,7 +9,7 @@ import { repoOrigins, useRepoSearch } from '../useRepoSearch'
 const DEFAULT_DEPTH = 4 // as DefaultLocalDepth in pkg/jm
 
 export function blankContext(name = ''): Context {
-  return { name, prompt: '', docs: [], servers: [], local: [], local_roots: [], local_depth: DEFAULT_DEPTH, auto_approve: [], policy: '', ssh_key: '', memory: '', cpus: 0 }
+  return { name, prompt: '', docs: [], servers: [], archived: false, local: [], local_roots: [], local_depth: DEFAULT_DEPTH, auto_approve: [], policy: '', ssh_key: '', memory: '', cpus: 0 }
 }
 
 // ContextForm edits a context: its servers and its lists.
@@ -18,6 +18,7 @@ export function ContextForm(props: { initial: Context; create: boolean; onSaved:
   const [name, setName] = useState(c0.name)
   const [prompt, setPrompt] = useState(c0.prompt)
   const [servers, setServers] = useState(c0.servers ?? [])
+  const [archived, setArchived] = useState(!!c0.archived)
   const local = useList(c0.local)
   const roots = useList(c0.local_roots)
   const [depth, setDepth] = useState(c0.local_depth || DEFAULT_DEPTH)
@@ -26,7 +27,7 @@ export function ContextForm(props: { initial: Context; create: boolean; onSaved:
   const save = async () => {
     const c: Context = {
       ...c0, // settings without a field here are kept
-      name: name.trim(), prompt, servers: servers.filter(s => s.host.trim()), local: local.all(), local_roots: roots.all(), local_depth: depth, docs: docs.all(),
+      name: name.trim(), prompt, servers: servers.filter(s => s.host.trim()), archived, local: local.all(), local_roots: roots.all(), local_depth: depth, docs: docs.all(),
     }
     if (await run(() => api.saveContext(c, props.create), props.create ? 'context created' : 'context saved')) props.onSaved(c.name)
   }
@@ -38,7 +39,7 @@ export function ContextForm(props: { initial: Context; create: boolean; onSaved:
       <Field label="Prompt" hint="Tell agents where to find what: which docs to read, which repo to ask for.">
         <textarea rows={5} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder={'How our services fit together: read the architecture docs folder.\nAPI contracts: get the team/api-specs repo.\nDeployment and environments: get the team/infra repo.'} />
       </Field>
-      <ServersField value={servers} onChange={setServers} />
+      <ServersField value={servers} onChange={setServers} archived={archived} setArchived={setArchived} />
       <ListField label="Local repos" hint="Git repos on this computer." placeholder="~/code/web" list={local} folders />
       <ListField label="Local folder with multiple repos" hint="Every git repo inside is offered, also in nested folders." placeholder="~/code" list={roots} folders>
         <label className="inline depth">Max depth
@@ -69,7 +70,7 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
   const linkedWS = (ctx.workspaces ?? [])
   const servers = ctx.settings.servers ?? []
   const { repos, failed, more, error, loading, reload } = useRepoSearch([ctx.name], filter, from)
-  const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && it.type !== 'prompt' && it.type !== 'local-depth' && !GROUPS.some(([t]) => t === it.type))
+  const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && it.type !== 'archived' && it.type !== 'prompt' && it.type !== 'local-depth' && !GROUPS.some(([t]) => t === it.type))
 
   return (
     <div className="pane scroll">
@@ -89,7 +90,7 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
         {ctx.settings.prompt ? <pre className="policy">{ctx.settings.prompt}</pre> : <span className="dim">None</span>}
       </section>
       <section>
-        <h3>Servers</h3>
+        <h3>Servers{servers.length && ctx.settings.archived ? <span className="dim"> · with archived repos</span> : null}</h3>
         {servers.length ? <div className="list-box">{servers.map(s => <ServerLine key={serverName(s)} server={s} onLogin={reload} />)}</div> : <span className="dim">None</span>}
       </section>
       {GROUPS.map(([type, title]) => {

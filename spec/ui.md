@@ -17,7 +17,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 |---|---|
 | New workspace | Name, Context |
 | New feature | Name, Repos, Ports, start a session "main" with Claude |
-| New context | Name, Prompt, Servers, Local repos, Local folder with multiple repos (with max depth), Docs folders |
+| New context | Name, Prompt, Servers (with one checkbox to include archived repos), Local repos, Local folder with multiple repos (with max depth), Docs folders |
 
 - **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It shows repos the workspace's contexts offer, with a search box; what is ticked stays in view. Other repos are added by address or folder.
 - **Anything that can have several values is a list:** one row per item with a × and a way to add more. Text areas are only for free text, never for one item per line.

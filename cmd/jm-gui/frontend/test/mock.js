@@ -19,7 +19,7 @@
         { type: 'auto-approve', address: 'read: *' },
         { type: 'workspace', address: 'shop' },
       ],
-      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '', archived: false }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
+      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
       workspaces: ['shop'],
     }],
     workspaces: [{
@@ -159,7 +159,7 @@
       if (method === 'ContextRepos') {
         const { query, from } = JSON.parse(params), q = query.toLowerCase()
         await new Promise(r => setTimeout(r, 150))
-        const old = snap.contexts.some(c => c.name === JSON.parse(params).name && c.settings.servers.some(s => s.archived))
+        const old = snap.contexts.some(c => c.name === JSON.parse(params).name && c.settings.archived)
           ? [{ full_name: 'platform/legacy-billing', source: 'gl.company.com/platform/legacy-billing', description: 'Replaced by billing', archived: true }] : []
         const repos = [...results.ContextRepos.repos, ...old, ...(q ? [{ full_name: 'platform/tools/deploy', source: 'gl.company.com/platform/tools/deploy', description: 'Only found by searching' }] : [])]
           .filter(r => (r.source + r.description).toLowerCase().includes(q))

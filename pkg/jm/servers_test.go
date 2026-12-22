@@ -208,7 +208,7 @@ func TestManyRepos(t *testing.T) {
 	}
 }
 
-// TestArchivedRepos: a server set to offer them lists archived repos, marked,
+// TestArchivedRepos: a context set to offer them lists those of all its servers, marked,
 // and agents can find and request them.
 func TestArchivedRepos(t *testing.T) {
 	ctx := context.Background()
@@ -255,13 +255,12 @@ func TestArchivedRepos(t *testing.T) {
 		}
 	}
 
-	// Adding a server again with the setting changes it.
-	c.Servers = append(c.Servers, Server{Host: gl.Host, Type: "gitlab", Archived: true}, Server{Host: gh.Host, Type: "github", Group: "acme", Archived: true})
+	c.Archived = true
 	if err := m.SaveContext(c); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := m.Home.LoadContext("co"); len(c.Servers) != 2 || !c.Servers[0].Archived || !c.Servers[1].Archived {
-		t.Fatalf("saved: %+v", c.Servers)
+	if c, _ := m.Home.LoadContext("co"); !c.Archived || len(c.Servers) != 2 {
+		t.Fatalf("saved: %+v", c)
 	}
 	if got := list(""); got != "gl.company.test/team/api gl.company.test/team/old-api(archived) gh.company.test/acme/web gh.company.test/acme/old-site(archived)" {
 		t.Errorf("on: %s", got)

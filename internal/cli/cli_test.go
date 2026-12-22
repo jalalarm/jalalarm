@@ -154,7 +154,6 @@ func TestInitAndArgs(t *testing.T) {
 		{[]string{"create", "ctx", "x", "--server", "gl.example.com"}, "GitLab or GitHub? Add --type"},
 		{[]string{"create", "ctx", "x", "--server", "gl.example.com", "--type", "svn"}, "--type must be"},
 		{[]string{"create", "ctx", "x", "--type", "gitlab"}, "--type goes with --server"},
-		{[]string{"create", "ctx", "x", "--archived"}, "--archived goes with --server"},
 		{[]string{"create", "ctx", "x", "--default-repo", "/x"}, "unknown flag: --default-repo"},
 		{[]string{"create", "ctx", "x", "--docs", "/nonexistent"}, "is not a folder"},
 		{[]string{"get", "ws", "-w", "x"}, "does not take -w"},
@@ -211,7 +210,22 @@ func TestContextLocalFlags(t *testing.T) {
 	if out, _ := runJM(t, "get", "ctx", "org"); !hasRow(out, []string{"org", "local-depth", "4"}) {
 		t.Errorf("get ctx: no default depth:\n%s", out)
 	}
+	archived := func() bool {
+		out, _ := runJM(t, "get", "ctx", "org")
+		return hasRow(out, []string{"org", "archived", "included"})
+	}
+	runJM(t, "set", "ctx", "org", "--archived")
+	if !archived() {
+		t.Error("--archived is not set")
+	}
 	runJM(t, "set", "ctx", "org", "--local-depth", "1")
+	if !archived() {
+		t.Error("another flag changed --archived")
+	}
+	runJM(t, "set", "ctx", "org", "--archived=false")
+	if archived() {
+		t.Error("--archived=false did not turn it off")
+	}
 	if out, _ := runJM(t, "describe", "ctx", "org"); strings.Contains(out, "platform") {
 		t.Errorf("nested repo offered at depth 1:\n%s", out)
 	}
