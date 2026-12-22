@@ -32,4 +32,5 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 ## App
 
 - The page can start only fixed commands: attach to a session, log in with `glab` or `gh`, or install one of them. It can never pass a command line of its own to the host.
+- Only the user copies from a terminal: a program in it can't set the clipboard of the host.
 - The agent tool server listens only on this computer and requires a token.

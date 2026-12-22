@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { OpenExternal, OpenTerminal } from '../../wailsjs/go/main/App'
 import { api, age, splitArgs } from '../api'
-import { Terminal } from '../Terminal'
+import { COPY_HINT, Terminal } from '../Terminal'
 import type { FeatureView, SessionInfo, WindowInfo } from '../types'
 import { Btn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
 
@@ -42,6 +42,7 @@ export function SessionPane(props: {
             {session.attached ? ' · attached elsewhere too' : ''}
             {session.created && age(session.created) ? ` · ${age(session.created)} old` : ''}
           </div>
+          {running && !detached ? <div className="sub">{COPY_HINT}</div> : null}
         </div>
         <div className="actions">
           {exited > 0 ? (

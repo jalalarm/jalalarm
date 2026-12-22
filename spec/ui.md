@@ -30,7 +30,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 - **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
 - **Workspace:** its features and contexts; link and unlink contexts. While it has features it can't be deleted, and the page says so.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
-- **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal.
+- **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
 - **Requests:** answer each with write, read-only or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
 - **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agent tool server, the Claude token and the activity log.

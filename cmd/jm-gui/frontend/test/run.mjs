@@ -21,6 +21,10 @@ async function open(sel, change) {
     runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: vc,
   })
   const w = dom.window
+  // Gives xterm a character size (it measures 32 characters), so the mouse works.
+  const measured = (name, size) => Object.defineProperty(w.HTMLElement.prototype, name, { get() { return this.className === 'xterm-char-measure-element' ? size : 0 } })
+  measured('offsetWidth', 8 * 32)
+  measured('offsetHeight', 16)
   w.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
   // The system's colors: dark until systemLight changes them.
   const media = new w.EventTarget()
@@ -206,6 +210,26 @@ await check('running session: tabs and terminal', { kind: 'session', feature: 'f
   const c = p.calls.find(c => c.method === 'SelectWindow')
   expect(c && c.params.window === '1' && c.params.session === 'main', 'SelectWindow ' + JSON.stringify(c))
   for (const s of ['New window', 'Open in Terminal', 'Delete']) has(p.text('.pane-head'), s)
+})
+
+await check('terminal: select and copy while a program has the mouse', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
+  const mac = p.w.navigator.platform.startsWith('Mac')
+  has(p.text('.pane-head'), 'To copy: hold ' + (mac ? 'Option' : 'Shift'))
+  const screen = p.d.querySelector('.xterm-screen')
+  screen.style.padding = '0px' // jsdom has no default to compute
+  const drag = async held => {
+    const at = (type, x, buttons) => screen.dispatchEvent(new p.w.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 5, button: 0, buttons, detail: 1, ...held }))
+    at('mousedown', 1, 1); at('mousemove', 180, 1); at('mouseup', 180, 0)
+    await sleep(50)
+  }
+  const copy = () => p.d.querySelector('.xterm-helper-textarea').dispatchEvent(new p.w.KeyboardEvent('keydown',
+    { key: mac ? 'c' : 'C', code: 'KeyC', keyCode: 67, bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true, shiftKey: true }) }))
+  await drag({})
+  copy()
+  expect(p.w.mockClipboard === undefined, 'a plain drag selected: ' + p.w.mockClipboard)
+  await drag(mac ? { altKey: true } : { shiftKey: true })
+  copy()
+  expect(/Welcome to Claude/.test(p.w.mockClipboard ?? ''), 'copied: ' + p.w.mockClipboard)
 })
 
 await check('close a window from its tab', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {

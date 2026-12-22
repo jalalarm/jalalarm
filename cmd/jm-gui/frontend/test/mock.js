@@ -135,9 +135,11 @@
   window.runtime = {
     EventsOnMultiple(name, cb) { (listeners[name] = listeners[name] || []).push(cb); return () => { listeners[name] = listeners[name].filter(f => f !== cb) } },
     EventsEmit() {},
+    ClipboardSetText: async text => { window.mockClipboard = text; return true },
   }
   const emit = (name, ...a) => (listeners[name] || []).forEach(f => f(...a))
-  const screen = '\x1b[1;38;5;208m✻ Welcome to Claude Code\x1b[0m\r\n\r\n  /help for help, /status for your current setup\r\n\r\n  cwd: /Users/me/.jalalarm/ws/feature-login\r\n\r\n' +
+  // Like Claude, it takes the mouse (1002, 1006).
+  const screen = '\x1b[?1002h\x1b[?1006h\x1b[1;38;5;208m✻ Welcome to Claude Code\x1b[0m\r\n\r\n  /help for help, /status for your current setup\r\n\r\n  cwd: /Users/me/.jalalarm/ws/feature-login\r\n\r\n' +
     '\x1b[38;5;245m> \x1b[0madd a login endpoint to api and a form to web\r\n\r\n' +
     '\x1b[32m⏺\x1b[0m I\'ll add the endpoint first. Reading api/login.go…\r\n\r\n' +
     '\x1b[32m⏺\x1b[0m \x1b[1mUpdate\x1b[0m(api/login.go)\r\n  ⎿  Updated api/login.go with 3 additions and 1 removal\r\n\r\n' +

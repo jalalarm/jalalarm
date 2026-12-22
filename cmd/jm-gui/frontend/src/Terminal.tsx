@@ -3,11 +3,22 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { CloseTerminal, ResizeTerminal, WriteTerminal } from '../wailsjs/go/main/App'
-import { EventsOn } from '../wailsjs/runtime/runtime'
+import { ClipboardSetText, EventsOn } from '../wailsjs/runtime/runtime'
 import { errText } from './api'
 import { onTheme, terminalColors } from './theme'
 
 let counter = 0
+
+const isMac = navigator.platform.startsWith('Mac')
+
+// Programs like Claude take the mouse for themselves; with this key held,
+// dragging selects text anyway.
+export const COPY_HINT = isMac
+  ? 'To copy: hold Option and drag, then ⌘C'
+  : 'To copy: hold Shift and drag, then Ctrl+Shift+C'
+
+const isCopyKey = (e: KeyboardEvent) => e.type === 'keydown' && e.key.toLowerCase() === 'c' && !e.altKey &&
+  (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey)
 
 function decode(b64: string): Uint8Array {
   const s = atob(b64)
@@ -36,9 +47,17 @@ export function Terminal(props: {
       cursorBlink: true,
       scrollback: 5000,
       macOptionIsMeta: true,
+      macOptionClickForcesSelection: true,
       ...terminalColors(),
     })
     const offTheme = onTheme(() => { Object.assign(term.options, terminalColors()) })
+    // Only the user copies: programs in the sandbox can't set the clipboard.
+    term.attachCustomKeyEventHandler(e => {
+      if (!isCopyKey(e) || !term.hasSelection()) return true
+      e.preventDefault()
+      ClipboardSetText(term.getSelection()).catch(() => {})
+      return false
+    })
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(el)
