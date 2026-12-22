@@ -1,0 +1,85 @@
+# Functions and where they are
+
+Every function of `jm`, with its place in the CLI and in the app. Both call the same code in `pkg/jm`, so a function is written once.
+
+- A new command or app call gets a row here in the same change. `internal/cli/features_test.go` fails when one is missing or a row names something that no longer exists.
+- **missing**: the other side should get it. **on purpose**: it stays that way, with the reason.
+- *App call* is the name in `Service.Handlers` (`pkg/jm/service.go`), as used by `cmd/jm-gui/frontend/src/api.ts`. `Snapshot` is loaded every few seconds and feeds all lists.
+
+## Workspaces
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Create | `jm create ws` | New workspace | `CreateWorkspace` | `Manager.NewWorkspace` |
+| List | `jm get ws` | Workspaces, left menu | `Snapshot` | `Manager.Workspaces` |
+| Show | `jm describe ws` | Workspace | `Snapshot` | `Manager.LoadWorkspace` |
+| Delete | `jm delete ws` | Workspace | `DeleteWorkspace` | `Manager.RemoveWorkspace` |
+| Link a context | `jm link ctx` | Workspace | `Link` | `Manager.LinkContext` |
+| Unlink a context | `jm unlink ctx` | Workspace | `Unlink` | `Manager.UnlinkContext` |
+| Request rules (auto-approve, auto-deny) | missing | Workspace, Edit rules | `SetRules` | `Manager.SetRules` |
+
+## Features
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Create | `jm create feature` | New feature | `CreateFeature` | `Manager.NewFeature` |
+| List | `jm get feature` | Workspace, left menu | `Snapshot` | `Manager.Features` |
+| Show | `jm describe feature` | Feature | `Snapshot` | `Manager.LoadFeature` |
+| Delete | `jm delete feature` | Feature | `DeleteFeature` | `Manager.RemoveFeature` |
+
+## Repos of a feature
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Add | `jm add repo` | Feature, Add repos | `AddRepo` | `Manager.AddFullRepo` |
+| List with git status | `jm get repo` | Feature | `RepoStatus` | `Manager.Status` |
+| Delete | `jm delete repo` | Feature | `DeleteClone` | `Manager.RemoveRepo` |
+| Diff | `jm diff` | Feature, Diff | `Diff` | `Manager.Diff`, `Manager.DiffText` |
+| Push, open pull requests | `jm push` | Feature, Push | `Push` | `Manager.Push` |
+| Fetch upstream commits | `jm fetch` | Feature | `Fetch` | `Manager.Fetch` |
+
+## Sessions
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Start a session or window | `jm run` | New session, New window | `Run` | `Manager.Run` |
+| List | `jm get session` | Feature, left menu | `Snapshot` | `Manager.Sessions` |
+| Attach | `jm attach` | Session; Open in Terminal | `AttachCommand` | `Manager.Attach` |
+| Resume a closed one | `jm resume` | Session | `Resume` | `Manager.Resume` |
+| Delete | `jm delete session` | Session | `DeleteSession` | `Manager.Terminate` |
+| Show another window | on purpose: `tmux` keys, or `jm attach` with `--window` | Session, tabs | `SelectWindow` | `Manager.Attach` |
+| Close one window | missing | Session, × of a tab | `CloseWindow` | `Manager.CloseWindow` |
+
+## Contexts and servers
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Create | `jm create ctx` | New context | `SaveContext` | `Manager.SaveContext` |
+| Change | `jm set ctx` | Context, Edit | `SaveContext` | `Manager.SaveContext` |
+| List | `jm get ctx` | Contexts, left menu | `Snapshot` | `Home.ListContexts` |
+| Show, with the repos it offers | `jm describe ctx` | Context | `ContextRepos` | `Manager.Offered`, `Manager.SearchOffered` |
+| Delete | `jm delete ctx` | Context | `DeleteContext` | `Manager.RemoveContext` |
+| Login state of a server | on purpose: noted by `jm create ctx` and `jm set ctx`, with the command to run | Context, Log in, Install | `ServerLogin` | `Manager.ServerLogin` |
+| Pick a group of a server | on purpose: typed as part of the address | Context form | `ServerGroups` | `Manager.ServerGroups` |
+
+## Agent requests
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Serve the agent tools | `jm mcp` | while it runs; Settings | `StartMCP`, `StopMCP` | `Manager.Serve` |
+| Answer requests | `jm mcp` | Requests, Feature | `Decide` | `Manager.Decide` |
+| History of answers | missing | Requests | `RequestLog` | `Manager.RequestLog` |
+
+## Setup
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Agents and their commands | missing | Settings | `SaveAgents` | `Home.SaveAgents` |
+| Claude token | `jm auth claude` | Settings | `SetClaudeToken`, `RemoveClaudeToken` | `Manager.SetClaudeToken` |
+| Codex key | `jm auth codex` | missing | | |
+| Which logins are set | `jm auth status` | Settings, Claude only | `Snapshot` | `Manager.ClaudeToken` |
+| Version | `jm --version` | Settings | `Version` | |
+| Home of a project | `jm init` | on purpose: the app uses one home | | `Home.Init` |
+| Remove unused mirrors | `jm cache prune` | missing | | `Manager.PruneCache` |
+| Path of the home | `jm cache path` | Settings | `Snapshot` | |
+| Colors | on purpose: the terminal's own | Settings | | |

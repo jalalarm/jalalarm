@@ -14,6 +14,8 @@
 
 Keep `README.md` (for users) and command help in step with the spec too.
 
+**The app and the CLI should be able to do the same.** `spec/features.md` lists every function and where each side has it: add a row for every new command or app call (a test checks it), and say so when one side lacks something.
+
 ## Checks
 
 Run what the change touches; run all of it before calling a feature done.

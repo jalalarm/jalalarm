@@ -10,3 +10,4 @@ What `jm` must do, by area. These files state the current requirements, not plan
 | [ui.md](ui.md) | The desktop app: navigation, pages, forms |
 | [security.md](security.md) | What agents must never be able to do |
 | [build.md](build.md) | Building, installing, testing |
+| [features.md](features.md) | Every function with its CLI command, its place in the app and its code; what one side lacks |
