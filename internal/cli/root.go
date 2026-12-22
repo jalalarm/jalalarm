@@ -65,6 +65,7 @@ var helpSections = []struct {
 	{"Sessions (processes like claude inside a workspace)", []string{"run", "attach", "resume", "get session", "delete session"}},
 	{"Repos (inside a workspace)", []string{"add repo", "get repo", "delete repo"}},
 	{"Contexts (where repos come from, docs, auto-approve rules)", []string{"create ctx", "set ctx", "get ctx", "describe ctx", "delete ctx", "link ctx", "unlink ctx"}},
+	{"Hosts (remote servers that run jm, reached over ssh)", []string{"create host", "set host", "get host", "delete host"}},
 	{"Setup", []string{"mcp", "auth claude", "auth codex", "auth status", "init", "cache prune", "cache path"}},
 }
 
@@ -152,37 +153,40 @@ func extractHost(args []string) (string, []string, bool) {
 	return "", args, false
 }
 
-// runRemote runs jm on the server through ssh with a terminal.
-func runRemote(host string, args []string) int {
-	if host == "" || strings.HasPrefix(host, "-") {
-		fmt.Fprintln(os.Stderr, "jm: invalid --host")
+// runRemote runs jm on the server through ssh with a terminal. The
+// server's own --home applies there, so this machine's --home is dropped.
+func runRemote(value string, args []string) int {
+	h, err := resolveHost(value, args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 2
 	}
-	quoted := []string{"jm"}
-	for _, a := range args {
-		quoted = append(quoted, shellQuote(a))
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		if args[i] == "--home" && i+1 < len(args) {
+			i++
+			continue
+		}
+		if strings.HasPrefix(args[i], "--home=") {
+			continue
+		}
+		rest = append(rest, args[i])
 	}
-	// Login shell so PATH includes where jm is installed on the server.
-	remote := "exec \"${SHELL:-sh}\" -lc " + shellQuote(strings.Join(quoted, " "))
-	cmd := exec.Command(jm.ToolPath("ssh"), "-t", "--", host, remote)
+	argv := h.SSHCommand(rest, true)
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			return ee.ExitCode()
 		}
-		fmt.Fprintln(os.Stderr, "jm:", err)
+		fmt.Fprintln(os.Stderr, "error:", err)
 		return 1
 	}
 	return 0
-}
-
-func shellQuote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./=:@,+", r))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // newRoot builds the command tree.
@@ -197,13 +201,13 @@ func newRoot(a *app) *cobra.Command {
 	pf := root.PersistentFlags()
 	pf.StringVarP(&a.ws, "workspace", "w", "", "workspace that sessions and repos belong to")
 	pf.StringVar(&a.homeFlag, "home", "", "jalalarm home (default: $JALALARM_HOME, nearest .jalalarm/, ~/.jalalarm)")
-	pf.String("host", "", "run on a remote server over ssh (user@server)")
+	pf.String("host", "", "run on a remote host: a name from jm get host, or user@server")
 
 	root.AddCommand(
 		a.cmdCreate(), a.cmdSet(), a.cmdGet(), a.cmdDescribe(), a.cmdDelete(), a.cmdAdd(),
 		a.cmdLink(), a.cmdUnlink(), a.cmdRun(), a.cmdResume(), a.cmdAttach(),
 		a.cmdDiff(), a.cmdPush(), a.cmdSync(),
-		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(),
+		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(), a.cmdAPI(),
 	)
 	defaultHelp := root.HelpFunc()
 	root.SetHelpFunc(func(c *cobra.Command, args []string) {

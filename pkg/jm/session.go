@@ -22,11 +22,22 @@ import (
 
 // SessionInfo describes one session.
 type SessionInfo struct {
-	Name     string
-	Windows  int // windows jm knows about, running or not
-	Running  int // windows whose process is running
-	Attached bool
-	Created  time.Time // zero for a tmux session jm did not start
+	Name     string       `json:"name"`
+	Windows  int          `json:"windows"` // windows jm knows about, running or not
+	Running  int          `json:"running"` // windows whose process is running
+	Attached bool         `json:"attached"`
+	Created  time.Time    `json:"created"` // zero for a tmux session jm did not start
+	Wins     []WindowInfo `json:"wins"`
+}
+
+// WindowInfo is one window of a session. Index is tmux's window number
+// while it runs (0 when exited); Argv is the command jm started.
+type WindowInfo struct {
+	Index   int      `json:"index"`
+	Name    string   `json:"name"`
+	Running bool     `json:"running"`
+	Active  bool     `json:"active"`
+	Argv    []string `json:"argv,omitempty"`
 }
 
 // Status is running while any window runs, else exited.
@@ -86,31 +97,35 @@ func (m *Manager) sessionRecords(w *Workspace) ([]*SessionRecord, error) {
 	return out, nil
 }
 
-// liveState is what tmux has right now: session -> window names, and
-// which sessions have a client attached.
+// liveState is what tmux has right now: session -> window names, their
+// windows in tmux order, and which sessions have a client attached.
 type liveState struct {
 	windows  map[string]map[string]bool
+	order    map[string][]WindowInfo
 	attached map[string]bool
 }
 
 func (m *Manager) live(ctx context.Context, w *Workspace) (liveState, error) {
-	st := liveState{windows: map[string]map[string]bool{}, attached: map[string]bool{}}
+	st := liveState{windows: map[string]map[string]bool{}, order: map[string][]WindowInfo{}, attached: map[string]bool{}}
 	out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c",
-		`tmux list-windows -a -F '#{session_name} #{window_name} #{session_attached}' 2>/dev/null || true`)
+		`tmux list-windows -a -F '#{session_name} #{window_index} #{window_name} #{window_active} #{session_attached}' 2>/dev/null || true`)
 	if err != nil {
 		return st, err
 	}
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) != 3 {
+		if len(f) != 5 {
 			continue
 		}
-		if st.windows[f[0]] == nil {
-			st.windows[f[0]] = map[string]bool{}
+		sess := f[0]
+		if st.windows[sess] == nil {
+			st.windows[sess] = map[string]bool{}
 		}
-		st.windows[f[0]][f[1]] = true
-		if n, _ := strconv.Atoi(f[2]); n > 0 {
-			st.attached[f[0]] = true
+		st.windows[sess][f[2]] = true
+		idx, _ := strconv.Atoi(f[1])
+		st.order[sess] = append(st.order[sess], WindowInfo{Index: idx, Name: f[2], Running: true, Active: f[3] == "1"})
+		if n, _ := strconv.Atoi(f[4]); n > 0 {
+			st.attached[sess] = true
 		}
 	}
 	return st, nil
@@ -458,11 +473,25 @@ func (m *Manager) Sessions(ctx context.Context, w *Workspace, sandboxRunning boo
 		}
 		info.Windows = len(names)
 		info.Running = len(st.windows[r.Name])
+		// Running windows in tmux order, then the recorded ones that exited.
+		info.Wins = append(info.Wins, st.order[r.Name]...)
+		argv := map[string][]string{}
+		for _, win := range r.Windows {
+			argv[win.Name] = win.Argv
+			if !st.windows[r.Name][win.Name] {
+				info.Wins = append(info.Wins, WindowInfo{Name: win.Name, Argv: win.Argv})
+			}
+		}
+		for i := range info.Wins {
+			if info.Wins[i].Argv == nil {
+				info.Wins[i].Argv = argv[info.Wins[i].Name]
+			}
+		}
 		res = append(res, info)
 	}
 	for name, wins := range st.windows {
 		if !seen[name] {
-			res = append(res, SessionInfo{Name: name, Windows: len(wins), Running: len(wins), Attached: st.attached[name]})
+			res = append(res, SessionInfo{Name: name, Windows: len(wins), Running: len(wins), Attached: st.attached[name], Wins: st.order[name]})
 		}
 	}
 	sort.Slice(res, func(i, j int) bool { return res[i].Name < res[j].Name })

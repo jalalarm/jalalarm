@@ -1,0 +1,694 @@
+package jm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Service is jm as a set of JSON calls. The GUI calls it in-process for the
+// machine it runs on, and through `jm api` over ssh for remote hosts, so
+// both work the same way. Every call takes one params struct and returns
+// one result.
+type Service struct {
+	M *Manager
+
+	mu      sync.Mutex
+	mcpStop context.CancelFunc
+	mcpErr  string
+	log     []string
+}
+
+// NewService wraps a manager; its progress messages are kept for Snapshot.
+func NewService(m *Manager) *Service {
+	s := &Service{M: m}
+	m.Out = logWriter{s}
+	return s
+}
+
+type logWriter struct{ s *Service }
+
+func (w logWriter) Write(p []byte) (int, error) {
+	w.s.mu.Lock()
+	defer w.s.mu.Unlock()
+	for _, l := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			w.s.log = append(w.s.log, time.Now().Format("15:04:05")+" "+l)
+		}
+	}
+	if n := len(w.s.log); n > 200 {
+		w.s.log = w.s.log[n-200:]
+	}
+	return len(p), nil
+}
+
+// ---- views
+
+// Snapshot is everything the sidebar and lists show, in one call.
+type Snapshot struct {
+	Home        string          `json:"home"`
+	Version     string          `json:"version"`
+	OS          string          `json:"os"`
+	Contexts    []ContextView   `json:"contexts"`
+	Workspaces  []WorkspaceView `json:"workspaces"`
+	Requests    []*Request      `json:"requests"` // pending, oldest first
+	MCP         MCPStatus       `json:"mcp"`
+	ClaudeToken bool            `json:"claude_token"`
+	Log         []string        `json:"log"`
+}
+
+type ContextView struct {
+	Name       string        `json:"name"`
+	Items      []ContextItem `json:"items"`
+	Settings   *Context      `json:"settings"`
+	Workspaces []string      `json:"workspaces"`
+}
+
+type WorkspaceView struct {
+	Name     string        `json:"name"`
+	Folder   string        `json:"folder"`
+	Sandbox  string        `json:"sandbox"`
+	State    string        `json:"state"`
+	Agent    string        `json:"agent"`
+	Contexts []string      `json:"contexts"`
+	Repos    []RepoView    `json:"repos"`
+	Sessions []SessionInfo `json:"sessions"`
+	Ports    []PortMap     `json:"ports"`
+	Pending  int           `json:"pending"`
+	Created  time.Time     `json:"created"`
+}
+
+type RepoView struct {
+	Name   string `json:"name"`
+	Mode   string `json:"mode"`
+	Source string `json:"source"`
+	PR     string `json:"pr,omitempty"`
+}
+
+// MCPStatus says who serves the agent tools and approvals for this home.
+type MCPStatus struct {
+	Running bool   `json:"running"`
+	Owner   string `json:"owner"` // "this app", "jm mcp (pid N)" or ""
+	Port    int    `json:"port"`
+	Error   string `json:"error,omitempty"`
+}
+
+type RepoStatusView struct {
+	Name        string `json:"name"`
+	Mode        string `json:"mode"`
+	Source      string `json:"source"`
+	Branch      string `json:"branch"`
+	Commits     int    `json:"commits"`
+	Uncommitted int    `json:"uncommitted"`
+	Pushed      bool   `json:"pushed"`
+	Error       string `json:"error,omitempty"`
+}
+
+type PushResultView struct {
+	Repo   string `json:"repo"`
+	Target string `json:"target"`
+	Commit string `json:"commit"`
+	PR     string `json:"pr,omitempty"`
+	Note   string `json:"note,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// ---- params
+
+type Empty struct{}
+
+type WSParams struct {
+	WS string `json:"ws"`
+}
+
+type CreateWorkspaceParams struct {
+	Name          string   `json:"name"`
+	Contexts      []string `json:"contexts"`
+	Repos         []string `json:"repos"`
+	Ports         []int    `json:"ports"`
+	AutoApprove   []string `json:"auto_approve"`
+	Memory        string   `json:"memory"`
+	CPUs          int      `json:"cpus"`
+	Agent         string   `json:"agent"`
+	AllowSSHAgent bool     `json:"allow_ssh_agent"`
+}
+
+type DeleteParams struct {
+	WS    string `json:"ws"`
+	Name  string `json:"name"`
+	Force bool   `json:"force"`
+}
+
+type SaveContextParams struct {
+	Context *Context `json:"context"`
+	Create  bool     `json:"create"` // refuse if it exists
+}
+
+type NameParams struct {
+	Name string `json:"name"`
+}
+
+type LinkParams struct {
+	WS      string `json:"ws"`
+	Context string `json:"context"`
+}
+
+type AddRepoParams struct {
+	WS       string `json:"ws"`
+	Ref      string `json:"ref"`
+	As       string `json:"as"`
+	ReadOnly bool   `json:"read_only"`
+}
+
+type RunParams struct {
+	WS      string   `json:"ws"`
+	Session string   `json:"session"`
+	Argv    []string `json:"argv"`
+	Dir     string   `json:"dir"`
+}
+
+type SessionParams struct {
+	WS      string `json:"ws"`
+	Session string `json:"session"`
+	Window  string `json:"window"`
+}
+
+type PushParams struct {
+	WS        string   `json:"ws"`
+	Repos     []string `json:"repos"`
+	PR        bool     `json:"pr"`
+	Upstream  bool     `json:"upstream"`
+	Force     bool     `json:"force"`
+	ForcePush bool     `json:"force_push"`
+}
+
+type SyncParams struct {
+	WS    string   `json:"ws"`
+	Repos []string `json:"repos"`
+}
+
+type DecideParams struct {
+	Slug string `json:"slug"`
+	ID   string `json:"id"`
+	Mode string `json:"mode"` // write | read | deny
+}
+
+type TokenParams struct {
+	Token string `json:"token"`
+}
+
+type MCPParams struct {
+	Port int `json:"port"`
+}
+
+type ContextReposParams struct {
+	Name    string `json:"name"`
+	Refresh bool   `json:"refresh"`
+}
+
+// ---- calls
+
+// Snapshot reads the home and every sandbox's sessions. Sessions of running
+// sandboxes are read in parallel.
+func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
+	m := s.M
+	snap := &Snapshot{Home: m.Home.Dir, Version: Version, OS: runtime.GOOS}
+	all, err := m.List()
+	if err != nil {
+		return nil, err
+	}
+	used := map[string][]string{}
+	for _, w := range all {
+		for _, n := range w.Contexts {
+			used[n] = append(used[n], w.Name)
+		}
+	}
+	names, err := m.Home.ListContexts()
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range names {
+		c, err := m.Home.LoadContext(n)
+		if err != nil {
+			continue
+		}
+		snap.Contexts = append(snap.Contexts, ContextView{Name: n, Items: c.Items(used[n]), Settings: c, Workspaces: used[n]})
+	}
+	states, _ := m.Engine.List(ctx)
+	snap.Workspaces = make([]WorkspaceView, len(all))
+	var wg sync.WaitGroup
+	for i, w := range all {
+		m.ImportFileRequests(ctx, w)
+		state, ok := states[w.Sandbox]
+		if !ok {
+			state = StateMissing
+		}
+		v := WorkspaceView{Name: w.Name, Folder: m.WSDir(w.Slug), Sandbox: w.Sandbox, State: state, Agent: w.Agent,
+			Contexts: w.Contexts, Ports: w.Ports, Created: w.Created}
+		for _, n := range sortedRepoNames(w) {
+			e := w.Repos[n]
+			v.Repos = append(v.Repos, RepoView{Name: n, Mode: e.Mode, Source: e.Source.String(), PR: e.PR})
+		}
+		pend, _ := m.Requests(w.Slug, ReqPending)
+		v.Pending = len(pend)
+		snap.Workspaces[i] = v
+		wg.Add(1)
+		go func(i int, w *Workspace, running bool) {
+			defer wg.Done()
+			ss, _ := m.Sessions(ctx, w, running)
+			snap.Workspaces[i].Sessions = ss
+		}(i, w, state == StateRunning)
+	}
+	wg.Wait()
+	pend, _ := m.Requests("", ReqPending)
+	sort.Slice(pend, func(i, j int) bool { return pend[i].Created.Before(pend[j].Created) })
+	snap.Requests = pend
+	snap.MCP = s.mcpStatus()
+	tok, _ := m.ClaudeToken()
+	snap.ClaudeToken = tok != ""
+	s.mu.Lock()
+	snap.Log = append([]string{}, s.log...)
+	s.mu.Unlock()
+	return snap, nil
+}
+
+// Version is jm's version on this machine.
+func (s *Service) Version(_ context.Context, _ Empty) (string, error) { return Version, nil }
+
+func (s *Service) load(name string) (*Workspace, error) {
+	if name == "" {
+		return nil, errors.New("missing workspace")
+	}
+	return s.M.Load(name)
+}
+
+func (s *Service) CreateWorkspace(ctx context.Context, p CreateWorkspaceParams) (string, error) {
+	w, err := s.M.New(ctx, NewOpts{Name: p.Name, Contexts: p.Contexts, Repos: p.Repos, Ports: p.Ports,
+		AutoApprove: p.AutoApprove, Memory: p.Memory, CPUs: p.CPUs, Agent: p.Agent, AllowSSHAgent: p.AllowSSHAgent})
+	if err != nil {
+		return "", err
+	}
+	return w.Name, nil
+}
+
+func (s *Service) DeleteWorkspace(ctx context.Context, p DeleteParams) (Empty, error) {
+	return Empty{}, s.M.Remove(ctx, p.Name, p.Force)
+}
+
+func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, error) {
+	c := p.Context
+	if c == nil {
+		return Empty{}, errors.New("missing context")
+	}
+	if p.Create {
+		if _, err := s.M.Home.LoadContext(c.Name); err == nil {
+			return Empty{}, fmt.Errorf("context %s exists", c.Name)
+		}
+	}
+	for i := range c.Local {
+		c.Local[i] = expandTilde(c.Local[i])
+	}
+	for i := range c.LocalRoots {
+		c.LocalRoots[i] = expandTilde(c.LocalRoots[i])
+	}
+	c.Docs = expandTilde(c.Docs)
+	return Empty{}, s.M.Home.SaveContext(c)
+}
+
+func (s *Service) DeleteContext(_ context.Context, p NameParams) (Empty, error) {
+	return Empty{}, s.M.RemoveContext(p.Name)
+}
+
+// ContextRepos lists every repo a context offers: local ones, then its remote's.
+func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) ([]CatalogRepo, error) {
+	c, err := s.M.Home.LoadContext(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	out := c.LocalRepos()
+	if c.Remote != "" {
+		repos, err := s.M.Catalog(ctx, c, p.Refresh)
+		if err != nil {
+			return out, fmt.Errorf("repo list of %s: %w", c.Remote, err)
+		}
+		out = append(out, SearchCatalog(repos, "")...)
+	}
+	return out, nil
+}
+
+func (s *Service) Link(_ context.Context, p LinkParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	_, err = s.M.AttachContext(w, p.Context)
+	return Empty{}, err
+}
+
+func (s *Service) Unlink(_ context.Context, p LinkParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.DetachContext(w, p.Context)
+}
+
+func (s *Service) AddRepo(ctx context.Context, p AddRepoParams) (string, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return "", err
+	}
+	mode := "write"
+	if p.ReadOnly {
+		mode = "read"
+	}
+	e, err := s.M.AddRepo(ctx, w, p.Ref, AddOpts{As: p.As, Mode: mode, Refs: CLIRefs})
+	if err != nil {
+		return "", err
+	}
+	return e.Name, nil
+}
+
+func (s *Service) DeleteRepo(ctx context.Context, p DeleteParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.RemoveRepo(ctx, w, p.Name, p.Force)
+}
+
+func (s *Service) RepoStatus(ctx context.Context, p WSParams) ([]RepoStatusView, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return nil, err
+	}
+	sts, err := s.M.Status(ctx, w)
+	if err != nil {
+		return nil, err
+	}
+	out := []RepoStatusView{}
+	for _, st := range sts {
+		v := RepoStatusView{Name: st.Repo.Name, Mode: st.Repo.Mode, Source: st.Repo.Source.String(), Branch: st.Branch,
+			Commits: st.Ahead, Uncommitted: st.Dirty, Pushed: st.Ahead == 0 || !st.Unpushed}
+		if st.Err != nil {
+			v.Error = st.Err.Error()
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (s *Service) Diff(ctx context.Context, p WSParams) (string, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return "", err
+	}
+	return s.M.DiffText(ctx, w)
+}
+
+func (s *Service) Push(ctx context.Context, p PushParams) ([]PushResultView, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.M.Push(ctx, w, PushOpts{PR: p.PR, Upstream: p.Upstream, Force: p.Force, ForcePush: p.ForcePush, Only: p.Repos})
+	out := []PushResultView{}
+	for _, r := range res {
+		v := PushResultView{Repo: r.Repo, Target: r.Target, Commit: r.Commit, PR: r.PR, Note: r.Note}
+		if r.Err != nil {
+			v.Error = r.Err.Error()
+		}
+		out = append(out, v)
+	}
+	return out, err
+}
+
+func (s *Service) Sync(ctx context.Context, p SyncParams) ([]string, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return nil, err
+	}
+	names := p.Repos
+	if len(names) == 0 {
+		for _, n := range sortedRepoNames(w) {
+			if w.Repos[n].Mode == "write" {
+				names = append(names, n)
+			}
+		}
+	}
+	for _, n := range names {
+		if err := s.M.SyncRepo(ctx, w, n); err != nil {
+			return nil, fmt.Errorf("%s: %w", n, err)
+		}
+	}
+	return names, nil
+}
+
+// Run starts a command in a session without attaching (the GUI attaches
+// through AttachCommand).
+func (s *Service) Run(ctx context.Context, p RunParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.Run(ctx, w, p.Session, p.Argv, RunOpts{Detach: true, Dir: p.Dir})
+}
+
+// Resume restarts the exited windows of a closed session without attaching.
+func (s *Service) Resume(ctx context.Context, p SessionParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.Resume(ctx, w, p.Session, true)
+}
+
+func (s *Service) DeleteSession(ctx context.Context, p SessionParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.Terminate(ctx, w, p.Session)
+}
+
+// SelectWindow makes a window current; terminals attached to the session follow.
+func (s *Service) SelectWindow(ctx context.Context, p SessionParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	if _, err := strconv.Atoi(p.Window); err != nil {
+		return Empty{}, errors.New("window must be a number")
+	}
+	_, err = s.M.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "tmux", "select-window", "-t", "="+p.Session+":"+p.Window)
+	return Empty{}, err
+}
+
+// AttachCommand is the host command that attaches a terminal to a running
+// session; the caller runs it in a PTY on this machine.
+func (s *Service) AttachCommand(ctx context.Context, p SessionParams) ([]string, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return nil, err
+	}
+	if err := validName("session", p.Session); err != nil {
+		return nil, err
+	}
+	if !s.M.hasSession(ctx, w, p.Session) {
+		return nil, fmt.Errorf("session %q is not running", p.Session)
+	}
+	if p.Window != "" {
+		if _, err := s.SelectWindow(ctx, p); err != nil {
+			return nil, err
+		}
+	}
+	return s.M.Engine.CommandLine(w.Sandbox, ExecOpts{Interactive: true}, "tmux", "attach-session", "-t", "="+p.Session), nil
+}
+
+// Decide answers a pending repo request: write, read or deny.
+func (s *Service) Decide(ctx context.Context, p DecideParams) (*Request, error) {
+	r, err := s.M.GetRequest(p.Slug, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	if r.Status != ReqPending {
+		return r, fmt.Errorf("request is already %s", r.Status)
+	}
+	mode := p.Mode
+	switch mode {
+	case "write", "read":
+	case "deny":
+		mode = ""
+	default:
+		return nil, fmt.Errorf("mode must be write, read or deny")
+	}
+	err = s.M.Decide(ctx, r, mode)
+	return r, err
+}
+
+func (s *Service) SetClaudeToken(_ context.Context, p TokenParams) (Empty, error) {
+	return Empty{}, s.M.SetClaudeToken(strings.TrimSpace(p.Token))
+}
+
+func (s *Service) RemoveClaudeToken(_ context.Context, _ Empty) (Empty, error) {
+	return Empty{}, s.M.RemoveClaudeToken()
+}
+
+// StartMCP serves the agent tools for this home in the background, without
+// a terminal prompt: requests wait for Decide. If another jm mcp already
+// serves this home, the status says so.
+func (s *Service) StartMCP(ctx context.Context, p MCPParams) (MCPStatus, error) {
+	s.mu.Lock()
+	if s.mcpStop != nil {
+		s.mu.Unlock()
+		return s.mcpStatus(), nil
+	}
+	mctx, stop := context.WithCancel(context.Background())
+	s.mcpStop, s.mcpErr = stop, ""
+	s.mu.Unlock()
+	errc := make(chan error, 1)
+	go func() {
+		err := s.M.Serve(mctx, ServeOpts{Port: p.Port, Out: io.Discard})
+		s.mu.Lock()
+		if err != nil && mctx.Err() == nil {
+			s.mcpErr = err.Error()
+		}
+		s.mcpStop = nil
+		s.mu.Unlock()
+		stop()
+		errc <- err
+	}()
+	// Wait until it listens (port file written) or fails.
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case err := <-errc:
+			st := s.mcpStatus()
+			if err != nil && st.Error == "" {
+				st.Error = err.Error()
+			}
+			return st, nil
+		case <-time.After(100 * time.Millisecond):
+		}
+		if st := s.mcpStatus(); st.Running {
+			return st, nil
+		}
+	}
+	return s.mcpStatus(), nil
+}
+
+func (s *Service) StopMCP(_ context.Context, _ Empty) (Empty, error) {
+	s.mu.Lock()
+	stop := s.mcpStop
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+		for i := 0; i < 50; i++ {
+			s.mu.Lock()
+			done := s.mcpStop == nil
+			s.mu.Unlock()
+			if done {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	return Empty{}, nil
+}
+
+func (s *Service) mcpStatus() MCPStatus {
+	s.mu.Lock()
+	ours, errMsg := s.mcpStop != nil, s.mcpErr
+	s.mu.Unlock()
+	st := MCPStatus{Error: errMsg}
+	port, _ := os.ReadFile(s.M.Home.Path("run", "mcp.port"))
+	st.Port, _ = strconv.Atoi(strings.TrimSpace(string(port)))
+	if ours {
+		st.Running, st.Owner = st.Port > 0, "this app"
+		return st
+	}
+	lockPath := s.M.Home.Path("run", "mcp.lock")
+	if f, err := s.M.Home.TryLock(lockPath); err == nil {
+		f.Close() // nobody serves this home
+		st.Port = 0
+		return st
+	}
+	pid, _ := os.ReadFile(lockPath)
+	st.Running, st.Owner = true, "jm mcp (pid "+strings.TrimSpace(string(pid))+")"
+	return st
+}
+
+// Close stops what the service started.
+func (s *Service) Close() {
+	s.StopMCP(context.Background(), Empty{})
+}
+
+// ---- dispatch
+
+// Handler is one JSON call.
+type Handler func(ctx context.Context, params json.RawMessage) (any, error)
+
+func handler[P any, R any](f func(context.Context, P) (R, error)) Handler {
+	return func(ctx context.Context, raw json.RawMessage) (any, error) {
+		var p P
+		if len(raw) > 0 && string(raw) != "null" {
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return nil, fmt.Errorf("bad params: %w", err)
+			}
+		}
+		return f(ctx, p)
+	}
+}
+
+// Handlers maps call names to the service's methods.
+func (s *Service) Handlers() map[string]Handler {
+	return map[string]Handler{
+		"Version":           handler(s.Version),
+		"Snapshot":          handler(s.Snapshot),
+		"CreateWorkspace":   handler(s.CreateWorkspace),
+		"DeleteWorkspace":   handler(s.DeleteWorkspace),
+		"SaveContext":       handler(s.SaveContext),
+		"DeleteContext":     handler(s.DeleteContext),
+		"ContextRepos":      handler(s.ContextRepos),
+		"Link":              handler(s.Link),
+		"Unlink":            handler(s.Unlink),
+		"AddRepo":           handler(s.AddRepo),
+		"DeleteRepo":        handler(s.DeleteRepo),
+		"RepoStatus":        handler(s.RepoStatus),
+		"Diff":              handler(s.Diff),
+		"Push":              handler(s.Push),
+		"Sync":              handler(s.Sync),
+		"Run":               handler(s.Run),
+		"Resume":            handler(s.Resume),
+		"DeleteSession":     handler(s.DeleteSession),
+		"SelectWindow":      handler(s.SelectWindow),
+		"AttachCommand":     handler(s.AttachCommand),
+		"Decide":            handler(s.Decide),
+		"SetClaudeToken":    handler(s.SetClaudeToken),
+		"RemoveClaudeToken": handler(s.RemoveClaudeToken),
+		"StartMCP":          handler(s.StartMCP),
+		"StopMCP":           handler(s.StopMCP),
+	}
+}
+
+// Call runs one call with JSON params and returns the JSON result.
+func (s *Service) Call(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	h, ok := s.Handlers()[method]
+	if !ok {
+		return nil, fmt.Errorf("unknown call %q", method)
+	}
+	res, err := h(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(res)
+}

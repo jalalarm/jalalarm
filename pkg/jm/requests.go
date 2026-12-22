@@ -28,20 +28,20 @@ const (
 // Request is an agent's request for a repo. Stored in <home>/requests/<slug>/,
 // outside the mount, so the agent cannot approve itself.
 type Request struct {
-	ID      string    `yaml:"id"`
-	WS      string    `yaml:"ws"`
-	Slug    string    `yaml:"slug"`
-	Repo    string    `yaml:"repo"` // as resolved: host/full_name
-	Ref     string    `yaml:"ref"`  // as the agent asked
-	Mode    string    `yaml:"mode"`
-	Reason  string    `yaml:"reason,omitempty"`
-	Via     string    `yaml:"via"` // mcp | file
-	Status  string    `yaml:"status"`
-	Created time.Time `yaml:"created"`
-	Decided time.Time `yaml:"decided,omitempty"`
-	Auto    bool      `yaml:"auto,omitempty"`
-	Path    string    `yaml:"path,omitempty"`
-	Error   string    `yaml:"error,omitempty"`
+	ID      string    `yaml:"id" json:"id"`
+	WS      string    `yaml:"ws" json:"ws"`
+	Slug    string    `yaml:"slug" json:"slug"`
+	Repo    string    `yaml:"repo" json:"repo"` // as resolved: host/full_name
+	Ref     string    `yaml:"ref" json:"ref"`   // as the agent asked
+	Mode    string    `yaml:"mode" json:"mode"`
+	Reason  string    `yaml:"reason,omitempty" json:"reason"`
+	Via     string    `yaml:"via" json:"via"` // mcp | file
+	Status  string    `yaml:"status" json:"status"`
+	Created time.Time `yaml:"created" json:"created"`
+	Decided time.Time `yaml:"decided,omitempty" json:"decided"`
+	Auto    bool      `yaml:"auto,omitempty" json:"auto"`
+	Path    string    `yaml:"path,omitempty" json:"path"`
+	Error   string    `yaml:"error,omitempty" json:"error"`
 }
 
 func (m *Manager) reqPath(slug, id string) string { return m.Home.Path("requests", slug, id+".yaml") }

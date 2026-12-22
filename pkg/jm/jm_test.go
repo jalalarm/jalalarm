@@ -78,6 +78,9 @@ func (f *fakeEngine) LoadMCP(_ context.Context, server, sb string) error {
 }
 func (f *fakeEngine) SetSecret(context.Context, string, string) error { return nil }
 func (f *fakeEngine) CheckIsolation(context.Context) error            { return nil }
+func (f *fakeEngine) CommandLine(name string, o ExecOpts, argv ...string) []string {
+	return f.rewrite(name, argv) // the fake "sandbox" is the host
+}
 
 func run(t *testing.T, dir string, args ...string) string {
 	t.Helper()

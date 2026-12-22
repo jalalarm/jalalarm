@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -15,25 +16,25 @@ import (
 
 // Context bundles docs, a repo source and approval rules, e.g. "org".
 type Context struct {
-	Name         string     `yaml:"-"`
-	Docs         string     `yaml:"docs,omitempty"`        // host folder, mounted read-only at /ctx/<name>
-	Remote       string     `yaml:"remote,omitempty"`      // e.g. github:acme or gitlab:acme/platform
-	Local        []string   `yaml:"local,omitempty"`       // local git repos, requested by folder name
-	LocalRoots   []string   `yaml:"local_roots,omitempty"` // folders whose direct git subfolders can be requested
-	DefaultRepos []string   `yaml:"default_repos,omitempty"`
-	AutoApprove  []RuleSpec `yaml:"auto_approve,omitempty"`
-	Policy       string     `yaml:"policy,omitempty"`
-	SSHKey       string     `yaml:"ssh_key,omitempty"` // used for git on the host for repos of this context
-	Notify       string     `yaml:"notify,omitempty"`  // optional webhook URL (ntfy, Slack) for requests
-	Memory       string     `yaml:"memory,omitempty"`
-	CPUs         int        `yaml:"cpus,omitempty"`
+	Name         string     `yaml:"-" json:"name"`
+	Docs         string     `yaml:"docs,omitempty" json:"docs"`               // host folder, mounted read-only at /ctx/<name>
+	Remote       string     `yaml:"remote,omitempty" json:"remote"`           // e.g. github:acme or gitlab:acme/platform
+	Local        []string   `yaml:"local,omitempty" json:"local"`             // local git repos, requested by folder name
+	LocalRoots   []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose direct git subfolders can be requested
+	DefaultRepos []string   `yaml:"default_repos,omitempty" json:"default_repos"`
+	AutoApprove  []RuleSpec `yaml:"auto_approve,omitempty" json:"auto_approve"`
+	Policy       string     `yaml:"policy,omitempty" json:"policy"`
+	SSHKey       string     `yaml:"ssh_key,omitempty" json:"ssh_key"` // used for git on the host for repos of this context
+	Notify       string     `yaml:"notify,omitempty" json:"notify"`   // optional webhook URL (ntfy, Slack) for requests
+	Memory       string     `yaml:"memory,omitempty" json:"memory"`
+	CPUs         int        `yaml:"cpus,omitempty" json:"cpus"`
 }
 
 // RuleSpec is one auto-approve rule. In YAML it is either a glob string
 // (write access) or {mode: read|write, repos: [globs]}.
 type RuleSpec struct {
-	Mode  string   `yaml:"mode,omitempty"`
-	Repos []string `yaml:"repos"`
+	Mode  string   `yaml:"mode,omitempty" json:"mode"`
+	Repos []string `yaml:"repos" json:"repos"`
 }
 
 func (r *RuleSpec) UnmarshalYAML(n *yaml.Node) error {
@@ -267,3 +268,44 @@ func (h *Home) SelectContexts(names []string) ([]*Context, error) {
 
 // DocsMountPath is where a context's docs appear inside the sandbox.
 func (c *Context) DocsMountPath() string { return filepath.Join("/ctx", c.Name) }
+
+// ContextItem is one thing a context holds, as jm get ctx lists it.
+type ContextItem struct {
+	Type    string `json:"type"`
+	Address string `json:"address"`
+}
+
+// Items lists what a context holds: remote, local repos and roots, docs,
+// auto-approve rules, default repos, settings, then the given workspaces
+// that link it.
+func (c *Context) Items(workspaces []string) []ContextItem {
+	var out []ContextItem
+	add := func(typ string, vals ...string) {
+		for _, v := range vals {
+			if v != "" {
+				out = append(out, ContextItem{typ, v})
+			}
+		}
+	}
+	add("remote", c.Remote)
+	add("local", c.Local...)
+	add("local-root", c.LocalRoots...)
+	add("docs", c.Docs)
+	for _, r := range c.AutoApprove {
+		typ := "auto-approve"
+		if r.Mode == "read" {
+			typ = "auto-approve-read"
+		}
+		add(typ, r.Repos...)
+	}
+	add("default-repo", c.DefaultRepos...)
+	add("ssh-key", c.SSHKey)
+	add("notify", c.Notify)
+	add("policy", c.Policy)
+	add("memory", c.Memory)
+	if c.CPUs > 0 {
+		add("cpus", strconv.Itoa(c.CPUs))
+	}
+	add("workspace", workspaces...)
+	return out
+}

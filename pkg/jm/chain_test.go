@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -452,12 +453,21 @@ func (s *sessEngine) Output(_ context.Context, _ string, o ExecOpts, argv ...str
 	case strings.Contains(line, "list-windows"):
 		var out []string
 		for sess, wins := range s.tmux {
+			names := make([]string, 0, len(wins))
 			for w := range wins {
+				names = append(names, w)
+			}
+			sort.Strings(names)
+			for i, w := range names {
 				att := "0"
 				if sess == "main" {
 					att = "1"
 				}
-				out = append(out, sess+" "+w+" "+att)
+				active := "0"
+				if i == 0 {
+					active = "1"
+				}
+				out = append(out, fmt.Sprintf("%s %d %s %s %s", sess, i+1, w, active, att))
 			}
 		}
 		return strings.Join(out, "\n"), nil
@@ -539,6 +549,10 @@ func TestSessions(t *testing.T) {
 	ss, _ := m.Sessions(ctx, w, true)
 	if len(ss) != 2 || ss[0].Name != "main" || ss[0].Status() != "running" || ss[0].Ready() != "1/2" {
 		t.Errorf("sessions: %+v", ss)
+	}
+	if wins := ss[0].Wins; len(wins) != 2 || wins[0].Name != "claude-2" || !wins[0].Running || wins[0].Index != 1 ||
+		wins[1].Name != "claude" || wins[1].Running || wins[1].Argv[0] != "claude" {
+		t.Errorf("windows: %+v", wins)
 	}
 	se.exit("main", "claude-2")
 	ss, _ = m.Sessions(ctx, w, true)

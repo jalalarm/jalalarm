@@ -18,8 +18,8 @@ type Mount struct {
 
 // PortMap publishes a sandbox port on the host.
 type PortMap struct {
-	Host    int `yaml:"host"`
-	Sandbox int `yaml:"sandbox"`
+	Host    int `yaml:"host" json:"host"`
+	Sandbox int `yaml:"sandbox" json:"sandbox"`
 }
 
 // SandboxSpec describes a sandbox to create.
@@ -65,6 +65,9 @@ type Engine interface {
 	SetSecret(ctx context.Context, service string, value string) error
 	// CheckIsolation reports engine settings that would leak host credentials.
 	CheckIsolation(ctx context.Context) error
+	// CommandLine is the full host command that runs argv in the sandbox,
+	// for callers that start it themselves (the GUI runs it in a PTY).
+	CommandLine(name string, o ExecOpts, argv ...string) []string
 }
 
 // Sbx is the Docker Sandboxes engine.
@@ -194,6 +197,10 @@ func (e Sbx) execArgs(name string, o ExecOpts, argv []string) []string {
 	}
 	args = append(args, name)
 	return append(args, argv...)
+}
+
+func (e Sbx) CommandLine(name string, o ExecOpts, argv ...string) []string {
+	return append([]string{ToolPath("sbx")}, e.execArgs(name, o, argv)...)
 }
 
 func (e Sbx) Exec(ctx context.Context, name string, o ExecOpts, argv ...string) error {

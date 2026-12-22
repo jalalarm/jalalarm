@@ -10,13 +10,19 @@ import (
 )
 
 // Notify tells the user about a pending request: a desktop notification on
-// macOS, plus the webhooks (ntfy, Slack) set in the workspace's contexts.
+// macOS or Linux, plus the webhooks (ntfy, Slack) set in the workspace's contexts.
 func (m *Manager) Notify(ctx context.Context, w *Workspace, title, msg string) {
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		script := `on run argv
 display notification (item 2 of argv) with title (item 1 of argv)
 end run`
 		_ = exec.CommandContext(ctx, "osascript", "-e", script, title, msg).Run()
+	case "linux":
+		// Desktop sessions only; on a server without one this fails quietly.
+		if p, err := exec.LookPath("notify-send"); err == nil {
+			_ = exec.CommandContext(ctx, p, "--app-name=jm", "--", title, msg).Run()
+		}
 	}
 	ctxs, _ := m.Contexts(w)
 	for _, c := range ctxs {

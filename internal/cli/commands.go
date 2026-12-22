@@ -160,21 +160,21 @@ func (a *app) inWS() string {
 // ---------- create / set
 
 func (a *app) cmdCreate() *cobra.Command {
-	return group("create", "Create a workspace or a context",
-		`Create a workspace (a sandbox plus a branch in each of its repos) or a
+	return group("create", "Create a workspace, a context or a remote host",
+		`Create a workspace (a sandbox plus a branch in each of its repos), a
 context (where repos come from, docs, and which repos agents may add
-without asking).`,
+without asking), or a remote host (a server that runs jm, over ssh).`,
 		`  jm create ctx org --remote github:acme --local-root ~/code
   jm create ws feature/1 -c org -r api`,
-		a.createWS(), a.createCtx())
+		a.createWS(), a.createCtx(), a.createHost())
 }
 
 func (a *app) cmdSet() *cobra.Command {
-	return group("set", "Change a context's settings",
-		`Change a context. Only the flags you give change; --local and --local-root
-add to the lists.`,
-		`  jm set ctx org --local ~/code/web`,
-		a.setCtx())
+	return group("set", "Change a context or a remote host",
+		`Change a context or a remote host. Only the flags you give change.`,
+		`  jm set ctx org --local ~/code/web
+  jm set host box --ssh me@new-box`,
+		a.setCtx(), a.setHost())
 }
 
 func (a *app) createWS() *cobra.Command {
@@ -418,14 +418,14 @@ workspaces mount.`,
 // ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List workspaces, contexts, sessions or repos as a table",
+	return group("get", "List workspaces, contexts, sessions, repos or hosts as a table",
 		`List workspaces, contexts, sessions or repos as a table. Sessions and repos
 cover every workspace, with a WORKSPACE column, unless -w picks one.`,
 		`  jm get ws
   jm get ctx
   jm get session
   jm get repo -w feature/1`,
-		a.getWS(), a.getCtx(), a.getSessions(), a.getRepos())
+		a.getWS(), a.getCtx(), a.getSessions(), a.getRepos(), a.getHost())
 }
 
 // scopeWS returns the workspaces a get works on: the one named by -w, or all.
@@ -526,12 +526,12 @@ jm describe ctx <name>.`,
 				if err != nil {
 					return err
 				}
-				items := contextItems(c, used[c.Name])
+				items := c.Items(used[c.Name])
 				if len(items) == 0 {
 					t.add(c.Name, "", "")
 				}
 				for _, it := range items {
-					t.add(c.Name, it[0], it[1])
+					t.add(c.Name, it.Type, it.Address)
 				}
 			}
 			return t.print("No contexts found.")
@@ -764,12 +764,12 @@ remote (cached for an hour; --refresh reloads them from GitHub/GitLab).`,
 // ---------- delete
 
 func (a *app) cmdDelete() *cobra.Command {
-	return group("delete", "Delete a workspace, context, session or repo",
+	return group("delete", "Delete a workspace, context, session, repo or host",
 		`Delete a workspace, a context, or a session or repo of a workspace. Deleting
 a workspace or repo refuses while there is unsaved work (use --force).`,
 		`  jm delete session main -w feature/1
   jm delete ws feature/1`,
-		a.deleteWS(), a.deleteCtx(), a.deleteSession(), a.deleteRepo())
+		a.deleteWS(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteHost())
 }
 
 func (a *app) deleteWS() *cobra.Command {
@@ -1265,39 +1265,6 @@ project can keep its own contexts and workspaces.`,
 }
 
 // ---------- helpers
-
-// contextItems lists what a context holds as (type, address) rows.
-func contextItems(c *jm.Context, workspaces []string) [][2]string {
-	var out [][2]string
-	add := func(typ string, vals ...string) {
-		for _, v := range vals {
-			if v != "" {
-				out = append(out, [2]string{typ, v})
-			}
-		}
-	}
-	add("remote", c.Remote)
-	add("local", c.Local...)
-	add("local-root", c.LocalRoots...)
-	add("docs", c.Docs)
-	for _, r := range c.AutoApprove {
-		typ := "auto-approve"
-		if r.Mode == "read" {
-			typ = "auto-approve-read"
-		}
-		add(typ, r.Repos...)
-	}
-	add("default-repo", c.DefaultRepos...)
-	add("ssh-key", c.SSHKey)
-	add("notify", c.Notify)
-	add("policy", c.Policy)
-	add("memory", c.Memory)
-	if c.CPUs > 0 {
-		add("cpus", fmt.Sprint(c.CPUs))
-	}
-	add("workspace", workspaces...)
-	return out
-}
 
 func sandboxStates(cmd *cobra.Command, m *jm.Manager) map[string]string {
 	states, err := m.Engine.List(cmd.Context())

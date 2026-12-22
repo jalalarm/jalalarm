@@ -331,27 +331,52 @@ func (m *Manager) Status(ctx context.Context, w *Workspace) ([]RepoStatus, error
 // every write repo, computed inside the sandbox.
 func (m *Manager) Diff(ctx context.Context, w *Workspace) error {
 	for _, name := range sortedRepoNames(w) {
-		e := w.Repos[name]
-		if e.Mode != "write" {
-			continue
-		}
-		base := e.Base
-		if base == "" {
-			base = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // empty tree: the repo started empty
-		}
-		// Tracked changes since base, then untracked files (diffed against /dev/null,
-		// without touching the agent's index).
-		script := `cd "$1" || exit 1
-git -c color.ui=always --no-pager diff --src-prefix="a/$2/" --dst-prefix="b/$2/" "$3"
-git ls-files --others --exclude-standard | while IFS= read -r f; do
-  git -c color.ui=always --no-pager diff --no-index --src-prefix="a/$2/" --dst-prefix="b/$2/" -- /dev/null "$f"
-done
-true`
-		if err := m.Engine.Exec(ctx, w.Sandbox, ExecOpts{Interactive: true}, "sh", "-c", script, "sh", m.sandboxPath(w, e), e.Name, base); err != nil {
-			return err
+		if e := w.Repos[name]; e.Mode == "write" {
+			if err := m.Engine.Exec(ctx, w.Sandbox, ExecOpts{Interactive: true}, m.diffArgv(w, e, true)...); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// DiffText is Diff as plain text, without colors (for the GUI).
+func (m *Manager) DiffText(ctx context.Context, w *Workspace) (string, error) {
+	var b strings.Builder
+	for _, name := range sortedRepoNames(w) {
+		if e := w.Repos[name]; e.Mode == "write" {
+			out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, m.diffArgv(w, e, false)...)
+			if err != nil {
+				return "", err
+			}
+			b.WriteString(out)
+			if out != "" && !strings.HasSuffix(out, "\n") {
+				b.WriteByte('\n')
+			}
+		}
+	}
+	return b.String(), nil
+}
+
+// diffArgv is the command (run in the sandbox) for one repo's changes since
+// the branch started: tracked changes, then untracked files diffed against
+// /dev/null without touching the agent's index.
+func (m *Manager) diffArgv(w *Workspace, e *RepoEntry, color bool) []string {
+	base := e.Base
+	if base == "" {
+		base = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // empty tree: the repo started empty
+	}
+	c := "never"
+	if color {
+		c = "always"
+	}
+	script := `cd "$1" || exit 1
+git -c color.ui=$4 --no-pager diff --src-prefix="a/$2/" --dst-prefix="b/$2/" "$3"
+git ls-files --others --exclude-standard | while IFS= read -r f; do
+  git -c color.ui=$4 --no-pager diff --no-index --src-prefix="a/$2/" --dst-prefix="b/$2/" -- /dev/null "$f"
+done
+true`
+	return []string{"sh", "-c", script, "sh", m.sandboxPath(w, e), e.Name, base, c}
 }
 
 // SyncRepo refreshes the source and fetches it into the clone's origin/*.
