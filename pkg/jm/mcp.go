@@ -242,6 +242,9 @@ func reqOut(r *Request) requestOut {
 		o.Message = "The repo is available at path."
 	case ReqDenied:
 		o.Message = "The user denied this request."
+		if r.Auto {
+			o.Message = "The user does not allow this repo. Do not ask for it again."
+		}
 	}
 	return o
 }
@@ -306,7 +309,7 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 				m.logf("\n[%s] request: %s (%s) — %q", ft.Name, r.Repo, r.Mode, r.Reason)
 				r = m.waitRequest(ctx, r, requestWait)
 			} else if r.Auto {
-				m.logf("[%s] auto-approved %s (%s)", ft.Name, r.Repo, r.Mode)
+				m.logf("[%s] %s by a rule: %s (%s)", ft.Name, r.Status, r.Repo, r.Mode)
 			}
 			return nil, reqOut(r), nil
 		})

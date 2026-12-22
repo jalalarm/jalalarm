@@ -12,16 +12,16 @@ export type Picks = Record<string, 'write' | 'read'>
 export const withDraft = (p: Picks, draft: string): Picks => draft.trim() && !p[draft.trim()] ? { ...p, [draft.trim()]: 'write' } : p
 
 // RepoPicker is a table of the repos the contexts offer, each with a write
-// and a read checkbox. Other repos are added to it by full path.
+// and a read checkbox. With setDraft, other repos can be added by full path.
 export function RepoPicker(props: {
   contexts: ContextView[]
   have?: string[] // repos the feature already has: not listed
   value: Picks
-  draft: string // a path typed but not added yet
-  setDraft: (text: string) => void
+  draft?: string // a path typed but not added yet
+  setDraft?: (text: string) => void
   onChange: (change: (old: Picks) => Picks) => void
 }) {
-  const { value, draft: path, setDraft: setPath } = props
+  const { value, draft: path = '', setDraft: setPath } = props
   const { run } = useNotices()
   const [added, setAdded] = useState<string[]>([])
   const [filter, setFilter] = useState('')
@@ -67,7 +67,7 @@ export function RepoPicker(props: {
                 </tr>
               )
             })}
-            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : filter.trim() || from ? 'No repos match.' : 'No repos offered. Add one by path below.'}</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : filter.trim() || from ? 'No repos match.' : setPath ? 'No repos offered. Add one by path below.' : 'No repos offered. They come from the contexts of the workspace.'}</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -83,12 +83,14 @@ export function RepoPicker(props: {
           }} />
         </div>
       ))}
-      <div className="row">
-        <input className="repo-path mono" placeholder="Another repo: /Users/me/code/api, gl.company.com/team/api or a git URL" value={path} onChange={e => setPath(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(path.trim()); setPath('') } }} />
-        <Btn small disabled={!path.trim()} onClick={() => { add(path.trim()); setPath('') }}>Add to list</Btn>
-        <Btn small onClick={() => run(async () => (await pickFolders('Choose repo folders')).forEach(add))}>Choose folders…</Btn>
-      </div>
+      {setPath ? (
+        <div className="row">
+          <input className="repo-path mono" placeholder="Another repo: /Users/me/code/api, gl.company.com/team/api or a git URL" value={path} onChange={e => setPath(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(path.trim()); setPath('') } }} />
+          <Btn small disabled={!path.trim()} onClick={() => { add(path.trim()); setPath('') }}>Add to list</Btn>
+          <Btn small onClick={() => run(async () => (await pickFolders('Choose repo folders')).forEach(add))}>Choose folders…</Btn>
+        </div>
+      ) : null}
     </div>
   )
 }

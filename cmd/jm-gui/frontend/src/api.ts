@@ -1,7 +1,6 @@
 import * as App from '../wailsjs/go/main/App'
 import type {
-  CatalogRepo, Context, MCPStatus, PushResult, RepoStatus, Request, ServerStatus, Snapshot,
-} from './types'
+  Agent, CatalogRepo, Context, MCPStatus, PushResult, RepoStatus, Request, ServerStatus, Snapshot, WorkspaceRules } from './types'
 
 // call runs one jm service call.
 async function call<T>(method: string, params: object = {}): Promise<T> {
@@ -40,6 +39,8 @@ export const api = {
   selectWindow: (feature: string, session: string, window: string) => call('SelectWindow', { feature, session, window }),
   decide: (slug: string, id: string, mode: 'write' | 'read' | 'deny') =>
     call<Request>('Decide', { slug, id, mode }),
+  setRules: (ws: string, rules: WorkspaceRules) => call('SetRules', { ws, rules }),
+  saveAgents: (agents: Agent[]) => call<Agent[]>('SaveAgents', { agents }),
   setClaudeToken: (token: string) => call('SetClaudeToken', { token }),
   removeClaudeToken: () => call('RemoveClaudeToken'),
   startMCP: (port = 0) => call<MCPStatus>('StartMCP', { port }),

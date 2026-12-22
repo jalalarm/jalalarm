@@ -112,7 +112,7 @@ jm link ctx org -w shop                # for a workspace created without it
 
 - **Name lookup order (agent requests):** `--local` repos, then git folders in each `--local-root`, then the servers. A name that fits several server repos is refused with their full names.
 - **Nested folders:** repos in a `--local-root` are offered down to 4 levels deep; `--local-depth` (1 to 10) changes that, and 1 means directly inside. `~/work/platform/api` is offered as `work/platform/api`; just `api` works too if no other local repo has that name. Repos inside other repos, hidden folders and `node_modules` are skipped.
-- **Auto-approve:** rules that let agents add repos without asking have no flag or form for now. Ones written in a context file (`auto_approve: ["acme/lib-*"]`) still apply; `jm get ctx` shows them. The same goes for `memory` and `cpus`.
+- **Request rules:** a workspace can answer repo requests without asking you. In the app, open it and click **Edit rules**: masks like `team/api`, `team/lib-*` or `team/**` to auto-approve, auto-approve read-only, or auto-deny. Deny wins. Rules in a context file (`auto_approve: ["acme/lib-*"]`) still apply too; `jm get ctx` shows them. `memory` and `cpus` can also only be set in files.
 - **Push:** pushing sends the branch back into your local checkout.
 - **Refused:** paths inside the jm home, and symlinked folders inside a root.
 
@@ -120,7 +120,8 @@ jm link ctx org -w shop                # for a workspace created without it
 
 A session is a tmux session in the sandbox; each `jm run` adds a window. jm also records every window on the host (`ws-meta/<slug>/sessions/`), so a session whose processes exited, or whose sandbox stopped, stays listed as `exited` in `jm get session`.
 
-- **Claude does not ask before it acts,** because it runs in a sandbox: jm adds `--dangerously-skip-permissions`. To be asked, start it with `claude --permission-mode manual`.
+- **Claude does not ask before it acts,** because it runs in a sandbox: its command is `claude --dangerously-skip-permissions`. Change it, or add other agents, under **Settings → Agents** in the app (`agents` in `home.yaml`). `jm run` gives a plain `claude` the same permission option; to be asked once, use `claude --permission-mode manual`.
+- **A sandbox has only the agent its feature was created with** (`--agent`, or the agent picked in the app).
 - **Claude windows** start with `--session-id <uuid>`, so `jm resume` reopens that exact conversation with `claude --resume <uuid>`. Other commands run again as they were started.
 - **If you start a different conversation inside claude** (e.g. `/clear`), resume still opens the original id; pick another with `jm run main -f <feature> -- claude --resume`.
 
@@ -128,7 +129,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 
 ```
 <home>/                     --home, $JALALARM_HOME, nearest .jalalarm/ (with home.yaml), or ~/.jalalarm
-  home.yaml                 marks the folder as a jm home
+  home.yaml                 marks the folder as a jm home; agents and their commands
   contexts/<name>.yaml
   workspaces/<name>.yaml    contexts of a workspace
   mirrors/<host>/<path>.git bare mirrors of remote repos (fetched with your logins)

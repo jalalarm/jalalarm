@@ -2,7 +2,7 @@ import type { Selection } from './types'
 
 export const sameSel = (a: Selection, b: Selection) => JSON.stringify(a) === JSON.stringify(b)
 
-const KINDS: Selection['kind'][] = ['workspaces', 'ws', 'ws-new', 'feature', 'feature-new', 'repo-add', 'push', 'diff',
+const KINDS: Selection['kind'][] = ['workspaces', 'ws', 'ws-new', 'ws-rules', 'feature', 'feature-new', 'repo-add', 'push', 'diff',
   'session', 'session-new', 'window-new', 'contexts', 'ctx', 'ctx-new', 'ctx-edit', 'approvals', 'settings']
 
 // savedSelection reads the page shown last. One saved by a version with
@@ -34,6 +34,7 @@ export function crumbsOf(s: Selection, workspaceOf: (feature: string) => string 
     case 'workspaces': return [all]
     case 'ws-new': return [all, here('New workspace')]
     case 'ws': return ws(s.name)
+    case 'ws-rules': return [...ws(s.name), here('Request rules')]
     case 'feature-new': return [...ws(s.ws), here('New feature')]
     case 'feature': return feature(s.name)
     case 'repo-add': return [...feature(s.feature), here('Add repos')]

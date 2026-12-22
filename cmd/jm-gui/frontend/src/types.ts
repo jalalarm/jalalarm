@@ -59,10 +59,13 @@ export interface SessionInfo {
 export interface RepoView { name: string; mode: string; source: string; pr?: string }
 export interface PortMap { host: number; sandbox: number }
 
+// WorkspaceRules are masks of repos whose requests are answered without asking.
+export interface WorkspaceRules { write: string[]; read: string[]; deny: string[] }
+
 export interface WorkspaceView {
   name: string
   contexts: string[] | null
-  auto_approve: RuleSpec[] | null // only from files; there is no form for it
+  rules: WorkspaceRules
   features: FeatureView[] | null
   created: string
 }
@@ -93,12 +96,14 @@ export interface Request {
   status: string
   created: string
   decided: string // when it was answered
-  auto: boolean // approved by a rule
+  auto: boolean // answered by a rule
   error: string
   files: string[] | null // of packages
 }
 
 export interface MCPStatus { running: boolean; owner: string; port: number; error?: string }
+
+export interface Agent { name: string; command: string }
 
 export interface Snapshot {
   home: string
@@ -108,6 +113,7 @@ export interface Snapshot {
   workspaces: WorkspaceView[] | null
   requests: Request[] | null
   mcp: MCPStatus
+  agents: Agent[]
   claude_token: boolean
   log: string[] | null
 }
@@ -128,6 +134,7 @@ export interface CatalogRepo { full_name: string; source: string; description?: 
 
 // Selection is the page shown.
 export type Selection =
+  | { kind: 'ws-rules'; name: string }
   | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'settings' }
   | { kind: 'ws' | 'ctx' | 'ctx-edit'; name: string }
   | { kind: 'feature'; name: string }

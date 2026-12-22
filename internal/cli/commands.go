@@ -810,8 +810,11 @@ func (a *app) describeWS() *cobra.Command {
 			}
 			fmt.Printf("Name:      %s\nContexts:  %s\nCreated:   %s (%s ago)\n",
 				ws.Name, orNone(strings.Join(ws.Contexts, ",")), ws.Created.Local().Format("2006-01-02 15:04"), age(ws.Created))
-			if len(rules) > 0 { // written by an older version or by hand
+			if len(rules) > 0 {
 				fmt.Printf("Added without asking: %s\n", strings.Join(rules, "; "))
+			}
+			if len(ws.AutoDeny) > 0 {
+				fmt.Printf("Denied without asking: %s\n", strings.Join(ws.AutoDeny, ","))
 			}
 
 			fmt.Println("\nFeatures:")

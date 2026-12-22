@@ -62,6 +62,7 @@ type Snapshot struct {
 	Workspaces  []WorkspaceView `json:"workspaces"`
 	Requests    []*Request      `json:"requests"` // pending, oldest first
 	MCP         MCPStatus       `json:"mcp"`
+	Agents      []Agent         `json:"agents"`
 	ClaudeToken bool            `json:"claude_token"`
 	Log         []string        `json:"log"`
 }
@@ -75,11 +76,11 @@ type ContextView struct {
 
 // WorkspaceView is a workspace with its features.
 type WorkspaceView struct {
-	Name        string        `json:"name"`
-	Contexts    []string      `json:"contexts"`
-	AutoApprove []RuleSpec    `json:"auto_approve"`
-	Features    []FeatureView `json:"features"`
-	Created     time.Time     `json:"created"`
+	Name     string         `json:"name"`
+	Contexts []string       `json:"contexts"`
+	Rules    WorkspaceRules `json:"rules"`
+	Features []FeatureView  `json:"features"`
+	Created  time.Time      `json:"created"`
 }
 
 type FeatureView struct {
@@ -266,6 +267,10 @@ type ServerLoginParams struct {
 func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	m := s.M
 	snap := &Snapshot{Home: m.Home.Dir, Version: Version, OS: runtime.GOOS}
+	var err error
+	if snap.Agents, err = m.Home.Agents(); err != nil {
+		return nil, err
+	}
 	wss, err := m.Workspaces()
 	if err != nil {
 		return nil, err
@@ -316,7 +321,7 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	}
 	wg.Wait()
 	for _, ws := range wss {
-		v := WorkspaceView{Name: ws.Name, Contexts: ws.Contexts, AutoApprove: ws.AutoApprove, Created: ws.Created}
+		v := WorkspaceView{Name: ws.Name, Contexts: ws.Contexts, Rules: ws.Rules(), Created: ws.Created}
 		for _, f := range views {
 			if f.Workspace == ws.Name {
 				v.Features = append(v.Features, f)
@@ -360,7 +365,7 @@ func (s *Service) DeleteWorkspace(_ context.Context, p NameParams) (Empty, error
 
 func (s *Service) CreateFeature(ctx context.Context, p CreateFeatureParams) (string, error) {
 	ft, err := s.M.NewFeature(ctx, NewOpts{Name: p.Name, Workspace: p.WS, Repos: p.Repos, ReadRepos: p.ReadRepos, Ports: p.Ports,
-		Agent: p.Agent, AllowSSHAgent: p.AllowSSHAgent})
+		Agent: sandboxAgent(p.Agent), AllowSSHAgent: p.AllowSSHAgent})
 	if err != nil {
 		return "", err
 	}
@@ -448,6 +453,16 @@ func (s *Service) Unlink(_ context.Context, p LinkParams) (Empty, error) {
 	return Empty{}, s.M.UnlinkContext(p.WS, p.Context)
 }
 
+// SetRulesParams are the masks of a workspace.
+type SetRulesParams struct {
+	WS    string         `json:"ws"`
+	Rules WorkspaceRules `json:"rules"`
+}
+
+func (s *Service) SetRules(_ context.Context, p SetRulesParams) (Empty, error) {
+	return Empty{}, s.M.SetRules(p.WS, p.Rules)
+}
+
 // AddRepo clones a repo into a feature and returns its folder name.
 func (s *Service) AddRepo(ctx context.Context, p AddRepoParams) (string, error) {
 	ft, err := s.load(p.Feature)
@@ -530,6 +545,19 @@ func (s *Service) Sync(ctx context.Context, p SyncParams) ([]string, error) {
 	return s.M.Sync(ctx, ft, p.Repos)
 }
 
+// AgentsParams are the agents to offer.
+type AgentsParams struct {
+	Agents []Agent `json:"agents"`
+}
+
+// SaveAgents sets the agents and returns what is offered now.
+func (s *Service) SaveAgents(_ context.Context, p AgentsParams) ([]Agent, error) {
+	if err := s.M.Home.SaveAgents(p.Agents); err != nil {
+		return nil, err
+	}
+	return s.M.Home.Agents()
+}
+
 // Run starts a command in a session without attaching (the GUI attaches
 // through AttachCommand).
 func (s *Service) Run(ctx context.Context, p RunParams) (Empty, error) {
@@ -537,7 +565,7 @@ func (s *Service) Run(ctx context.Context, p RunParams) (Empty, error) {
 	if err != nil {
 		return Empty{}, err
 	}
-	return Empty{}, s.M.Run(ctx, ft, p.Session, p.Argv, RunOpts{Detach: true, Dir: p.Dir})
+	return Empty{}, s.M.Run(ctx, ft, p.Session, p.Argv, RunOpts{Detach: true, Dir: p.Dir, Exact: true})
 }
 
 // Resume restarts the exited windows of a closed session without attaching.
@@ -767,6 +795,8 @@ func (s *Service) Handlers() map[string]Handler {
 		"AttachCommand":     handler(s.AttachCommand),
 		"Decide":            handler(s.Decide),
 		"RequestLog":        handler(s.RequestLog),
+		"SetRules":          handler(s.SetRules),
+		"SaveAgents":        handler(s.SaveAgents),
 		"SetClaudeToken":    handler(s.SetClaudeToken),
 		"RemoveClaudeToken": handler(s.RemoveClaudeToken),
 		"StartMCP":          handler(s.StartMCP),

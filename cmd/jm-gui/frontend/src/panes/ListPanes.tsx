@@ -1,7 +1,7 @@
 import { age } from '../api'
 import { serverName } from '../Servers'
 import type { ContextView, WorkspaceView } from '../types'
-import { Btn, Empty } from '../ui'
+import { CreateBtn, Empty } from '../ui'
 
 // WorkspacesPane is the start page: all workspaces.
 export function WorkspacesPane(props: { workspaces: WorkspaceView[]; open: (name: string) => void; create: () => void }) {
@@ -9,7 +9,6 @@ export function WorkspacesPane(props: { workspaces: WorkspaceView[]; open: (name
     <div className="pane scroll">
       <div className="pane-head">
         <div><h2>Workspaces</h2><div className="sub">A workspace groups features that share contexts. Each feature is a sandbox with its own clones of repos.</div></div>
-        <div className="actions"><Btn kind="primary" onClick={props.create}>New workspace</Btn></div>
       </div>
       {props.workspaces.length ? (
         <table>
@@ -26,6 +25,7 @@ export function WorkspacesPane(props: { workspaces: WorkspaceView[]; open: (name
           </tbody>
         </table>
       ) : <Empty>No workspaces yet. Create one, then add features to it.</Empty>}
+      <CreateBtn onClick={props.create}>New workspace</CreateBtn>
     </div>
   )
 }
@@ -35,7 +35,6 @@ export function ContextsPane(props: { contexts: ContextView[]; open: (name: stri
     <div className="pane scroll">
       <div className="pane-head">
         <div><h2>Contexts</h2><div className="sub">Where agents can request more repos from, and docs for them.</div></div>
-        <div className="actions"><Btn kind="primary" onClick={props.create}>New context</Btn></div>
       </div>
       {props.contexts.length ? (
         <table>
@@ -51,6 +50,7 @@ export function ContextsPane(props: { contexts: ContextView[]; open: (name: stri
           </tbody>
         </table>
       ) : <Empty>No contexts yet. They are optional.</Empty>}
+      <CreateBtn onClick={props.create}>New context</CreateBtn>
     </div>
   )
 }

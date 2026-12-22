@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,6 +64,7 @@ type WindowRecord struct {
 	Argv     []string `yaml:"argv"`
 	Dir      string   `yaml:"dir"`
 	ClaudeID string   `yaml:"claude_id,omitempty"` // conversation to resume
+	Exact    bool     `yaml:"exact,omitempty"`     // see RunOpts
 }
 
 func (m *Manager) sessionPath(ft *Feature, name string) string {
@@ -155,6 +155,7 @@ func (m *Manager) hasSession(ctx context.Context, ft *Feature, s string) bool {
 type RunOpts struct {
 	Detach bool
 	Dir    string // relative to the feature folder
+	Exact  bool   // do not add the permission options of the settings
 }
 
 // Run starts argv as a new window of session (creating it), then attaches.
@@ -175,10 +176,14 @@ func (m *Manager) Run(ctx context.Context, ft *Feature, session string, argv []s
 	if err := m.ensureTmux(ctx, ft); err != nil {
 		return err
 	}
+	perms, err := m.Home.claudePermissions()
+	if err != nil {
+		return err
+	}
 	// A missing command would end its window at once; say so up front.
 	if !strings.Contains(argv[0], "/") || strings.HasPrefix(argv[0], "/") {
 		if _, err := m.Engine.Output(ctx, ft.Sandbox, ExecOpts{}, "sh", "-c", `command -v -- "$1"`, "sh", argv[0]); err != nil {
-			return fmt.Errorf("%s: command not found in the sandbox", argv[0])
+			return fmt.Errorf("%s: command not found in the sandbox; it has only the agent its feature was created with (%s) and what was installed there", argv[0], ft.Agent)
 		}
 	}
 	unlock, err := m.Home.Lock("feature:" + ft.Slug)
@@ -198,11 +203,11 @@ func (m *Manager) Run(ctx context.Context, ft *Feature, session string, argv []s
 		unlock()
 		return err
 	}
-	win := WindowRecord{Name: windowName(rec, st.windows[session], argv[0]), Argv: argv, Dir: dir}
+	win := WindowRecord{Name: windowName(rec, st.windows[session], argv[0]), Argv: argv, Dir: dir, Exact: o.Exact}
 	if isClaude(argv) {
 		win.ClaudeID = claudeSessionID(argv)
 	}
-	if err := m.startWindow(ctx, ft, session, win, launchArgv(win, false)); err != nil {
+	if err := m.startWindow(ctx, ft, session, win, launchArgv(win, false, perms)); err != nil {
 		unlock()
 		return err
 	}
@@ -229,6 +234,10 @@ func (m *Manager) Resume(ctx context.Context, ft *Feature, session string, detac
 	if err := m.ensureTmux(ctx, ft); err != nil {
 		return err
 	}
+	perms, err := m.Home.claudePermissions()
+	if err != nil {
+		return err
+	}
 	unlock, err := m.Home.Lock("feature:" + ft.Slug)
 	if err != nil {
 		return err
@@ -253,7 +262,7 @@ func (m *Manager) Resume(ctx context.Context, ft *Feature, session string, detac
 			if st.windows[session][win.Name] {
 				continue
 			}
-			if err := m.startWindow(ctx, ft, session, win, launchArgv(win, true)); err != nil {
+			if err := m.startWindow(ctx, ft, session, win, launchArgv(win, true, perms)); err != nil {
 				unlock()
 				return fmt.Errorf("resume %s: %w", win.Name, err)
 			}
@@ -341,9 +350,8 @@ func claudeSessionID(argv []string) string {
 // launchArgv is the command for a window: at first start a claude window
 // gets --session-id (unless the user picked a conversation); on resume it
 // gets --resume <id> instead of whatever selected the conversation before.
-// Claude never asks before it acts, because the sandbox is what limits it,
-// unless the command says how it should ask.
-func launchArgv(win WindowRecord, resume bool) []string {
+// perms are the permission options for a command that has none itself.
+func launchArgv(win WindowRecord, resume bool, perms []string) []string {
 	if !isClaude(win.Argv) {
 		return win.Argv
 	}
@@ -357,18 +365,10 @@ func launchArgv(win WindowRecord, resume bool) []string {
 			out = append(out, "--session-id", win.ClaudeID)
 		}
 	}
-	if !choosesPermissions(args) {
-		out = append(out, "--dangerously-skip-permissions")
+	if !win.Exact && len(permissionArgs(args)) == 0 {
+		out = append(out, perms...)
 	}
 	return append(out, args...)
-}
-
-// choosesPermissions reports whether claude's arguments set what it asks.
-func choosesPermissions(args []string) bool {
-	return slices.ContainsFunc(args, func(a string) bool {
-		return a == "--permission-mode" || strings.HasPrefix(a, "--permission-mode=") ||
-			a == "--dangerously-skip-permissions" || a == "--allow-dangerously-skip-permissions"
-	})
 }
 
 func stripConversationFlags(args []string) []string {

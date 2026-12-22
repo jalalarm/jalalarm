@@ -15,13 +15,14 @@ import (
 // Workspace is workspaces/<name>.yaml: a group of features with the contexts
 // they share. It has no repos, folder or sandbox: those belong to features.
 type Workspace struct {
-	Name     string   `yaml:"name"`
-	Contexts []string `yaml:"contexts,omitempty"`
+	Name        string     `yaml:"name"`
+	Contexts    []string   `yaml:"contexts,omitempty"`
+	AutoApprove []RuleSpec `yaml:"auto_approve,omitempty"` // see SetRules
+	AutoDeny    []string   `yaml:"auto_deny,omitempty"`
 	// Not offered by the CLI or the app for now, but still honored in the file.
-	AutoApprove []RuleSpec `yaml:"auto_approve,omitempty"`
-	Memory      string     `yaml:"memory,omitempty"` // for new features
-	CPUs        int        `yaml:"cpus,omitempty"`
-	Created     time.Time  `yaml:"created"`
+	Memory  string    `yaml:"memory,omitempty"` // for new features
+	CPUs    int       `yaml:"cpus,omitempty"`
+	Created time.Time `yaml:"created"`
 }
 
 func (m *Manager) workspacePath(name string) string {

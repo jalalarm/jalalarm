@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, age, errText } from '../api'
 import type { FeatureView, PushResult, RepoStatus, RepoView, Request } from '../types'
-import { Btn, Dot, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
+import { Btn, CreateBtn, Dot, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
 import { RequestRow } from '../Approvals'
 
 export function FeaturePane(props: {
@@ -49,7 +49,6 @@ export function FeaturePane(props: {
           <div className="sub mono">{ft.folder}</div>
         </div>
         <div className="actions">
-          <Btn kind="primary" onClick={props.newSession}>New session</Btn>
           <Btn kind="danger" onClick={async () => {
             if (!await confirmAction(`Delete feature ${ft.name}? Its sandbox, clones and sessions are removed.`, 'Delete')) return
             let ok = await run(() => api.deleteFeature(ft.name, false), 'feature deleted')
@@ -84,14 +83,14 @@ export function FeaturePane(props: {
               ))}
             </tbody>
           </table>
-        ) : <Empty>No sessions. Start one with New session.</Empty>}
+        ) : <Empty>No sessions yet.</Empty>}
+        <CreateBtn onClick={props.newSession}>New session</CreateBtn>
       </section>
 
       <section>
         <div className="section-head">
           <h3>Repos</h3>
           <div className="actions">
-            <Btn small onClick={props.addRepos}>Add repos</Btn>
             <Btn small onClick={loadStatus} disabled={ft.state !== 'running'}>Refresh</Btn>
             <Btn small onClick={props.diff} disabled={ft.state !== 'running'}>Diff</Btn>
             <Btn small disabled={!writable.length} title="Bring each repo's latest branches into the sandbox (merge them yourself there)"
@@ -136,6 +135,7 @@ export function FeaturePane(props: {
             </tbody>
           </table>
         ) : <Empty>No repos yet. Add some, or let the agent request them.</Empty>}
+        <CreateBtn onClick={props.addRepos}>Add repos</CreateBtn>
         {statusErr ? <div className="error-text">{statusErr}</div> : null}
         {ft.state !== 'running' ? <div className="dim">Git status needs the sandbox running (start a session).</div> : null}
         {status?.filter(s => s.error).map(s => <div key={s.name} className="error-text">{s.source}: {s.error}</div>)}

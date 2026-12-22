@@ -48,7 +48,9 @@ A workspace with features and a context that is linked can't be deleted.
 - The user answers write, read-only or deny. The approved repo is exactly the one the user saw, and it is added to the requesting feature only.
 - The agent's call waits up to 50 seconds, then returns "pending" so the agent can go on working.
 - Every answered request is kept, with its answer and time, also after its feature is deleted.
-- Rules in a file (`auto_approve`) can approve requests without asking.
+- **A workspace has masks that answer repo requests without asking:** auto-approve, auto-approve read-only and auto-deny. Deny wins. All other requests wait for the user. Rules in a context's file (`auto_approve`) approve too.
+- A mask is a repo's path like `team/api`; `*` stands for a part of a name, `**` for everything below. It can start with the server. A deny mask without a slash means repos of that name in every group.
+- Masks answer only agents' repo requests. They do not limit what the user adds, or package downloads.
 
 ## Private packages
 
@@ -72,7 +74,9 @@ They are mounted read-only when a feature is created; later changes apply to new
 
 ## Sessions
 
-- Claude runs without asking before it acts (`--dangerously-skip-permissions`), because the sandbox is what limits it. A command that sets its own permission option keeps it.
+- **Agents** are a list of names and commands, kept in `home.yaml` (`agents: [{name, command}]`) and edited in the app's settings. By default Claude, which runs without asking before it acts (`claude --dangerously-skip-permissions`) because the sandbox is what limits it, and Codex.
+- A sandbox has only the agent its feature was created with. The app creates it for the agent picked for the first session.
+- The app runs exactly the command it shows. `jm run` gives a `claude` command without a permission option the one from the settings.
 - A session whose processes ended stays listed and can be resumed. Claude windows reopen the same conversation.
 - Closing a view or a terminal only detaches.
 
@@ -80,7 +84,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 
 - Everything lives in one home: `--home`, else `$JALALARM_HOME`, else the nearest `.jalalarm/`, else `~/.jalalarm`. The README describes its layout.
 - Homes and context files of older versions keep working. Settings that no longer exist are ignored.
-- `auto_approve`, `memory` and `cpus` have no form or flag. Values in files still apply, stay visible and survive edits made in the app or the CLI.
+- `memory` and `cpus`, and `auto_approve` of a context, have no form or flag. A workspace's masks (`auto_approve`, `auto_deny`) are edited in the app. Values in files still apply, stay visible and survive edits made in the app or the CLI.
 
 ## Not wanted
 

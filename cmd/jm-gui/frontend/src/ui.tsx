@@ -60,6 +60,11 @@ export function NoticeList() {
 
 // ---- buttons
 
+// CreateBtn goes right below the list that the new item will be in.
+export function CreateBtn(props: { onClick: () => void; children: ReactNode }) {
+  return <div className="create"><Btn kind="primary" onClick={props.onClick}>{props.children}</Btn></div>
+}
+
 export function Btn(props: {
   onClick: () => unknown | Promise<unknown>
   children: ReactNode

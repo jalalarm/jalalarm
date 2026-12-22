@@ -90,11 +90,22 @@ func (r RuleSpec) Allows(repo, mode string) bool {
 		return false
 	}
 	for _, g := range r.Repos {
-		if ok, _ := path.Match(g, repo); ok {
+		if maskMatches(g, repo) {
 			return true
 		}
 	}
 	return false
+}
+
+// onServer is the part of a rule whose masks start with a server.
+func (r RuleSpec) onServer(host string) RuleSpec {
+	var masks []string
+	for _, g := range r.Repos {
+		if strings.HasPrefix(g, host+"/") {
+			masks = append(masks, g)
+		}
+	}
+	return RuleSpec{Mode: r.Mode, Repos: masks}
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)

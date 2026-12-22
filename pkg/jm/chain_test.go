@@ -861,11 +861,55 @@ func TestClaudePermissions(t *testing.T) {
 		{"bash", "bash", "bash"},
 	} {
 		win := WindowRecord{Argv: strings.Fields(c.argv), ClaudeID: "ID"}
-		if got := strings.Join(launchArgv(win, false), " "); got != c.start {
+		if got := strings.Join(launchArgv(win, false, []string{skip}), " "); got != c.start {
 			t.Errorf("%s: start %s", c.argv, got)
 		}
-		if got := strings.Join(launchArgv(win, true), " "); got != c.resume {
+		if got := strings.Join(launchArgv(win, true, []string{skip}), " "); got != c.resume {
 			t.Errorf("%s: resume %s", c.argv, got)
+		}
+	}
+}
+
+// TestAgents: the settings decide what a plain claude asks, and a command from
+// the app runs as it was shown, also when resumed.
+func TestAgents(t *testing.T) {
+	m, _ := newTestManager(t)
+	h := m.Home
+	perms := func() string { p, _ := h.claudePermissions(); return strings.Join(p, " ") }
+	if a, err := h.Agents(); err != nil || len(a) != 2 || a[0].Command != "claude --dangerously-skip-permissions" || perms() != "--dangerously-skip-permissions" {
+		t.Fatalf("defaults: %+v %v", a, err)
+	}
+	for _, bad := range [][]Agent{{{"", "claude"}}, {{"A", " "}}, {{"A", "x"}, {"a", "y"}}} {
+		if h.SaveAgents(bad) == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	for cmd, want := range map[string]string{
+		"claude --model opus --permission-mode plan": "--permission-mode plan",
+		"claude --permission-mode=plan":              "--permission-mode=plan",
+		"claude":                                     "",
+		"codex":                                      "--dangerously-skip-permissions", // no claude set
+	} {
+		if err := h.SaveAgents([]Agent{{"A", cmd}, {}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := perms(); got != want {
+			t.Errorf("%s: %q", cmd, got)
+		}
+	}
+	if err := h.SaveAgents(nil); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := h.Agents(); len(a) != 2 {
+		t.Errorf("not the defaults again: %+v", a)
+	}
+	win := WindowRecord{Argv: []string{"claude"}, ClaudeID: "ID", Exact: true}
+	if got := strings.Join(launchArgv(win, true, []string{"--x"}), " "); got != "claude --resume ID" {
+		t.Errorf("exact: %s", got)
+	}
+	for p, want := range map[string]string{"claude": "claude", "/usr/bin/codex": "codex", "bash": "claude", "": "claude"} {
+		if got := sandboxAgent(p); got != want {
+			t.Errorf("sandbox for %q: %s", p, got)
 		}
 	}
 }

@@ -16,10 +16,11 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 | Form | Fields, in order |
 |---|---|
 | New workspace | Name, Context |
-| New feature | Name, Repos, Ports, start a session "main" with Claude |
+| New feature | Name, Repos, Ports, start a session "main" with one of the agents |
+| New session, new window | Name (session only), Agent, Command: picking an agent fills in its full command, which can be changed for this time |
 | New context | Name, Prompt, Servers (with one checkbox to include archived repos), Local repos, Local folder with multiple repos (with max depth), Docs folders |
 
-- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It shows repos the workspace's contexts offer, with a search box; what is ticked stays in view. Other repos are added by address or folder.
+- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It shows repos the workspace's contexts offer, with a search box; what is ticked stays in view. The new feature form offers only those; Add repos on a feature also takes other repos by address or folder.
 - **Anything that can have several values is a list:** one row per item with a × and a way to add more. Text areas are only for free text, never for one item per line.
 - **Folders are chosen with the system's folder dialog,** several at once on macOS. A path can also be typed.
 - Text typed into an "add" box but not added yet is saved too.
@@ -27,13 +28,14 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 
 ## Pages
 
+- **A button that creates or adds something stands on the left, right below the table or list the new item will be in,** also when that is empty. New window stands after the last tab. Actions on what the page shows stay at the top right.
 - **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
-- **Workspace:** its features and contexts; link and unlink contexts. While it has features it can't be deleted, and the page says so.
+- **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page); link and unlink contexts. While it has features it can't be deleted, and the page says so.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
 - **Requests:** answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
-- **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agent tool server, the Claude token and the activity log.
+- **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agents with their commands, the agent tool server, the Claude token and the activity log.
 
 The app serves the agent tools while it runs, unless a `jm mcp` already does.
 
@@ -46,6 +48,7 @@ The chosen colors apply to every page and to the embedded terminals, whose text 
 ## Not wanted
 
 - Adding repos to a feature from the context page.
-- Agent, memory, CPU and auto-approve fields.
+- Adding repos by address or folder in the new feature form.
+- Memory and CPU fields, and auto-approve fields in the context form.
 - Default repos, notification, SSH key and policy fields in the context form.
 - A choice of host, or anything about remote hosts.

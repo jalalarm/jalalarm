@@ -23,7 +23,7 @@
       workspaces: ['shop'],
     }],
     workspaces: [{
-      name: 'shop', contexts: ['org'], auto_approve: null, created: ago(4000),
+      name: 'shop', contexts: ['org'], rules: { write: ['team/lib-*'], read: [], deny: ['*-secrets'] }, created: ago(4000),
       features: [{
       name: 'feature/login', workspace: 'shop', folder: '/Users/me/.jalalarm/ws/feature-login', sandbox: 'jm-139031-feature-login', state: 'running', agent: 'claude',
       ports: [{ host: 3000, sandbox: 3000 }], pending: 1, created: ago(180),
@@ -43,11 +43,12 @@
       name: 'fix/billing', workspace: 'shop', folder: '/Users/me/.jalalarm/ws/fix-billing', sandbox: 'jm-139031-fix-billing', state: 'stopped', agent: 'claude',
       ports: [], pending: 0, created: ago(3000), repos: [{ name: 'billing', mode: 'write', source: 'github.com/acme/billing' }], sessions: [],
     }],
-    }, { name: 'empty', contexts: [], features: [], auto_approve: null, created: ago(10) }],
+    }, { name: 'empty', contexts: [], features: [], rules: { write: [], read: [], deny: [] }, created: ago(10) }],
     requests: [{ id: '1222-101500-abc', feature: 'feature/login', slug: 'feature-login', repo: 'github.com/acme/payments', ref: 'payments', mode: 'write', reason: 'login needs the payments session API', status: 'pending', created: ago(4), error: '', kind: '', files: null },
       { id: '1222-101600-def', kind: 'packages', feature: 'feature/login', slug: 'feature-login', repo: 'gl.company.com', ref: 'gl.company.com', mode: 'read', reason: 'the tests need our private gems', status: 'pending', created: ago(2), error: '',
         files: ['billing-client-2.1.0.gem', 'money-1.0.3.gem', 'auth-0.9.gem', 'log-1.0.gem', 'http-3.0.gem', 'kit-1.1.gem'].map(f => 'projects/7/packages/rubygems/gems/' + f) }],
     mcp: { running: true, owner: 'this app', port: 7777 },
+    agents: [{ name: 'Claude', command: 'claude --dangerously-skip-permissions' }, { name: 'Codex', command: 'codex' }],
     claude_token: true,
     log: ['10:12:01 cloned api', '10:12:04 cloned web', '10:12:09 sandbox jm-139031-feature-login created'],
   }
@@ -80,7 +81,7 @@
   const repo = (source, mode = 'write') => ({ name: source.replace(/\/$/, '').split('/').pop(), mode, source })
   const fresh = () => new Date().toISOString()
   const actions = {
-    CreateWorkspace: p => { snap.workspaces.push({ ...p, auto_approve: null, features: [], created: fresh() }); p.contexts.forEach(n => snap.contexts.find(c => c.name === n).workspaces.push(p.name)) },
+    CreateWorkspace: p => { snap.workspaces.push({ ...p, rules: { write: [], read: [], deny: [] }, features: [], created: fresh() }); p.contexts.forEach(n => snap.contexts.find(c => c.name === n).workspaces.push(p.name)) },
     DeleteWorkspace: p => without(snap.workspaces, w => w.name === p.name),
     CreateFeature: p => { ws(p.ws).features.push({
       name: p.name, workspace: p.ws, folder: '/Users/me/.jalalarm/ws/' + p.name.replace(/\W/g, '-'), sandbox: 'jm-139031-' + p.name.replace(/\W/g, '-'),
@@ -118,6 +119,8 @@
     },
     DeleteContext: p => without(snap.contexts, c => c.name === p.name),
     Decide: p => { const r = snap.requests.find(r => r.id === p.id); answered.unshift({ ...r, status: p.mode === 'deny' ? 'denied' : 'approved', mode: p.mode === 'deny' ? r.mode : p.mode, decided: new Date().toISOString(), auto: false }); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny' && !r.kind) feature(r.feature).repos.push(repo(r.repo, p.mode)) },
+    SetRules: p => { ws(p.ws).rules = p.rules },
+    SaveAgents: p => { snap.agents = results.SaveAgents = p.agents },
     StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },
     StartMCP: () => { snap.mcp = { running: true, owner: 'this app', port: 7777 } },
   }

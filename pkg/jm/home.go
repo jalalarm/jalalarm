@@ -25,9 +25,11 @@ type Home struct {
 	Dir string
 }
 
-// HomeConfig is home.yaml. It marks a folder as a jm home; jm keeps no
-// defaults in it (every command names its feature and contexts).
-type HomeConfig struct{}
+// HomeConfig is home.yaml. It marks a folder as a jm home and has the settings
+// all workspaces share.
+type HomeConfig struct {
+	Agents []Agent `yaml:"agents,omitempty"` // see Home.Agents
+}
 
 // ResolveHome picks the home: flag, then JALALARM_HOME, then the nearest
 // .jalalarm/ with a home.yaml above cwd, then ~/.jalalarm.

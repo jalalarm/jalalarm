@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { AgentsSection } from '../Agents'
 import { savedTheme, setTheme, THEMES } from '../theme'
 import type { Snapshot } from '../types'
 import { Btn, Dot, useNotices } from '../ui'
@@ -31,6 +32,7 @@ export function SettingsPane(props: { snap: Snapshot }) {
           ))}
         </div>
       </section>
+      <AgentsSection agents={snap.agents} />
       <section>
         <h3>Agent tools and approvals</h3>
         <p className="dim">Agents in sandboxes reach jm through this server to ask for repos. Their requests wait under Requests.</p>

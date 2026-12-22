@@ -8,6 +8,7 @@ const same = sameSel
 function menuItem(s: Selection): Selection {
   switch (s.kind) {
     case 'ws-new': return { kind: 'workspaces' }
+    case 'ws-rules': return { kind: 'ws', name: s.name }
     case 'feature-new': return { kind: 'ws', name: s.ws }
     case 'repo-add': case 'push': case 'diff': case 'session-new': return { kind: 'feature', name: s.feature }
     case 'window-new': return { kind: 'session', feature: s.feature, name: s.session }

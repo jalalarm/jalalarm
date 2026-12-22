@@ -107,6 +107,7 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'workspaces' }, 'Workspaces', 'Workspaces'],
   [{ kind: 'ws-new' }, 'Workspaces/New workspace', 'Workspaces'],
   [{ kind: 'ws', name: 'shop' }, 'Workspaces/shop', 'shop'],
+  [{ kind: 'ws-rules', name: 'shop' }, 'Workspaces/shop/Request rules', 'shop'],
   [{ kind: 'feature-new', ws: 'shop' }, 'Workspaces/shop/New feature', 'shop'],
   [{ kind: 'feature', name: 'feature/login' }, 'Workspaces/shop/feature/login', 'feature/login'],
   [{ kind: 'repo-add', ...login }, 'Workspaces/shop/feature/login/Add repos', 'feature/login'],
@@ -206,7 +207,14 @@ await check('feature: new session page', { kind: 'feature', name: 'feature/login
   await p.click('New session')
   const inputs = [...p.d.querySelectorAll('.form input')]
   expect(inputs[0].value === 'main-2', 'default session name ' + inputs[0].value)
+  expect(inputs[1].value === 'claude --dangerously-skip-permissions', 'command ' + inputs[1].value)
+  const agent = p.d.querySelector('select[aria-label="Agent"]')
+  const pick = async v => { Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(agent, v); agent.dispatchEvent(new p.w.Event('change', { bubbles: true })); await sleep(50) }
+  expect([...agent.options].map(o => o.textContent).join() === 'Claude,Codex,Other command', 'agents ' + agent.textContent)
+  await pick('Codex')
+  expect(inputs[1].value === 'codex', 'command of Codex ' + inputs[1].value)
   await p.type(inputs[1], 'claude --model opus')
+  expect(agent.value === '', 'changed command shown as ' + agent.value)
   await p.click('Start')
   const c = p.calls.find(c => c.method === 'Run')
   expect(c && c.params.session === 'main-2' && c.params.argv.join(' ') === 'claude --model opus', 'Run call: ' + JSON.stringify(c))
@@ -220,7 +228,8 @@ await check('running session: tabs and terminal', { kind: 'session', feature: 'f
   await p.click('1bash')
   const c = p.calls.find(c => c.method === 'SelectWindow')
   expect(c && c.params.window === '1' && c.params.session === 'main', 'SelectWindow ' + JSON.stringify(c))
-  for (const s of ['New window', 'Open in Terminal', 'Delete']) has(p.text('.pane-head'), s)
+  for (const s of ['Open in Terminal', 'Delete']) has(p.text('.pane-head'), s)
+  expect(p.d.querySelector('.tabs').lastElementChild.textContent === 'New window', 'New window is not after the tabs')
 })
 
 await check('terminal: select and copy while a program has the mouse', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
@@ -458,6 +467,43 @@ await check('servers: include archived repos of all', { kind: 'ctx-edit', name: 
   has(p.text('.main'), 'with archived repos')
 })
 
+for (const [page, labels] of [
+  [{ kind: 'workspaces' }, ['New workspace']], [{ kind: 'contexts' }, ['New context']],
+  [{ kind: 'ws', name: 'shop' }, ['New feature']], [{ kind: 'feature', name: 'feature/login' }, ['New session', 'Add repos']],
+]) await check('create buttons are below their table: ' + labels.join(', '), page, async p => {
+  const got = [...p.d.querySelectorAll('.main table + .create')].map(e => e.textContent)
+  expect(got.join() === labels.join(), 'below a table: ' + got)
+  expect(![...p.d.querySelectorAll('.pane-head button, .section-head button')].some(b => /^(New|Add)/.test(b.textContent)), 'also at the top')
+})
+
+await check('workspace: request rules', { kind: 'ws', name: 'shop' }, async p => {
+  has(p.text('.rules'), 'Auto-approveteam/lib-*Auto-approve read-onlyNoneAuto-deny*-secrets')
+  await p.click('Edit rules')
+  expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Auto-approve,Auto-approve read-only,Auto-deny', 'lists ' + p.text('.form'))
+  await p.type(p.d.querySelector('input[aria-label="Add to Auto-approve read-only"]'), 'team/**')
+  p.d.querySelector('[title="Remove team/lib-*"]').click()
+  await sleep(50)
+  await p.click('Save')
+  const c = p.calls.find(c => c.method === 'SetRules')
+  expect(c && JSON.stringify(c.params) === '{"ws":"shop","rules":{"write":[],"read":["team/**"],"deny":["*-secrets"]}}', 'SetRules ' + JSON.stringify(c))
+  await until('shown', () => p.text('.rules')?.includes('Auto-approve read-onlyteam/**'))
+})
+
+await check('settings: agents', { kind: 'settings' }, async p => {
+  const names = () => [...p.d.querySelectorAll('.agent-name')].map(i => i.value).join()
+  const save = () => [...p.d.querySelectorAll('button')].find(b => b.textContent === 'Save agents')
+  expect(names() === 'Claude,Codex' && save().disabled, 'at first ' + names())
+  await p.type(p.d.querySelector('input[aria-label="Command of Claude"]'), 'claude --permission-mode plan')
+  p.d.querySelector('[title="Remove agent Codex"]').click()
+  await p.click('+ Add agent')
+  await p.type([...p.d.querySelectorAll('.agent-name')].pop(), 'Opus')
+  await p.type(p.d.querySelector('input[aria-label="Command of Opus"]'), 'claude --model opus')
+  await p.click('Save agents')
+  const c = p.calls.find(c => c.method === 'SaveAgents')
+  expect(c && JSON.stringify(c.params.agents) === '[{"name":"Claude","command":"claude --permission-mode plan"},{"name":"Opus","command":"claude --model opus"}]', 'SaveAgents ' + JSON.stringify(c))
+  expect(names() === 'Claude,Opus', 'after saving ' + names())
+})
+
 await check('new workspace page: name, then context, nothing else', { kind: 'workspaces' }, async p => {
   await p.click('New workspace')
   expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Name,Context', 'fields: ' + p.text('.form'))
@@ -473,7 +519,7 @@ await check('new workspace page: name, then context, nothing else', { kind: 'wor
 await check('new feature page: repo table with write and read', { kind: 'ws', name: 'shop' }, async p => {
   await p.click('New feature')
   for (const s of ['New feature in shop', 'WRITE', 'READ', 'github.com/acme/api', '/Users/me/code/web', 'Public API']) has(p.text('.main'), s)
-  for (const s of ['Agent', 'Memory', 'CPUs']) expect(!p.text('.form').includes(s), s + ' in the form')
+  for (const s of ['Memory', 'CPUs']) expect(!p.text('.form').includes(s), s + ' in the form')
   await p.type(p.d.querySelector('.form input'), 'feature/new')
   expect(ticked(p) === '', 'ticked at first: ' + ticked(p))
   await tick(p, 'Write github.com/acme/api')
@@ -481,15 +527,15 @@ await check('new feature page: repo table with write and read', { kind: 'ws', na
   await tick(p, 'Read /Users/me/code/web') // moves it from write to read
   await tick(p, 'Write github.com/acme/billing')
   await tick(p, 'Write github.com/acme/billing') // and off again
-  await p.click('Choose folders…')
-  expect(ticked(p) === 'Write /Users/me/My Code/tool,Write /Users/me/My Code/site,Read /Users/me/code/web,Write github.com/acme/api', 'ticked: ' + ticked(p))
+  expect(!p.d.querySelector('.repo-path') && !p.text('.form').includes('Choose folders'), 'other repos can be added')
+  expect(ticked(p) === 'Read /Users/me/code/web,Write github.com/acme/api', 'ticked: ' + ticked(p))
   await p.click('Create')
   await sleep(200)
   const cf = p.calls.find(c => c.method === 'CreateFeature')
   const run = p.calls.find(c => c.method === 'Run')
-  expect(cf && cf.params.ws === 'shop' && cf.params.name === 'feature/new' && cf.params.repos.sort().join() === '/Users/me/My Code/site,/Users/me/My Code/tool,github.com/acme/api' &&
+  expect(cf && cf.params.ws === 'shop' && cf.params.name === 'feature/new' && cf.params.repos.join() === 'github.com/acme/api' &&
     cf.params.read_repos.join() === '/Users/me/code/web', 'CreateFeature ' + JSON.stringify(cf))
-  expect(run && run.params.feature === 'feature/new' && run.params.session === 'main' && run.params.argv[0] === 'claude', 'Run ' + JSON.stringify(run))
+  expect(run && run.params.feature === 'feature/new' && run.params.session === 'main' && run.params.argv.join(' ') === 'claude --dangerously-skip-permissions' && cf.params.agent === 'claude', 'Run ' + JSON.stringify(run))
   has(p.text('.crumbs'), 'shop/feature/new')
 })
 
@@ -497,6 +543,10 @@ await check('add repos to a feature', { kind: 'feature', name: 'feature/login' }
   await p.click('Add repos')
   expect(!p.text('.repo-table').includes('github.com/acme/api'), 'lists a repo the feature has')
   await tick(p, 'Read github.com/acme/billing')
+  await p.click('Choose folders…')
+  expect(ticked(p) === 'Write /Users/me/My Code/tool,Write /Users/me/My Code/site,Read github.com/acme/billing', 'ticked: ' + ticked(p))
+  await tick(p, 'Write /Users/me/My Code/tool')
+  await tick(p, 'Write /Users/me/My Code/site')
   await p.type(p.d.querySelector('.repo-path'), 'github.com/other/tool')
   await p.click('Add')
   await sleep(100)
@@ -508,7 +558,7 @@ await check('add repos to a feature', { kind: 'feature', name: 'feature/login' }
 await check('workspace page: features and contexts, no repos', { kind: 'ws', name: 'shop' }, async p => {
   const m = p.text('.main')
   for (const s of ['2 features', 'feature/login', 'fix/billing', 'org']) has(m, s)
-  expect([...p.d.querySelectorAll('.main h3')].map(h => h.textContent).join() === 'Features,Contexts', 'sections')
+  expect([...p.d.querySelectorAll('.main h3')].map(h => h.textContent).join() === 'Features,Contexts,Request rules', 'sections')
   expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete').disabled, 'Delete enabled with features')
   has(m, 'delete its features first')
 })

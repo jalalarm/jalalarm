@@ -26,7 +26,7 @@
 - Archived repos are left out, unless the context is set to include them. Then people and agents find and request them like any other repo. Lists mark them "(archived)"; the app offers them read-only, because servers refuse pushes to them.
 - If one server can't be asked, its problem is shown and all other repos stay usable.
 - An agent's request is checked on the server, so a repo that doesn't exist is refused before the user is asked. Only for a server limited to a group is the name enough when the server can't be asked.
-- Any other repo can still be added by its full address when creating a feature.
+- Any other repo can still be added by its full address to an existing feature, or with `jm create feature -r`.
 
 ## Limits
 

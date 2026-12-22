@@ -164,7 +164,7 @@ func (m *Manager) autoApproved(ws *Workspace, ctxs []*Context, src RepoSource, m
 		rules = append(rules, c.AutoApprove...)
 	}
 	for _, r := range rules {
-		if r.Allows(key, mode) {
+		if r.Allows(key, mode) || src.Kind != "local" && r.onServer(src.Host).Allows(src.String(), mode) {
 			return true
 		}
 	}
@@ -172,7 +172,7 @@ func (m *Manager) autoApproved(ws *Workspace, ctxs []*Context, src RepoSource, m
 }
 
 // SubmitRequest validates an agent request. If a rule approves it, the repo
-// is added at once; otherwise it is queued as pending.
+// is added at once, and if one denies it, it is refused; otherwise it is queued as pending.
 func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, reason string) (*Request, error) {
 	if mode == "" {
 		mode = "write"
@@ -202,6 +202,10 @@ func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, rea
 			r.Status, r.Path, r.Decided = ReqApproved, filepath.Join(m.FeatureDir(ft.Slug), e.Rel()), r.Created
 			return r, nil
 		}
+	}
+	if autoDenied(ws, ctxs, src) {
+		r.Auto = true
+		return r, m.Decide(ctx, r, "")
 	}
 	// Same request already pending?
 	if pend, _ := m.Requests(ft.Slug, ReqPending); len(pend) > 0 {

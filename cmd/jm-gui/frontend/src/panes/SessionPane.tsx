@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { OpenExternal, OpenTerminal } from '../../wailsjs/go/main/App'
+import { CommandField, firstCommand } from '../Agents'
 import { api, age, splitArgs } from '../api'
 import { COPY_HINT, Terminal } from '../Terminal'
-import type { FeatureView, SessionInfo, WindowInfo } from '../types'
+import type { Agent, FeatureView, SessionInfo, WindowInfo } from '../types'
 import { Btn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
 
 export function SessionPane(props: {
@@ -51,7 +52,6 @@ export function SessionPane(props: {
               {running ? `Resume ${exited} exited` : 'Resume'}
             </Btn>
           ) : null}
-          <Btn onClick={props.newWindow}>New window</Btn>
           <Btn disabled={!running} title="Attach in the system terminal app"
             onClick={() => run(() => OpenExternal({ feature: ft.name, session: session.name, window: '' }))}>
             Open in Terminal
@@ -63,21 +63,20 @@ export function SessionPane(props: {
         </div>
       </div>
 
-      {wins.length > 0 ? (
-        <div className="tabs">
-          {wins.map(w => (
-            <div key={`${w.index}/${w.name}`} className={'tab' + (w.active ? ' active' : '') + (w.running ? '' : ' exited')}>
-              <button className="tab-name"
-                title={(w.argv ?? []).join(' ') + (w.running ? '' : ' (exited)')}
-                disabled={!w.running || !running}
-                onClick={() => run(() => api.selectWindow(ft.name, session.name, String(w.index)))}>
-                {w.running ? <span className="tab-num">{w.index}</span> : null}{w.name}
-              </button>
-              <button className="tab-x" title={`Close ${w.name}`} onClick={() => closeWindow(w)}>×</button>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <div className="tabs">
+        {wins.map(w => (
+          <div key={`${w.index}/${w.name}`} className={'tab' + (w.active ? ' active' : '') + (w.running ? '' : ' exited')}>
+            <button className="tab-name"
+              title={(w.argv ?? []).join(' ') + (w.running ? '' : ' (exited)')}
+              disabled={!w.running || !running}
+              onClick={() => run(() => api.selectWindow(ft.name, session.name, String(w.index)))}>
+              {w.running ? <span className="tab-num">{w.index}</span> : null}{w.name}
+            </button>
+            <button className="tab-x" title={`Close ${w.name}`} onClick={() => closeWindow(w)}>×</button>
+          </div>
+        ))}
+        <Btn small kind="primary" onClick={props.newWindow}>New window</Btn>
+      </div>
 
       {running && !detached ? (
         <Terminal key={`${ft.name}/${session.name}/${attempt}`}
@@ -96,14 +95,12 @@ export function SessionPane(props: {
   )
 }
 
-export function NewWindow(props: { feature: string; session: string; onCancel: () => void; onDone: () => void }) {
-  const [cmd, setCmd] = useState('claude')
+export function NewWindow(props: { feature: string; sandbox: string; agents: Agent[]; session: string; onCancel: () => void; onDone: () => void }) {
+  const [cmd, setCmd] = useState(() => firstCommand(props.agents, props.sandbox))
   const { run } = useNotices()
   return (
     <FormPage title={`New window in ${props.session}`}>
-      <Field label="Command" hint="Runs in the sandbox, e.g. claude, codex or bash. Claude does not ask before it acts; for that, use claude --permission-mode manual.">
-        <input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} />
-      </Field>
+      <CommandField agents={props.agents} value={cmd} onChange={setCmd} />
       <div className="form-actions">
         <Btn kind="primary" disabled={!splitArgs(cmd).length} onClick={async () => {
           if (await run(() => api.run(props.feature, props.session, splitArgs(cmd)))) props.onDone()
@@ -114,20 +111,18 @@ export function NewWindow(props: { feature: string; session: string; onCancel: (
   )
 }
 
-export function NewSession(props: { feature: string; existing: string[]; onCancel: () => void; onDone: (name: string) => void }) {
+export function NewSession(props: { feature: string; sandbox: string; agents: Agent[]; existing: string[]; onCancel: () => void; onDone: (name: string) => void }) {
   let n = 'main'
   for (let i = 2; props.existing.includes(n); i++) n = `main-${i}`
   const [name, setName] = useState(n)
-  const [cmd, setCmd] = useState('claude')
+  const [cmd, setCmd] = useState(() => firstCommand(props.agents, props.sandbox))
   const { run } = useNotices()
   return (
     <FormPage title={`New session in ${props.feature}`}>
       <Field label="Session name">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} />
       </Field>
-      <Field label="Command" hint="Claude starts with your Claude token if one is set; codex, bash or anything in the sandbox works.">
-        <input value={cmd} onChange={e => setCmd(e.target.value)} />
-      </Field>
+      <CommandField agents={props.agents} value={cmd} onChange={setCmd} />
       <div className="form-actions">
         <Btn kind="primary" disabled={!name || !splitArgs(cmd).length} onClick={async () => {
           if (await run(() => api.run(props.feature, name, splitArgs(cmd)))) props.onDone(name)

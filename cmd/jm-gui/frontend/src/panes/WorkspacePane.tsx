@@ -1,11 +1,13 @@
 import { api, age } from '../api'
 import type { ContextView, WorkspaceView } from '../types'
-import { Btn, Dot, Empty, confirmAction, useNotices } from '../ui'
+import { RULES } from '../Rules'
+import { Btn, CreateBtn, Dot, Empty, confirmAction, useNotices } from '../ui'
 
 // WorkspacePane shows a workspace: its features and contexts.
 export function WorkspacePane(props: {
   ws: WorkspaceView
   contexts: ContextView[]
+  editRules: () => void
   newFeature: () => void
   openFeature: (name: string) => void
   onGone: () => void
@@ -15,7 +17,6 @@ export function WorkspacePane(props: {
   const features = ws.features ?? []
   const linked = ws.contexts ?? []
   const unlinked = props.contexts.map(c => c.name).filter(n => !linked.includes(n))
-  const rules = (ws.auto_approve ?? []).map(r => `${r.mode || 'write'}: ${(r.repos ?? []).join(', ')}`)
 
   return (
     <div className="pane scroll">
@@ -29,7 +30,6 @@ export function WorkspacePane(props: {
           {features.length ? <div className="sub">To delete this workspace, delete its features first.</div> : null}
         </div>
         <div className="actions">
-          <Btn kind="primary" onClick={props.newFeature}>New feature</Btn>
           <Btn kind="danger" disabled={features.length > 0} onClick={async () => {
             if (!await confirmAction(`Delete workspace ${ws.name}?`, 'Delete')) return
             if (await run(() => api.deleteWorkspace(ws.name), 'workspace deleted')) props.onGone()
@@ -56,6 +56,7 @@ export function WorkspacePane(props: {
             </tbody>
           </table>
         ) : <Empty>No features yet. A feature is a sandbox with its own clones of the repos you pick.</Empty>}
+        <CreateBtn onClick={props.newFeature}>New feature</CreateBtn>
       </section>
 
       <section>
@@ -74,7 +75,23 @@ export function WorkspacePane(props: {
           ) : null}
           {!linked.length && !unlinked.length ? <span className="dim">No contexts yet.</span> : null}
         </div>
-        {rules.length ? <div className="dim">Added without asking: {rules.join('; ')}</div> : null}
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h3>Request rules</h3>
+          <div className="actions"><Btn small onClick={props.editRules}>Edit rules</Btn></div>
+        </div>
+        <table className="rules">
+          <tbody>
+            {RULES.map(r => (
+              <tr key={r.key}>
+                <td className="nowrap">{r.title}</td>
+                <td>{ws.rules[r.key].length ? <span className="mono">{ws.rules[r.key].join(', ')}</span> : <span className="dim">None</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
     </div>
   )

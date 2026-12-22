@@ -79,6 +79,8 @@ a { color: var(--accent); }
 .pane-head h2 { margin: 0 0 2px; font-size: 18px; }
 .sub { color: var(--dim); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.create { margin: 10px 0 0; }
+.empty:has(+ .create) { padding: 6px 0 0; justify-content: flex-start; text-align: left; }
 section { margin: 14px 0; }
 .section-head { display: flex; justify-content: space-between; align-items: center; }
 h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; }
@@ -207,3 +209,8 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .request-log td { vertical-align: top; }
 .answer-approved { color: var(--ok-text); }
 .answer-denied, .answer-failed { color: var(--red); }
+
+.agents { max-width: 820px; }
+.agents input { flex: 1; min-width: 0; }
+.agents input.agent-name { flex: 0 0 160px; }
+.rules td:first-child { width: 190px; }

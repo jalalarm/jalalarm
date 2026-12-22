@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from './api'
 import { ApprovalsPane } from './Approvals'
+import { RulesForm } from './Rules'
 import { AddRepos, CreateFeature } from './CreateFeature'
 import { CreateWorkspace } from './CreateWorkspace'
 import { Breadcrumbs, crumbsOf, sameSel, savedSelection } from './nav'
@@ -91,15 +92,18 @@ export default function App() {
           : <ContextForm initial={c.settings} create={false} onCancel={() => select(back)} onSaved={() => leave(back)} />
       }
       case 'ws':
+      case 'ws-rules':
       case 'feature-new': {
         const name = sel.kind === 'feature-new' ? sel.ws : sel.name
         const w = workspaces.find(x => x.name === name)
         if (!w) return <Empty>Workspace {name} is gone.</Empty>
         const back: Selection = { kind: 'ws', name }
+        if (sel.kind === 'ws-rules') return <RulesForm ws={w} onCancel={() => select(back)} onDone={() => leave(back)} />
         if (sel.kind === 'feature-new') {
-          return <CreateFeature ws={name} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
+          return <CreateFeature ws={name} agents={snap.agents} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
         }
         return <WorkspacePane ws={w} contexts={contexts} onGone={() => leave({ kind: 'workspaces' })}
+          editRules={() => select({ kind: 'ws-rules', name })}
           newFeature={() => select({ kind: 'feature-new', ws: name })}
           openFeature={n => select({ kind: 'feature', name: n })} />
       }
@@ -123,11 +127,11 @@ export default function App() {
       case 'diff':
         return <DiffPane feature={name} />
       case 'session-new':
-        return <NewSession feature={name} existing={(f.sessions ?? []).map(s => s.name)} onCancel={() => select(back)}
+        return <NewSession feature={name} sandbox={f.agent} agents={snap.agents} existing={(f.sessions ?? []).map(s => s.name)} onCancel={() => select(back)}
           onDone={n => leave({ kind: 'session', feature: name, name: n })} />
       case 'window-new': {
         const session: Selection = { kind: 'session', feature: name, name: sel.session }
-        return <NewWindow feature={name} session={sel.session} onCancel={() => select(session)} onDone={() => leave(session)} />
+        return <NewWindow feature={name} sandbox={f.agent} agents={snap.agents} session={sel.session} onCancel={() => select(session)} onDone={() => leave(session)} />
       }
       case 'session':
         return <SessionPane feature={f} name={sel.name} session={(f.sessions ?? []).find(s => s.name === sel.name)}
