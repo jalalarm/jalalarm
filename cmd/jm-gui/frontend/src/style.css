@@ -186,8 +186,11 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .server.failed { border: 1px solid var(--warn-line); border-radius: 6px; margin-top: 6px; }
 .server-row, .login-line { display: flex; align-items: center; gap: 8px; }
 .login-line { margin-top: 5px; font-size: 12px; overflow-wrap: anywhere; user-select: text; }
-/* A long error wraps below; the login terminal always is below. */
+/* The name is on the left, the rest on the right. A long error wraps below;
+   the login terminal always is below. */
 .server.one-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.server.one-line .server-row { display: contents; }
+.server.one-line .server-row .mono { margin-right: auto; }
 .server.one-line .login-line { margin-top: 0; }
 .server.one-line .login-term { flex: 1 0 100%; min-width: 0; }
 .field .server-row input.server-host { flex: 2; width: auto; }
