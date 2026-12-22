@@ -202,9 +202,10 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 	return m.Attach(ctx, w, session, "")
 }
 
-// Resume restarts the windows of a session whose processes have exited
-// (or whose sandbox was stopped), then attaches. Claude windows reopen
-// their conversation with --resume.
+// Resume is for closed sessions: it restarts the windows whose processes
+// have exited (or whose sandbox was stopped), then attaches. Claude
+// windows reopen their conversation with --resume. A session with nothing
+// to restart is an error: attach to it instead.
 func (m *Manager) Resume(ctx context.Context, w *Workspace, session string, detach bool) error {
 	if err := validName("session", session); err != nil {
 		return err
@@ -246,10 +247,9 @@ func (m *Manager) Resume(ctx context.Context, w *Workspace, session string, deta
 	}
 	unlock()
 	if n == 0 {
-		m.logf("session %s is already running", session)
-	} else {
-		m.logf("resumed %d window(s) of session %s", n, session)
+		return fmt.Errorf("session %q is running, nothing to resume; attach with jm attach %s -w %s", session, session, w.Name)
 	}
+	m.logf("restarted %d exited window(s) of session %s", n, session)
 	if detach {
 		return nil
 	}

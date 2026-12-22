@@ -1056,11 +1056,15 @@ func (a *app) cmdResume() *cobra.Command {
 	var detach bool
 	c := &cobra.Command{
 		Use:   "resume <session> -w <ws>",
-		Short: "Restart the exited windows of a session, then attach",
-		Long: `Restart the windows of a session whose processes have exited, or whose
-sandbox was stopped, then attach. Claude windows reopen their own
-conversation (claude --resume <id>); other commands run again as they were
-started. Windows that are still running are left alone.`,
+		Short: "Reopen a closed session: restart its exited windows, then attach",
+		Long: `Reopen a closed session: one whose processes have exited, or whose sandbox
+was stopped (STATUS exited, or READY below total, in jm get session).
+Its exited windows are restarted, then you are attached. Claude windows
+reopen their own conversation (claude --resume <id>); other commands run
+again as they were started. Windows still running are left alone.
+
+For a session that is fully running there is nothing to resume: use
+jm attach.`,
 		Example: `  jm resume main -w feature/1
   jm resume main -w feature/1 -d`,
 		Args: needArgs("session name"),
@@ -1080,7 +1084,7 @@ func (a *app) cmdAttach() *cobra.Command {
 	var window string
 	c := &cobra.Command{
 		Use:   "attach <session> -w <ws>",
-		Short: "Attach your terminal to a running session",
+		Short: "Attach your terminal to a running session (closed: jm resume)",
 		Long: `Attach your terminal to a running session. Leave again with Ctrl-b d; the
 processes keep running. For a session that has exited, use jm resume.
 Sessions: jm get session -w <ws>.`,

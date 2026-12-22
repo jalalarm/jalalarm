@@ -38,7 +38,7 @@ Sessions and repos live inside a workspace, named with `-w`. There are no defaul
 | `jm link ctx <name> -w <ws>` / `jm unlink ctx <name> -w <ws>` | link or unlink a context |
 | `jm run <session> -w <ws> [-d] [--dir repo] -- <cmd>` | start a process as a new window of a session |
 | `jm attach <session> -w <ws> [--window n]` | attach to a session |
-| `jm resume <session> -w <ws> [-d]` | restart exited windows; claude reopens its own conversation |
+| `jm resume <session> -w <ws> [-d]` | reopen a closed session: restart exited windows (claude reopens its conversation), then attach |
 | `jm delete ws <name> [--force]` | delete a workspace (refuses unsaved work) |
 | `jm delete ctx <name>` | delete a context (refused while a workspace links it) |
 | `jm delete session <name> -w <ws>` / `jm delete repo <name> -w <ws>` | stop and forget a session / remove a repo |

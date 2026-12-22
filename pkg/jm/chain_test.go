@@ -572,7 +572,10 @@ func TestSessions(t *testing.T) {
 		t.Errorf("after resume: %+v", ss[0])
 	}
 	se.calls = nil
-	must(m.Resume(ctx, w, "main", true)) // nothing to restart
+	err = m.Resume(ctx, w, "main", true) // running: nothing to restart
+	if err == nil || !strings.Contains(err.Error(), "jm attach main") {
+		t.Errorf("resume of a running session: %v", err)
+	}
 	if strings.Contains(strings.Join(se.calls, "\n"), "new-") {
 		t.Errorf("resume restarted a running window: %v", se.calls)
 	}
