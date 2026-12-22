@@ -14,7 +14,7 @@ import (
 // Security model for host-side git:
 //   - The host never runs git inside a feature clone after creating it:
 //     the agent controls its .git/config and hooks, which could run code on
-//     the host. Status, diff and sync run inside the sandbox instead.
+//     the host. Status, diff and fetch run inside the sandbox instead.
 //   - The only host access to a clone is `git fetch <clone>` from a
 //     host-owned bare repo (out/), which runs upload-pack and ignores the
 //     clone's hooks.
@@ -419,9 +419,9 @@ true`
 	return []string{"sh", "-c", script, "sh", m.sandboxPath(ft, e), e.Name, base, c}
 }
 
-// Sync brings the latest upstream commits into a feature's write repos, or
-// only those named by folder. It returns the full paths of the synced ones.
-func (m *Manager) Sync(ctx context.Context, ft *Feature, names []string) ([]string, error) {
+// Fetch brings the latest upstream commits into a feature's write repos, or
+// only those named by folder. It returns the full paths of the fetched ones.
+func (m *Manager) Fetch(ctx context.Context, ft *Feature, names []string) ([]string, error) {
 	if len(names) == 0 {
 		for _, n := range sortedRepoNames(ft) {
 			if ft.Repos[n].Mode == "write" {
@@ -429,20 +429,20 @@ func (m *Manager) Sync(ctx context.Context, ft *Feature, names []string) ([]stri
 			}
 		}
 	}
-	var synced []string
+	var fetched []string
 	for _, n := range names {
-		if err := m.SyncRepo(ctx, ft, n); err != nil {
-			return synced, fmt.Errorf("%s: %w", n, err)
+		if err := m.FetchRepo(ctx, ft, n); err != nil {
+			return fetched, fmt.Errorf("%s: %w", n, err)
 		}
-		synced = append(synced, ft.Repos[n].Source.String())
+		fetched = append(fetched, ft.Repos[n].Source.String())
 	}
-	return synced, nil
+	return fetched, nil
 }
 
-// SyncRepo refreshes the source and fetches it into the clone's origin/*.
+// FetchRepo refreshes the source and fetches it into the clone's origin/*.
 // The host writes a bundle to the read-only feed mount; the fetch itself
 // runs inside the sandbox.
-func (m *Manager) SyncRepo(ctx context.Context, ft *Feature, name string) error {
+func (m *Manager) FetchRepo(ctx context.Context, ft *Feature, name string) error {
 	e, ok := ft.Repos[name]
 	if !ok {
 		return fmt.Errorf("%s has no repo %q", ft.Name, name)
@@ -465,7 +465,7 @@ func (m *Manager) SyncRepo(ctx context.Context, ft *Feature, name string) error 
 	}
 	if _, err := m.git(ctx, env, "-C", from, "bundle", "create", "--quiet", bundle, "--branches"); err != nil {
 		if strings.Contains(err.Error(), "empty bundle") {
-			return nil // the source has no commits yet: nothing to sync
+			return nil // the source has no commits yet: nothing to fetch
 		}
 		return err
 	}

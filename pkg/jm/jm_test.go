@@ -318,16 +318,16 @@ func TestFeatureLifecycle(t *testing.T) {
 		t.Errorf("second push: %+v", res[0])
 	}
 
-	// Sync: new upstream commit shows up in origin/main inside the clone.
+	// Fetch: new upstream commit shows up in origin/main inside the clone.
 	os.WriteFile(filepath.Join(src, "up.txt"), []byte("u"), 0o644)
 	run(t, src, "git", "checkout", "-q", "main")
 	run(t, src, "git", "add", ".")
 	run(t, src, "git", "commit", "-q", "-m", "upstream")
-	if err := m.SyncRepo(ctx, w, "api"); err != nil {
+	if err := m.FetchRepo(ctx, w, "api"); err != nil {
 		t.Fatal(err)
 	}
 	if got := run(t, clone, "git", "log", "-1", "--format=%s", "origin/main"); got != "upstream" {
-		t.Errorf("origin/main after sync: %q", got)
+		t.Errorf("origin/main after fetch: %q", got)
 	}
 
 	// Read-only reference.
@@ -446,7 +446,7 @@ func TestMCPServer(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	if strings.Join(names, ",") != "download,feature_info,list_repos,request_repo,request_status,search_packages,sync_repo" {
+	if strings.Join(names, ",") != "download,feature_info,fetch_repo,list_repos,request_repo,request_status,search_packages" {
 		t.Errorf("tools: %v", names)
 	}
 	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "feature_info", Arguments: map[string]any{}})

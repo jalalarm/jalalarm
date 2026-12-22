@@ -3,7 +3,7 @@
 // Package e2e runs the whole jm chain against real Docker Sandboxes:
 // context → workspace → feature → sessions → agent requests over MCP (approved in jm mcp)
 // → file requests (auto-approved) → commits in the sandbox → status/diff
-// → push with PRs → sync → terminate → rm.
+// → push with PRs → fetch → terminate → rm.
 //
 // A local git server stands in for github.com/acme and a fake gh records
 // PR calls, so nothing leaves the machine. Requires `sbx login` and
@@ -342,14 +342,14 @@ echo wip > api/wip.txt`, wsDir)
 	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ft, "pr create --repo acme/billing", "pr edit")
 	mustRow(t, e.jm("get", "repo", "-f", ft), "github.com/acme/api", "write", ft, "1", "0", "yes")
 
-	// --- upstream moves; sync brings it into origin/main inside the sandbox
+	// --- upstream moves; fetch brings it into origin/main inside the sandbox
 	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")
 	testutil.Git(t, apiWork, "add", ".")
 	testutil.Git(t, apiWork, "commit", "-q", "-m", "upstream change")
 	testutil.Git(t, apiWork, "push", "-q", "origin", "main")
-	e.jm("sync", "-f", ft, "github.com/acme/api")
+	e.jm("fetch", "-f", ft, "github.com/acme/api")
 	got = inside(t, sb, `git -C "$1/api" log -1 --format=%s origin/main`, wsDir)
-	mustContain(t, "sync", got, "upstream change")
+	mustContain(t, "fetch", got, "upstream change")
 
 	// --- Claude token: jm run passes the setup-token to a command named claude.
 	// A stand-in "claude" script keeps the window open so its env can be read.

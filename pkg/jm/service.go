@@ -220,7 +220,7 @@ type PushParams struct {
 	ForcePush bool     `json:"force_push"`
 }
 
-type SyncParams struct {
+type FetchParams struct {
 	Feature string   `json:"feature"`
 	Repos   []string `json:"repos"`
 }
@@ -535,14 +535,14 @@ func (s *Service) Push(ctx context.Context, p PushParams) ([]PushResultView, err
 	return out, err
 }
 
-// Sync refreshes origin/* of a feature's write repos, or only of those named,
+// Fetch refreshes origin/* of a feature's write repos, or only of those named,
 // and returns their full paths.
-func (s *Service) Sync(ctx context.Context, p SyncParams) ([]string, error) {
+func (s *Service) Fetch(ctx context.Context, p FetchParams) ([]string, error) {
 	ft, err := s.load(p.Feature)
 	if err != nil {
 		return nil, err
 	}
-	return s.M.Sync(ctx, ft, p.Repos)
+	return s.M.Fetch(ctx, ft, p.Repos)
 }
 
 // AgentsParams are the agents to offer.
@@ -786,7 +786,7 @@ func (s *Service) Handlers() map[string]Handler {
 		"RepoStatus":        handler(s.RepoStatus),
 		"Diff":              handler(s.Diff),
 		"Push":              handler(s.Push),
-		"Sync":              handler(s.Sync),
+		"Fetch":             handler(s.Fetch),
 		"Run":               handler(s.Run),
 		"Resume":            handler(s.Resume),
 		"DeleteSession":     handler(s.DeleteSession),

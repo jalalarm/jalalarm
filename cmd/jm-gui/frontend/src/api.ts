@@ -31,7 +31,7 @@ export const api = {
   diff: (feature: string) => call<string>('Diff', { feature }),
   push: (p: { feature: string; repos: string[]; pr: boolean; upstream: boolean; force: boolean; force_push: boolean }) =>
     call<PushResult[] | null>('Push', p),
-  sync: (feature: string, repos: string[]) => call<string[] | null>('Sync', { feature, repos }),
+  fetch: (feature: string, repos: string[]) => call<string[] | null>('Fetch', { feature, repos }),
   run: (feature: string, session: string, argv: string[], dir = '') => call('Run', { feature, session, argv, dir }),
   resume: (feature: string, session: string) => call('Resume', { feature, session }),
   deleteSession: (feature: string, session: string) => call('DeleteSession', { feature, session }),

@@ -69,7 +69,7 @@
       { name: 'lib-auth', mode: 'read', source: 'github.com/acme/lib-auth', branch: '', commits: 0, uncommitted: 0, pushed: true },
     ],
     ContextRepos: { failed: [], repos: [{ full_name: 'web', source: '/Users/me/code/web', description: 'local: /Users/me/code/web' }, { full_name: 'acme/api', source: 'github.com/acme/api', description: 'Public API' }, { full_name: 'acme/billing', source: 'github.com/acme/billing', description: 'Invoices and payments' }] },
-    Sync: ['github.com/acme/api', '/Users/me/code/web'],
+    Fetch: ['github.com/acme/api', '/Users/me/code/web'],
     Diff: 'diff --git a/api/login.go b/api/login.go\nindex 1..2 100644\n--- a/api/login.go\n+++ b/api/login.go\n@@ -1,3 +1,4 @@\n package api\n-func Login() {}\n+func Login(user string) error {\n+\treturn nil\n+}\n',
   }
   // Changes to the sample data, so pages can be tried from start to end. They

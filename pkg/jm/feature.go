@@ -101,11 +101,11 @@ func (m *Manager) sandboxName(slug string) string {
 func (m *Manager) FeatureDir(slug string) string { return m.Home.Path("ws", slug) }
 func (m *Manager) metaPath(slug string) string   { return m.Home.Path("ws-meta", slug+".yaml") }
 
-// metaDir holds per-feature host-only data: push repos (out/) and sync bundles (feed/).
+// metaDir holds per-feature host-only data: push repos (out/) and fetch bundles (feed/).
 func (m *Manager) metaDir(slug string) string { return m.Home.Path("ws-meta", slug) }
 func (m *Manager) feedDir(slug string) string { return filepath.Join(m.metaDir(slug), "feed") }
 
-// FeedMount is where sync bundles appear inside the sandbox.
+// FeedMount is where fetch bundles appear inside the sandbox.
 const FeedMount = "/jm/feed"
 
 func (m *Manager) validateFeatureName(ctx context.Context, name string) error {

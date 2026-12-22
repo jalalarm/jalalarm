@@ -81,7 +81,7 @@ func TestRemoteChain(t *testing.T) {
 	gs2 := filepath.Join(m.FeatureDir(w2.Slug), "api")
 	testutil.Git(t, gs2, "rev-parse", "HEAD")
 
-	// Upstream moves; sync refreshes the mirror and origin/main in the clone.
+	// Upstream moves; fetch refreshes the mirror and origin/main in the clone.
 	work := gs.AddRepo(t, "acme/other") // unrelated, just to have a work dir helper
 	_ = work
 	up := filepath.Join(t.TempDir(), "up")
@@ -90,11 +90,11 @@ func TestRemoteChain(t *testing.T) {
 	testutil.Git(t, up, "add", ".")
 	testutil.Git(t, up, "commit", "-q", "-m", "upstream")
 	testutil.Git(t, up, "push", "-q", "origin", "main")
-	if err := m.SyncRepo(ctx, w, "api"); err != nil {
+	if err := m.FetchRepo(ctx, w, "api"); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, clone, "log", "-1", "--format=%s", "origin/main"); got != "upstream" {
-		t.Errorf("origin/main after sync: %q", got)
+		t.Errorf("origin/main after fetch: %q", got)
 	}
 }
 
@@ -298,8 +298,8 @@ func TestEmptyRepo(t *testing.T) {
 	if sts[0].Err != nil || sts[0].Branch != "start" || sts[0].Ahead != 0 {
 		t.Fatalf("status of empty repo: %+v", sts[0])
 	}
-	if err := m.SyncRepo(ctx, w, "empty"); err != nil {
-		t.Errorf("sync of empty source: %v", err)
+	if err := m.FetchRepo(ctx, w, "empty"); err != nil {
+		t.Errorf("fetch of empty source: %v", err)
 	}
 	clone := filepath.Join(m.FeatureDir(w.Slug), "empty")
 	testutil.WriteFile(t, filepath.Join(clone, "main.go"), "package main\n")

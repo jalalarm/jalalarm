@@ -210,11 +210,11 @@ type requestStatusIn struct {
 	ID string `json:"id" jsonschema:"id returned by request_repo"`
 }
 
-type syncRepoIn struct {
+type fetchRepoIn struct {
 	Repo string `json:"repo" jsonschema:"repo folder name in the feature"`
 }
 
-type syncRepoOut struct {
+type fetchRepoOut struct {
 	Message string `json:"message"`
 }
 
@@ -355,16 +355,16 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			return nil, res, err
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "sync_repo", Description: "Fetch the latest upstream branches into origin/* of a feature repo, so you can rebase."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in syncRepoIn) (*mcp.CallToolResult, syncRepoOut, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "fetch_repo", Description: "Fetch the latest upstream branches into origin/* of a feature repo, so you can rebase."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in fetchRepoIn) (*mcp.CallToolResult, fetchRepoOut, error) {
 			ft, err := load()
 			if err != nil {
-				return nil, syncRepoOut{}, err
+				return nil, fetchRepoOut{}, err
 			}
-			if err := m.SyncRepo(ctx, ft, in.Repo); err != nil {
-				return nil, syncRepoOut{Message: "sync failed: " + firstLine(err.Error())}, nil
+			if err := m.FetchRepo(ctx, ft, in.Repo); err != nil {
+				return nil, fetchRepoOut{Message: "fetch failed: " + firstLine(err.Error())}, nil
 			}
-			return nil, syncRepoOut{Message: "origin/* of " + in.Repo + " is up to date"}, nil
+			return nil, fetchRepoOut{Message: "origin/* of " + in.Repo + " is up to date"}, nil
 		})
 	return s
 }

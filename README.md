@@ -66,7 +66,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | `jm delete repo <repo>... -f <feature> [--force]` | delete a feature's clones (refuses unsaved work) |
 | `jm diff -f <feature>` | diff across all repos |
 | `jm push -f <feature> [repo...] [--pr] [--upstream]` | push the feature's branch back to each repo's source, all or nothing |
-| `jm sync -f <feature> [repo...]` | refresh `origin/*` inside the sandbox |
+| `jm fetch -f <feature> [repo...]` | refresh `origin/*` inside the sandbox |
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
 | `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
 | `jm init [dir]` / `jm cache prune` | create a `.jalalarm/` home in a folder / remove unused mirrors |
@@ -137,7 +137,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
   ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/
   ws-meta/<slug>.yaml       feature metadata (outside the mount)
   ws-meta/<slug>/out/       host-owned repos used for pushing
-  ws-meta/<slug>/feed/      sync bundles, mounted read-only at /jm/feed
+  ws-meta/<slug>/feed/      fetch bundles, mounted read-only at /jm/feed
   requests/<slug>/<id>.yaml approval queue (outside the mount)
   run/                      mcp lock, port, token
 ```
@@ -148,7 +148,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 
 - **Credentials stay on the host.** The sandbox gets no ssh keys, git credentials or host env. `jm create feature` refuses to run while sbx would forward the host ssh-agent.
 - **Claude auth:** the one deliberate exception is the `claude setup-token` token (`jm auth claude`). It's stored in `<home>/run` (0600) and passed to `claude` processes as `CLAUDE_CODE_OAUTH_TOKEN` over stdin, never on a host command line. The agent can read it, because sbx's proxy doesn't intercept api.anthropic.com. It only allows inference and is revocable. To keep the credential out of the sandbox entirely, use `jm auth claude --api-key`, which stores the key in sbx secrets for the proxy to inject.
-- **The host never runs git inside a feature's clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and sync run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
+- **The host never runs git inside a feature's clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and fetch run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
 - **Agent requests accept names only**, never URLs or paths, and are checked against what the workspace's contexts offer. Approvals are stored outside the mount, so an agent can't approve itself.
 
 ## GUI
@@ -159,7 +159,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Pages:** every page has a breadcrumb back to its workspace or context. Forms (new workspace, feature, session, context, push, …) are pages too; only yes/no confirmations pop up.
 - **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches. To copy, hold Option (Shift on Linux) and drag, then press ⌘C (Ctrl+Shift+C).
 - **Workspaces:** features, link/unlink contexts, new feature.
-- **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), sync, new session.
+- **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), fetch, new session.
 - **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
 - **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
 - **Settings:** light, dark or system colors, the agent tool server, the Claude token and the activity log.
@@ -197,5 +197,5 @@ The e2e test (`e2e/e2e_test.go`) runs this chain:
 3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
 4. a request that a context rule auto-approves as a read-only reference
 5. commits in two repos inside the sandbox, then status/diff, then a push that is refused because one repo is dirty, then `push --pr` with linked PRs
-6. an upstream change → `jm sync`
+6. an upstream change → `jm fetch`
 7. `delete session` → `delete feature` → `delete ws`, and the sandbox and folder are gone

@@ -76,10 +76,10 @@ func TestServiceOverRPC(t *testing.T) {
 	if ft.Name != "gui/1" || ft.Workspace != "gui" || ft.State != StateRunning || len(ft.Repos) != 2 || ft.Repos[1].Source != local {
 		t.Errorf("feature view: %+v", ft)
 	}
-	var synced []string
-	call("Sync", SyncParams{Feature: "gui/1"}, &synced)
-	if strings.Join(synced, ",") != "github.com/acme/api,"+local {
-		t.Errorf("sync: %+v", synced)
+	var fetched []string
+	call("Fetch", FetchParams{Feature: "gui/1"}, &fetched)
+	if strings.Join(fetched, ",") != "github.com/acme/api,"+local {
+		t.Errorf("fetch: %+v", fetched)
 	}
 	if snap.Contexts[0].Name != "loc" || snap.Contexts[0].Items[0] != (ContextItem{"local", snap.Contexts[0].Settings.Local[0]}) {
 		t.Errorf("context view: %+v", snap.Contexts[0])

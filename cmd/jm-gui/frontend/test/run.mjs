@@ -471,7 +471,7 @@ await check('servers: include archived repos of all', { kind: 'ctx-edit', name: 
 
 for (const [page, labels] of [
   [{ kind: 'workspaces' }, ['New workspace']], [{ kind: 'contexts' }, ['New context']],
-  [{ kind: 'ws', name: 'shop' }, ['New feature']], [{ kind: 'feature', name: 'feature/login' }, ['New session', 'Add repos,Refresh,Diff,Sync,Push']],
+  [{ kind: 'ws', name: 'shop' }, ['New feature']], [{ kind: 'feature', name: 'feature/login' }, ['New session', 'Add repos,Refresh,Diff,Fetch,Push']],
 ]) await check('create buttons are below their table: ' + labels.join(', '), page, async p => {
   const got = [...p.d.querySelectorAll('.main table:not(.rules) + .create')].map(e => [...e.querySelectorAll('button')].map(b => b.textContent.trim()).join())
   expect(got.join() === labels.join(), 'below a table: ' + got)
@@ -607,11 +607,11 @@ await check('settings: light, dark or system colors', { kind: 'settings' }, asyn
   expect(shown() === 'dark' && saved() === 'system', 'system: ' + shown() + ' ' + saved())
 })
 
-await check('feature: sync', { kind: 'feature', name: 'feature/login' }, async p => {
-  await p.click('Sync')
-  const c = p.calls.find(c => c.method === 'Sync')
-  expect(c && c.params.feature === 'feature/login' && c.params.repos.length === 0, 'Sync ' + JSON.stringify(c))
-  has(p.text('.notices'), 'synced github.com/acme/api')
+await check('feature: fetch', { kind: 'feature', name: 'feature/login' }, async p => {
+  await p.click('Fetch')
+  const c = p.calls.find(c => c.method === 'Fetch')
+  expect(c && c.params.feature === 'feature/login' && c.params.repos.length === 0, 'Fetch ' + JSON.stringify(c))
+  has(p.text('.notices'), 'fetched github.com/acme/api')
 })
 
 await check('selection saved by a version with hosts', { kind: 'host', host: 'local' }, async p => {

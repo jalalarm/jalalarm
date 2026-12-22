@@ -10,7 +10,7 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 
 ## Git
 
-- The host never runs git inside a feature's clone once an agent could have changed it: its config and hooks could run code. Status, diff and sync run in the sandbox.
+- The host never runs git inside a feature's clone once an agent could have changed it: its config and hooks could run code. Status, diff and fetch run in the sandbox.
 - A push first fetches the branch into a repo owned by the host, then pushes from there.
 - Remotes use only SSH and HTTPS. Clones share no files with mirrors or local repos.
 
@@ -27,7 +27,7 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 
 ## Files
 
-- The feature's folder is the only writable mount. Docs and sync data are read-only.
+- The feature's folder is the only writable mount. Docs and fetch data are read-only.
 - Paths inside the `jm` home and symlinked folders are refused as local repos, at any depth.
 - Files the host writes into a feature's folder replace symlinks instead of following them.
 

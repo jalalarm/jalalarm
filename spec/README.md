@@ -4,7 +4,7 @@ What `jm` must do, by area. These files state the current requirements, not plan
 
 | File | Covers |
 |---|---|
-| [core.md](core.md) | Objects and how they relate, repos, sync, push, agent requests, files on disk |
+| [core.md](core.md) | Objects and how they relate, repos, fetch, push, agent requests, files on disk |
 | [servers.md](servers.md) | Company GitLab and GitHub servers: setup, login, listing, cloning |
 | [cli.md](cli.md) | Command structure and rules |
 | [ui.md](ui.md) | The desktop app: navigation, pages, forms |

@@ -48,7 +48,7 @@ func TestParseServer(t *testing.T) {
 const companyRepos = `[{"path_with_namespace":"team/api","description":"API"},{"path_with_namespace":"mobile/api"},{"path_with_namespace":"team/web","description":"Site"},{"path_with_namespace":"team/old","archived":true}]`
 
 // TestCompanyGitLab: with only an address and glab's login, jm lists, clones,
-// syncs, pushes and opens merge requests on a private server.
+// fetches, pushes and opens merge requests on a private server.
 func TestCompanyGitLab(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)

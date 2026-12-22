@@ -1346,7 +1346,7 @@ Sessions: jm get session -f <feature>.`,
 	return c
 }
 
-// ---------- diff / push / sync
+// ---------- diff / push / fetch
 
 func (a *app) cmdDiff() *cobra.Command {
 	return &cobra.Command{
@@ -1436,16 +1436,16 @@ each linking the others.`,
 	return c
 }
 
-func (a *app) cmdSync() *cobra.Command {
+func (a *app) cmdFetch() *cobra.Command {
 	return &cobra.Command{
-		Use:   "sync -f <feature> [repo...]",
+		Use:   "fetch -f <feature> [repo...]",
 		Short: "Bring the latest upstream commits into the feature's repos",
 		Long: `Fetch the latest commits of each repo's source and hand them to the sandbox,
 where they appear as origin/* (the sandbox itself has no git credentials).
 Your branch is not changed: merge or rebase inside the sandbox. Repos are
 given by full path; without any, all are fetched.`,
-		Example: `  jm sync -f feature/1
-  jm sync -f feature/1 github.com/acme/api`,
+		Example: `  jm fetch -f feature/1
+  jm fetch -f feature/1 github.com/acme/api`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, ft, err := a.loadFeature(cmd)
 			if err != nil {
@@ -1455,9 +1455,9 @@ given by full path; without any, all are fetched.`,
 			if err != nil {
 				return err
 			}
-			synced, err := m.Sync(cmd.Context(), ft, names)
-			for _, r := range synced {
-				fmt.Println("synced", r)
+			fetched, err := m.Fetch(cmd.Context(), ft, names)
+			for _, r := range fetched {
+				fmt.Println("fetched", r)
 			}
 			return err
 		},

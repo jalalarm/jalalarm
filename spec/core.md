@@ -33,9 +33,9 @@ A workspace with features and a context that is linked can't be deleted.
 - Remote repos are cloned through one mirror per repo, shared by features and refreshed at most every 10 minutes.
 - Cloning never changes the user's local repo, and its uncommitted work is not copied.
 
-## Sync, push, delete
+## Fetch, push, delete
 
-- **Sync** brings new upstream commits into the clone as `origin/*`. It never merges.
+- **Fetch** brings new upstream commits into the clone as `origin/*`. It never merges.
 - **Push** happens only when the user asks. It covers all of the feature's write repos or the ones named, and stops before pushing anything if one of them has uncommitted files, unless forced.
 - Push sends a remote repo's branch to its server, and a local repo's branch into that local repo or, on request, to its `origin`.
 - Push can open one pull or merge request per remote repo, linked to each other.

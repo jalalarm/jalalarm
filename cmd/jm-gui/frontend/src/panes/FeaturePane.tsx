@@ -125,9 +125,9 @@ export function FeaturePane(props: {
           <Btn onClick={props.diff} disabled={ft.state !== 'running'}>Diff</Btn>
           <Btn disabled={!writable.length} title="Bring each repo's latest branches into the sandbox (merge them yourself there)"
             onClick={() => run(async () => {
-              const synced = await api.sync(ft.name, picked.filter(p => writable.includes(p)))
-              if (synced?.length) notify(`synced ${synced.join(', ')}; merge origin/<default branch> in the sandbox`)
-            }).then(after)}>Sync</Btn>
+              const fetched = await api.fetch(ft.name, picked.filter(p => writable.includes(p)))
+              if (fetched?.length) notify(`fetched ${fetched.join(', ')}; merge origin/<default branch> in the sandbox`)
+            }).then(after)}>Fetch</Btn>
           <Btn kind="primary" disabled={!writable.length} onClick={() => props.push(picked)}>
             Push{picked.length ? ` ${picked.length}` : ''}
           </Btn>
