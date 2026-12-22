@@ -289,14 +289,33 @@ func TestFullChain(t *testing.T) {
 	got = inside(t, sb, `sh /tmp/mcp.sh request_repo '{"repo":"https://evil.example/x.git","reason":"x"}'`)
 	mustContain(t, "URL request", got, `"status":"failed"`)
 
-	// --- file-based request, auto-approved read-only by the context rule
-	inside(t, sb, `mkdir -p "$1/.jalalarm/requests" && printf 'repo: docs-site\nmode: read\nreason: style guide\n' > "$1/.jalalarm/requests/docs.yaml"`, wsDir)
-	waitFor(t, 60*time.Second, "file request", func() bool {
-		_, err := os.Stat(filepath.Join(wsDir, "_ref", "docs-site", "src.txt"))
-		return err == nil
+	// --- private packages: downloaded on the host once the user allows it
+	glab := "#!/bin/sh\ncase \"$*\" in\n*'--method GET groups?'*) echo '[{\"full_path\":\"team\"}]' ;;\n*'groups/team/packages?'*'package_name=tool'*) echo '[{\"id\":3,\"name\":\"tool\",\"version\":\"1\",\"package_type\":\"generic\",\"project_id\":7,\"project_path\":\"team/tool\"}]' ;;\n*'projects/7/packages/3/package_files'*) echo '[{\"file_name\":\"tool.bin\",\"size\":13}]' ;;\n*'api --hostname gl.company.test projects?'*) echo '[]' ;;\n*'--method GET projects/7/packages/generic/tool/1/tool.bin') printf 'private-tool\\001' ;;\n*) echo 'glab: 404 Not found' >&2; exit 1 ;;\nesac\n"
+	if err := os.WriteFile(filepath.Join(ghBin, "glab"), []byte(glab), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.jm("set", "ctx", "org", "--server", "gl.company.test", "--type", "gitlab")
+	got = inside(t, sb, `sh /tmp/mcp.sh search_packages '{"packages":[{"name":"tool"}]}'`)
+	mustContain(t, "search_packages", got, "https://gl.company.test/api/v4/projects/7/packages/generic/tool/1/tool.bin")
+	go func() {
+		o, err := exec.Command("sbx", "exec", sb, "sh", "/tmp/mcp.sh", "download",
+			`{"urls":["https://gl.company.test/api/v4/projects/7/packages/generic/tool/1/tool.bin","https://gl.company.test/api/v4/user"],"reason":"tests need the tool"}`).CombinedOutput()
+		resc <- result{string(o), err}
+	}()
+	waitFor(t, 40*time.Second, "packages prompt", func() bool {
+		return strings.Contains(mcpOut.String(), "download packages from gl.company.test (tool.bin)")
 	})
-	got = inside(t, sb, `cat "$1"/.jalalarm/requests/results/*.txt; (touch "$1/_ref/docs-site/x" 2>/dev/null && echo ref-writable || echo ref-ro)`, wsDir)
-	mustContain(t, "request result", got, "status: approved", "ref-ro")
+	io.WriteString(answers, "y\n")
+	r = <-resc
+	mustContain(t, "download", r.out, `"status":"downloaded"`, "/jm/feed/downloads/", "not a package download")
+	got = inside(t, sb, `f=$(ls /jm/feed/downloads/*/tool.bin); od -c "$f" | head -1; (echo x > "$f") 2>/dev/null && echo writable || echo read-only; grep -c "no login for gl.company.test" "$1/CLAUDE.md"`, wsDir)
+	mustContain(t, "downloaded file", got, "p   r   i   v   a   t   e", "001", "read-only", "1")
+
+	// --- a request the context rule approves, read-only
+	got = inside(t, sb, `sh /tmp/mcp.sh request_repo '{"repo":"docs-site","mode":"read","reason":"style guide"}'`)
+	mustContain(t, "auto-approved request", got, `"status":"approved"`, "_ref/docs-site")
+	got = inside(t, sb, `(touch "$1/_ref/docs-site/x" 2>/dev/null && echo ref-writable || echo ref-ro); test -f "$1/_ref/docs-site/src.txt" && echo there`, wsDir)
+	mustContain(t, "read-only reference", got, "ref-ro", "there")
 
 	// --- the agent works in two repos
 	inside(t, sb, `set -e; cd "$1"

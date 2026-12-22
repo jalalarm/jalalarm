@@ -4,18 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Request statuses.
@@ -26,10 +21,17 @@ const (
 	ReqFailed   = "failed"
 )
 
-// Request is an agent's request for a repo. Stored in <home>/requests/<slug>/,
+// Kinds of requests. Without one it is for a repo.
+const (
+	KindPackages = "packages" // to download packages from the server in Repo
+	KindDownload = "download" // only in the log: files that were downloaded
+)
+
+// Request is an agent's request for a repo or for packages. Stored in <home>/requests/<slug>/,
 // outside the mount, so the agent cannot approve itself.
 type Request struct {
 	ID      string    `yaml:"id" json:"id"`
+	Kind    string    `yaml:"kind,omitempty" json:"kind"`
 	Feature string    `yaml:"feature" json:"feature"`
 	OldWS   string    `yaml:"ws,omitempty" json:"-"` // the feature, in files of an older jm
 	Slug    string    `yaml:"slug" json:"slug"`
@@ -37,13 +39,13 @@ type Request struct {
 	Ref     string    `yaml:"ref" json:"ref"`   // as the agent asked
 	Mode    string    `yaml:"mode" json:"mode"`
 	Reason  string    `yaml:"reason,omitempty" json:"reason"`
-	Via     string    `yaml:"via" json:"via"` // mcp | file
 	Status  string    `yaml:"status" json:"status"`
 	Created time.Time `yaml:"created" json:"created"`
 	Decided time.Time `yaml:"decided,omitempty" json:"decided"`
 	Auto    bool      `yaml:"auto,omitempty" json:"auto"`
 	Path    string    `yaml:"path,omitempty" json:"path"`
 	Error   string    `yaml:"error,omitempty" json:"error"`
+	Files   []string  `yaml:"files,omitempty" json:"files"` // of packages, as API paths
 }
 
 func (m *Manager) reqPath(slug, id string) string { return m.Home.Path("requests", slug, id+".yaml") }
@@ -171,7 +173,7 @@ func (m *Manager) autoApproved(ws *Workspace, ctxs []*Context, src RepoSource, m
 
 // SubmitRequest validates an agent request. If a rule approves it, the repo
 // is added at once; otherwise it is queued as pending.
-func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, reason, via string) (*Request, error) {
+func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, reason string) (*Request, error) {
 	if mode == "" {
 		mode = "write"
 	}
@@ -190,12 +192,9 @@ func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, rea
 	if err != nil {
 		return nil, err
 	}
-	if len(reason) > 500 {
-		reason = reason[:500]
-	}
 	r := &Request{
 		ID: newID(), Feature: ft.Name, Slug: ft.Slug, Repo: src.String(), Ref: ref, Mode: mode,
-		Reason: oneLine(reason), Via: via, Status: ReqPending, Created: time.Now().UTC(),
+		Reason: shortReason(reason), Status: ReqPending, Created: time.Now().UTC(),
 	}
 	// Already there?
 	for _, e := range ft.Repos {
@@ -225,6 +224,12 @@ func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
 	r.Decided = time.Now().UTC()
 	if mode == "" {
 		r.Status = ReqDenied
+	} else if r.Kind == KindPackages {
+		if err := m.allowPackages(r); err != nil {
+			r.Status, r.Error = ReqFailed, err.Error()
+		} else {
+			r.Status = ReqApproved
+		}
 	} else {
 		ref := r.Repo // exactly the repo the user saw
 		if strings.HasPrefix(ref, "/") {
@@ -241,7 +246,6 @@ func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
 			r.Status, r.Mode, r.Path = ReqApproved, mode, filepath.Join(m.FeatureDir(ft.Slug), e.Rel())
 		}
 	}
-	m.writeResultFile(r)
 	return m.saveRequest(r)
 }
 
@@ -262,99 +266,6 @@ func (m *Manager) sameLocal(ft *Feature, r *Request) error {
 	return err
 }
 
-// writeResultFile tells file-based requesters what happened.
-func (m *Manager) writeResultFile(r *Request) {
-	if r.Via != "file" {
-		return
-	}
-	dir := filepath.Join(m.FeatureDir(r.Slug), HomeDirName, "requests", "results")
-	if !realDir(filepath.Join(m.FeatureDir(r.Slug), HomeDirName, "requests")) {
-		return
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil || !realDir(dir) {
-		return
-	}
-	msg := fmt.Sprintf("repo: %s\nstatus: %s\n", r.Repo, r.Status)
-	if r.Path != "" {
-		msg += "path: " + r.Path + "\n"
-	}
-	if r.Error != "" {
-		msg += "error: " + oneLine(r.Error) + "\n"
-	}
-	_ = writeFileAtomic(filepath.Join(dir, safeFileName(r.Ref)+".txt"), []byte(msg), 0o644)
-}
-
-// ImportFileRequests turns request files written by the agent into queued
-// requests. The folder is agent-controlled, so symlinks and big files are
-// ignored, and files are opened without following links.
-func (m *Manager) ImportFileRequests(ctx context.Context, ft *Feature) []*Request {
-	dir := filepath.Join(m.FeatureDir(ft.Slug), HomeDirName, "requests")
-	if !realDir(filepath.Join(m.FeatureDir(ft.Slug), HomeDirName)) || !realDir(dir) {
-		return nil
-	}
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []*Request
-	for _, e := range ents {
-		n := e.Name()
-		if !e.Type().IsRegular() || strings.HasPrefix(n, ".") || !(strings.HasSuffix(n, ".yaml") || strings.HasSuffix(n, ".yml") || strings.HasSuffix(n, ".md")) {
-			continue
-		}
-		p := filepath.Join(dir, n)
-		b, err := readNoFollow(p, 4096)
-		_ = os.Remove(p)
-		if err != nil {
-			continue
-		}
-		var spec struct {
-			Repo   string `yaml:"repo"`
-			Mode   string `yaml:"mode"`
-			Reason string `yaml:"reason"`
-		}
-		if err := yaml.Unmarshal(b, &spec); err != nil || spec.Repo == "" {
-			m.writeResultFile(&Request{Slug: ft.Slug, Ref: strings.TrimSuffix(n, filepath.Ext(n)), Via: "file", Repo: n, Status: ReqFailed, Error: "could not read: want repo/mode/reason YAML"})
-			continue
-		}
-		r, err := m.SubmitRequest(ctx, ft, spec.Repo, spec.Mode, spec.Reason, "file")
-		if err != nil {
-			m.writeResultFile(&Request{Slug: ft.Slug, Ref: spec.Repo, Via: "file", Repo: spec.Repo, Status: ReqFailed, Error: err.Error()})
-			continue
-		}
-		if r.Status != ReqPending {
-			m.writeResultFile(r)
-		}
-		out = append(out, r)
-	}
-	return out
-}
-
-func realDir(p string) bool {
-	st, err := os.Lstat(p)
-	return err == nil && st.IsDir()
-}
-
-func readNoFollow(p string, max int64) ([]byte, error) {
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return nil, errors.New("not a regular file")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > max {
-		return nil, errors.New("too big")
-	}
-	return b, nil
-}
-
 func oneLine(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\r' || r == '\t' {
@@ -366,13 +277,4 @@ func oneLine(s string) string {
 		return r
 	}, s)
 	return strings.TrimSpace(s)
-}
-
-func safeFileName(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' {
-			return r
-		}
-		return '_'
-	}, s)
 }

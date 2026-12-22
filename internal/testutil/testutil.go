@@ -244,9 +244,14 @@ case "$*" in
   "auth status"*) echo "not logged in there" >&2; exit 1 ;;
   "auth git-credential get") echo username=me; echo password=s3cret ;;
   "auth git-credential"*) ;;
+  "api --hostname `+host+` --method GET "*) for a; do :; done
+    [ -f slow ] && sleep 2
+    f="files/$(echo "$a" | tr "/?" "__")"
+    if [ -f "$f" ]; then cat "$f"; else echo '{"message":"404 Not found"}'; echo "glab: 404 Not found (HTTP 404)" >&2; exit 1; fi ;;
   "api --hostname `+host+` user") echo '{"login":"me"}' ;;
   "api --hostname `+host+` groups?"*) echo '[{"full_path":"team/apps"},{"full_path":"mobile"},{"full_path":"team"}]' ;;
   "api --hostname `+host+` user/orgs?"*) echo '[{"login":"tools"},{"login":"acme"}]' ;;
+  "api --hostname `+host+` "*"archived=true"*"&page=1") cat archived.json 2>/dev/null || echo '[]' ;;
   "api --hostname `+host+` "*"&page=1"|"repo list "*) cat repos.json ;;
   "api --hostname `+host+` "*"&page="*) all="$*"; cat "repos-${all##*&page=}.json" 2>/dev/null || echo '[]' ;;
   "pr view"*) exit 1 ;;
@@ -280,6 +285,21 @@ func (c *CompanyServer) flag(t testing.TB, name string, on bool) {
 // unreachable.
 func (c *CompanyServer) LogOut(t testing.TB, on bool) { t.Helper(); c.flag(t, "loggedout", on) }
 func (c *CompanyServer) Break(t testing.TB, on bool)  { t.Helper(); c.flag(t, "broken", on) }
+
+// Slow makes package downloads take two seconds.
+func (c *CompanyServer) Slow(t testing.TB, on bool) { t.Helper(); c.flag(t, "slow", on) }
+
+// SetArchived sets the archived repos a GitLab server lists.
+func (c *CompanyServer) SetArchived(t testing.TB, repos string) {
+	t.Helper()
+	WriteFile(t, filepath.Join(c.dir, "archived.json"), repos)
+}
+
+// SetPackage adds a file to the package registry, by its API path.
+func (c *CompanyServer) SetPackage(t testing.TB, path, content string) {
+	t.Helper()
+	WriteFile(t, filepath.Join(c.dir, "files", strings.NewReplacer("/", "_", "?", "_").Replace(path)), content)
+}
 
 // SetPage changes a page of the list.
 func (c *CompanyServer) SetPage(t testing.TB, page int, repos string) {

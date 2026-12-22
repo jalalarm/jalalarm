@@ -32,7 +32,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
-- **Requests:** answer each with write, read-only or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
+- **Requests:** answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
 - **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agent tool server, the Claude token and the activity log.
 
 The app serves the agent tools while it runs, unless a `jm mcp` already does.

@@ -43,12 +43,24 @@ A workspace with features and a context that is linked can't be deleted.
 
 ## Agent requests
 
-- An agent asks for a repo by name, with a mode (write or read) and a reason, through the `jm` tools or a request file.
+- An agent asks for a repo by name, with a mode (write or read) and a reason, through the `jm` MCP tools. Everything an agent asks of `jm` goes through them, never through files.
 - Only repos offered by the workspace's contexts can be requested. A name that fits several repos is refused, and the answer names them.
 - The user answers write, read-only or deny. The approved repo is exactly the one the user saw, and it is added to the requesting feature only.
 - The agent's call waits up to 50 seconds, then returns "pending" so the agent can go on working.
 - Every answered request is kept, with its answer and time, also after its feature is deleted.
 - Rules in a file (`auto_approve`) can approve requests without asking.
+
+## Private packages
+
+- An agent finds packages by name and version on the GitLab servers of the workspace's contexts, many at once, and has their files downloaded. It installs them itself with the project's own tools.
+- The search covers the server's group, or all groups of the user. It also names repos called like that, because a dependency may come from a git repo; those are requested as repos.
+- Searching needs no approval.
+- The user allows a server once per feature. Downloads are listed in the request history.
+- The files appear read-only under `/jm/feed/downloads` and are deleted with the feature.
+
+## Agent instructions
+
+`CLAUDE.md` and `AGENTS.md` stay as short as possible: the repos and docs folders, the user's prompts, and which `jm` tools to use. How to use a tool is in the tool's own description.
 
 ## Prompt
 

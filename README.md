@@ -45,7 +45,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 |---|---|
 | `jm create ws <name> [-c ctx]...` | create a workspace |
 | `jm create feature <name> -w <ws> [-r repo]... [--read repo]... [-p port] [--agent codex]` | create a feature: sandbox plus branch `<name>` in a clone of each `-r` repo; `--read` repos are read-only references under `_ref/` |
-| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github]] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
+| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github] [--archived]] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
 | `jm get ws [name]` | table of workspaces |
 | `jm get feature [name] [-w ws]` | table of features |
@@ -80,6 +80,7 @@ A context offers repos from your company's GitLab or GitHub. You only give the a
 glab auth login --hostname gl.company.com                    # once; gh auth login --hostname … for GitHub
 jm create ctx company --server gl.company.com                # every repo you are a member of
 jm create ctx team --server gl.company.com/team              # only one group
+jm set ctx team --server gl.company.com/team --archived      # its archived repos too
 ```
 
 - **Logins:** jm stores none. It uses those of `glab` and `gh` on your computer to list, clone, fetch and push repos and to open merge requests. The app shows each server's login and has **Log in** and **Install** buttons.
@@ -95,6 +96,10 @@ jm set ctx org --prompt "API contracts: get the team/api-specs repo. Architectur
 ```
 
 jm writes it into `CLAUDE.md` and `AGENTS.md` of every feature whose workspace links the context, also when you change it later. Agents that are already running see it after a restart.
+
+### Private packages
+
+Sandboxes have no GitLab login, so installing private packages (gems, npm, pip, ...) fails there. Agents know to ask jm instead: they search for the packages by name, you allow the server once per feature, and jm downloads the files with your `glab` login. The files appear read-only in the sandbox under `/jm/feed/downloads`, and the agent installs them. The app or `jm mcp` must be running. Dependencies that come from git repos, and Go and Composer packages, are requested as repos.
 
 ### Local repos
 
@@ -128,7 +133,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
   workspaces/<name>.yaml    contexts of a workspace
   mirrors/<host>/<path>.git bare mirrors of remote repos (fetched with your logins)
   cache/catalog/*.json      repo lists of the servers (1h)
-  ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/, .jalalarm/requests/
+  ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/
   ws-meta/<slug>.yaml       feature metadata (outside the mount)
   ws-meta/<slug>/out/       host-owned repos used for pushing
   ws-meta/<slug>/feed/      sync bundles, mounted read-only at /jm/feed
@@ -189,7 +194,7 @@ The e2e test (`e2e/e2e_test.go`) runs this chain:
 1. `create ctx` → `create ws` → `create feature`, then checks what the sandbox sees: CLAUDE.md, read-only docs and feed, no ssh-agent
 2. two processes in one session
 3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
-4. a file-based request that a context rule auto-approves as a read-only reference
+4. a request that a context rule auto-approves as a read-only reference
 5. commits in two repos inside the sandbox, then status/diff, then a push that is refused because one repo is dirty, then `push --pr` with linked PRs
 6. an upstream change → `jm sync`
 7. `delete session` → `delete feature` → `delete ws`, and the sandbox and folder are gone

@@ -16,12 +16,13 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 
 ## Requests
 
-- Agents name repos; URLs and host paths are refused.
+- Agents name repos; URLs and host paths are refused. The one exception is package files, which are addresses on a server of the workspace's contexts.
+- Package files need the user's yes for that server, once per feature. Only downloads from the package registry are possible: never other API data, uploads, or registries that hand out the code of repos (Go, Composer), which would get around repo approval.
 - They can get only what the workspace's contexts offer, even if a wrong name would lead elsewhere.
 - An approval adds exactly the repo the user saw. If its name means another local repo by then, the approval fails.
 - An auto-approve rule covers a repo in a nested local folder only by its full path.
 - Approvals are stored outside the sandbox, so an agent can't approve itself.
-- Agents see names and descriptions of repos, never the lists' raw answers or logins.
+- Agents see names and descriptions of repos and packages, never the lists' raw answers or logins.
 
 ## Files
 

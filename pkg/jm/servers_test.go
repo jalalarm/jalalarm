@@ -40,7 +40,7 @@ func TestParseServer(t *testing.T) {
 	}
 	// The remote of older versions.
 	testutil.WriteFile(t, m.Home.contextPath("old"), "remote: gitlab:acme/platform\n")
-	if c, err := m.Home.LoadContext("old"); err != nil || len(c.Servers) != 1 || c.Servers[0] != (Server{"gitlab.com", "gitlab", "acme/platform"}) {
+	if c, err := m.Home.LoadContext("old"); err != nil || len(c.Servers) != 1 || c.Servers[0] != (Server{Host: "gitlab.com", Type: "gitlab", Group: "acme/platform"}) {
 		t.Errorf("old remote: %+v %v", c, err)
 	}
 }
@@ -90,11 +90,11 @@ func TestCompanyGitLab(t *testing.T) {
 		"evil.test/team/api":               "not offered",
 		"https://gl.company.test/team/web": "URLs are not allowed",
 	} {
-		if r, err := m.SubmitRequest(ctx, ft, ref, "write", "x", "mcp"); err == nil || !strings.Contains(err.Error(), want) {
+		if r, err := m.SubmitRequest(ctx, ft, ref, "write", "x"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %+v %v", ref, r, err)
 		}
 	}
-	r, err := m.SubmitRequest(ctx, ft, "web", "write", "x", "mcp")
+	r, err := m.SubmitRequest(ctx, ft, "web", "write", "x")
 	if err != nil || r.Status != ReqPending || r.Repo != "gl.company.test/team/web" {
 		t.Fatalf("request: %+v %v", r, err)
 	}
@@ -208,6 +208,85 @@ func TestManyRepos(t *testing.T) {
 	}
 }
 
+// TestArchivedRepos: a server set to offer them lists archived repos, marked,
+// and agents can find and request them.
+func TestArchivedRepos(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	gl := testutil.NewCompanyServer(t, "gl.company.test", "glab", `[{"path_with_namespace":"team/api"}]`)
+	gl.SetArchived(t, `[{"path_with_namespace":"team/old-api"}]`)
+	gh := testutil.NewCompanyServer(t, "gh.company.test", "gh", `[{"nameWithOwner":"acme/web"},{"nameWithOwner":"acme/old-site","isArchived":true}]`)
+	c := &Context{Name: "co", Servers: []Server{{Host: gl.Host, Type: "gitlab"}, {Host: gh.Host, Type: "github", Group: "acme"}}}
+	if err := m.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	ft, err := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"co"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(q string) string {
+		t.Helper()
+		c, _ := m.Home.LoadContext("co")
+		repos, _, failed := m.SearchOffered(ctx, c, q, "")
+		if len(failed) != 0 {
+			t.Fatalf("%+v", failed)
+		}
+		var got []string
+		for _, r := range repos {
+			s := r.Source
+			if r.Archived {
+				s += "(archived)"
+			}
+			got = append(got, s)
+		}
+		return strings.Join(got, " ")
+	}
+	request := func(name string) error {
+		c, _ := m.Home.LoadContext("co")
+		_, err := m.ResolveRequest(ctx, name, []*Context{c})
+		return err
+	}
+	if got := list(""); got != "gl.company.test/team/api gh.company.test/acme/web" {
+		t.Errorf("off: %s", got)
+	}
+	for _, n := range []string{"team/old-api", "acme/old-site"} {
+		if request(n) == nil {
+			t.Errorf("off: %s can be requested", n)
+		}
+	}
+
+	// Adding a server again with the setting changes it.
+	c.Servers = append(c.Servers, Server{Host: gl.Host, Type: "gitlab", Archived: true}, Server{Host: gh.Host, Type: "github", Group: "acme", Archived: true})
+	if err := m.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := m.Home.LoadContext("co"); len(c.Servers) != 2 || !c.Servers[0].Archived || !c.Servers[1].Archived {
+		t.Fatalf("saved: %+v", c.Servers)
+	}
+	if got := list(""); got != "gl.company.test/team/api gl.company.test/team/old-api(archived) gh.company.test/acme/web gh.company.test/acme/old-site(archived)" {
+		t.Errorf("on: %s", got)
+	}
+	if got := list("si"); !strings.Contains(got, "acme/old-site(archived)") || strings.Contains(got, "acme/web") {
+		t.Errorf("search: %s", got)
+	}
+	for _, n := range []string{"old-api", "team/old-api", "gh.company.test/acme/old-site"} {
+		if err := request(n); err != nil {
+			t.Errorf("on: %s: %v", n, err)
+		}
+	}
+	ctxs, _ := m.Contexts(ft)
+	repos, note := m.offeredRepos(ctx, ft, ctxs, "old")
+	n := 0
+	for _, r := range repos {
+		if r.Archived {
+			n++
+		}
+	}
+	if n != 2 || note != "" {
+		t.Errorf("agents see %+v %s", repos, note)
+	}
+}
+
 func TestServerGroups(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)
@@ -285,7 +364,7 @@ func TestCompanyGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := m.SubmitRequest(ctx, ft, "api", "write", "x", "mcp")
+	r, err := m.SubmitRequest(ctx, ft, "api", "write", "x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +385,7 @@ func TestCompanyGitHub(t *testing.T) {
 			t.Errorf("gh calls lack %q:\n%s", want, log)
 		}
 	}
-	if _, err := m.SubmitRequest(ctx, ft, "gone", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, ft, "gone", "write", "x"); err == nil {
 		t.Error("request for a repo that does not exist")
 	}
 	// Without a gh list the group alone decides, as with ssh-only setups.
@@ -315,10 +394,10 @@ func TestCompanyGitHub(t *testing.T) {
 	if err := removeTree(m.Home.Path("cache", "catalog")); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := m.SubmitRequest(ctx, ft, "web", "write", "x", "mcp"); err != nil || r.Repo != "github.company.test/team/web" {
+	if r, err := m.SubmitRequest(ctx, ft, "web", "write", "x"); err != nil || r.Repo != "github.company.test/team/web" {
 		t.Errorf("no list: %+v %v", r, err)
 	}
-	if _, err := m.SubmitRequest(ctx, ft, "other/web", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, ft, "other/web", "write", "x"); err == nil {
 		t.Error("outside the group")
 	}
 }

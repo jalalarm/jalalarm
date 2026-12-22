@@ -168,9 +168,20 @@ await check('requests: answer with Write', { kind: 'approvals' }, async p => {
   // The answered request moves down into the history, above the older ones.
   const rows = () => [...p.d.querySelectorAll('.request-log tbody tr')].map(r => [...r.cells].map(c => c.textContent).join('|'))
   for (let i = 0; i < 40 && rows().length < 3; i++) await new Promise(r => setTimeout(r, 50))
-  expect(!p.d.querySelector('.request'), 'still waiting')
+  expect(![...p.d.querySelectorAll('.request')].some(r => r.textContent.includes('payments')), 'still waiting')
   const l = rows()
   expect(l.length === 3 && /payments.*\|Write\|feature\/login/.test(l[0]) && /secrets.*\|Denied\|fix\/billing/.test(l[1]) && /web\|Read-only · by a rule\|old\/search/.test(l[2]), 'history: ' + l.join(' / '))
+})
+
+await check('requests: packages are allowed once for a feature', { kind: 'approvals' }, async p => {
+  const row = [...p.d.querySelectorAll('.request')].find(r => r.textContent.includes('Download packages from gl.company.com'))
+  has(row.textContent, 'billing-client-2.1.0.gem, money-1.0.3.gem, auth-0.9.gem, log-1.0.gem, http-3.0.gem and 1 more')
+  expect([...row.querySelectorAll('button')].map(b => b.textContent.trim()).join() === 'Allow for this feature,Deny', 'answers ' + row.textContent)
+  await p.click('Allow for this feature')
+  const c = p.calls.find(c => c.method === 'Decide')
+  expect(c && c.params.mode === 'read' && c.params.id === '1222-101600-def', 'Decide ' + JSON.stringify(c))
+  for (let i = 0; i < 40 && !p.text('.request-log').includes('Allowed'); i++) await new Promise(r => setTimeout(r, 50))
+  has(p.text('.request-log tbody tr'), 'Packages from gl.company.com')
 })
 
 await check('feature: repos, status, diff, push', { kind: 'feature', name: 'feature/login' }, async p => {
@@ -293,7 +304,7 @@ await check('context: items, editor, offered repos', { kind: 'ctx', name: 'org' 
   await p.click('Save')
   has(p.text('.crumbs'), 'Contexts/org')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":""}]' && c.params.context.auto_approve[0].mode === 'read' && c.params.context.local_depth === 3, 'SaveContext ' + JSON.stringify(c))
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":"","archived":false}]' && c.params.context.auto_approve[0].mode === 'read' && c.params.context.local_depth === 3, 'SaveContext ' + JSON.stringify(c))
 })
 
 await check('new context page: lists of items', { kind: 'ctx-new' }, async p => {
@@ -352,7 +363,7 @@ await check('new context: add a server and log in', { kind: 'ctx-new' }, async p
   await p.click('+ Add server') // left empty: not saved
   await p.click('Create')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"https://github.corp.com/team","type":"github","group":""}]', 'SaveContext ' + JSON.stringify(c))
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"https://github.corp.com/team","type":"github","group":"","archived":false}]', 'SaveContext ' + JSON.stringify(c))
 })
 
 await check('known server fills in its type; a row can be removed', { kind: 'ctx-new' }, async p => {
@@ -430,6 +441,18 @@ await check('repo list: only local, only remote, or one server', { kind: 'ctx', 
   await choose('gl.company.com')
   expect(rows() === '', 'server: ' + rows())
   has(p.text('.main'), 'No repos match.')
+})
+
+await check('server: include archived repos', { kind: 'ctx-edit', name: 'org' }, async p => {
+  const box = [...p.d.querySelectorAll('.server label')].find(l => l.textContent === 'Include archived repos').querySelector('input')
+  expect(!box.checked, 'on at first')
+  box.click()
+  await sleep(50)
+  await p.click('Save')
+  const c = p.calls.find(c => c.method === 'SaveContext')
+  expect(c && c.params.context.servers[0].archived === true, 'SaveContext ' + JSON.stringify(c))
+  await until('listed', () => p.text('.main').includes('gl.company.com/platform/legacy-billing (archived)'))
+  has(p.text('.main'), 'with archived repos')
 })
 
 await check('new workspace page: name, then context, nothing else', { kind: 'workspaces' }, async p => {

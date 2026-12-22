@@ -8,7 +8,8 @@
 - **Without a group,** the server offers every repo the user is a member of. **With a group,** it offers only the repos in it; GitLab subgroups are included.
 - The type is filled in when the address or an existing login tells it. Otherwise the user picks it.
 - In the form, the group can be typed or picked from the groups the user is a member of. The server lists and searches them when the field is used.
-- In files: `servers: [{host, type, group}]`. The old `remote: github:<owner>` is still read.
+- Each server has a setting to include archived repos, off by default.
+- In files: `servers: [{host, type, group, archived}]`. The old `remote: github:<owner>` is still read.
 
 ## Login
 
@@ -22,7 +23,7 @@
 
 - **Repos show up by themselves, without a load button:** the first 100 per server, the ones changed last first. Typing searches all repos on the server.
 - **It must be fast with thousands of repos.** Never load a whole list to show a page. GitHub can't search only the user's repos, so there the list is loaded and kept for an hour.
-- Archived repos are left out.
+- Archived repos are left out, unless the server is set to include them. Then people and agents find and request them like any other repo. Lists mark them "(archived)"; the app offers them read-only, because servers refuse pushes to them.
 - If one server can't be asked, its problem is shown and all other repos stay usable.
 - An agent's request is checked on the server, so a repo that doesn't exist is refused before the user is asked. Only for a server limited to a group is the name enough when the server can't be asked.
 - Any other repo can still be added by its full address when creating a feature.
@@ -36,3 +37,4 @@
 
 - The `github:<owner>` / `gitlab:<group>` notation for setting up a context.
 - Token fields in the app.
+- A button or filter for archived repos in repo lists.

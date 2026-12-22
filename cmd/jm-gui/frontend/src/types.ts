@@ -4,7 +4,7 @@ export interface ContextItem { type: string; address: string }
 export interface RuleSpec { mode?: string; repos: string[] | null }
 
 // Server is a Git server a context offers repos from; type is gitlab or github.
-export interface Server { host: string; type: string; group: string }
+export interface Server { host: string; type: string; group: string; archived: boolean } // archived: offer those repos too
 export interface ServerStatus {
   host: string
   type: string
@@ -81,6 +81,7 @@ export interface FeatureView {
 }
 
 export interface Request {
+  kind: '' | 'packages' | 'download' // '': for a repo
   id: string
   feature: string
   slug: string
@@ -88,12 +89,12 @@ export interface Request {
   ref: string
   mode: string
   reason: string
-  via: string
   status: string
   created: string
   decided: string // when it was answered
   auto: boolean // approved by a rule
   error: string
+  files: string[] | null // of packages
 }
 
 export interface MCPStatus { running: boolean; owner: string; port: number; error?: string }

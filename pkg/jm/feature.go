@@ -30,6 +30,8 @@ type Feature struct {
 	Memory    string                `yaml:"memory,omitempty"`
 	CPUs      int                   `yaml:"cpus,omitempty"`
 	Repos     map[string]*RepoEntry `yaml:"repos,omitempty"`
+	// Packages are the servers the user lets its agents download packages from.
+	Packages []string `yaml:"packages,omitempty"`
 	// Docs are the docs folders the sandbox mounts, fixed at its creation.
 	// Features of older versions have none recorded (nil), see docsMounts.
 	Docs    []DocsMount `yaml:"docs"`
@@ -72,7 +74,9 @@ type Manager struct {
 	R      Runner
 	Out    io.Writer
 
-	logins statusCache
+	logins    statusCache
+	downloads downloads
+	roots     groupRoots
 }
 
 func (m *Manager) logf(format string, a ...any) {
@@ -328,7 +332,7 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 		return nil, err
 	}
 	dir := m.FeatureDir(slug)
-	for _, d := range []string{dir, filepath.Join(dir, "_ref"), filepath.Join(dir, HomeDirName, "requests"), m.feedDir(slug)} {
+	for _, d := range []string{dir, filepath.Join(dir, "_ref"), m.feedDir(slug)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
 		}

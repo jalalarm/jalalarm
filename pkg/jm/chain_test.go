@@ -170,7 +170,7 @@ func TestCatalogCache(t *testing.T) {
 	s := Server{Host: "github.com", Type: "github", Group: "acme"}
 
 	repos, err := m.Catalog(ctx, s, catalogTTL)
-	if err != nil || len(repos) != 3 {
+	if err != nil || len(repos) != 2 {
 		t.Fatalf("catalog: %v %+v", err, repos)
 	}
 	if _, err := m.Catalog(ctx, s, catalogTTL); err != nil {
@@ -186,8 +186,9 @@ func TestCatalogCache(t *testing.T) {
 	if got := SearchCatalog(repos, "invoice"); len(got) != 1 || got[0].FullName != "acme/billing" {
 		t.Errorf("search: %+v", got)
 	}
-	if got := SearchCatalog(repos, ""); len(got) != 2 {
-		t.Errorf("archived not hidden: %+v", got)
+	s.Archived = true // must not use the list without them
+	if repos, err := m.Catalog(ctx, s, catalogTTL); err != nil || len(repos) != 3 || !repos[2].Archived {
+		t.Errorf("with archived: %+v %v", repos, err)
 	}
 }
 
@@ -201,20 +202,20 @@ func TestAutoApproveClones(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := m.SubmitRequest(ctx, w, "lib-auth", "write", "shared auth", "mcp")
+	r, err := m.SubmitRequest(ctx, w, "lib-auth", "write", "shared auth")
 	if err != nil || r.Status != ReqApproved || !r.Auto || !fileExists(filepath.Join(r.Path, "src.txt")) {
 		t.Fatalf("write auto-approve: %+v %v", r, err)
 	}
-	r, _ = m.SubmitRequest(ctx, w, "billing", "read", "look", "mcp")
+	r, _ = m.SubmitRequest(ctx, w, "billing", "read", "look")
 	if r.Status != ReqApproved || !strings.HasSuffix(r.Path, "_ref/billing") {
 		t.Fatalf("read auto-approve: %+v", r)
 	}
-	r, _ = m.SubmitRequest(ctx, w, "api", "write", "change", "mcp")
+	r, _ = m.SubmitRequest(ctx, w, "api", "write", "change")
 	if r.Status != ReqPending {
 		t.Fatalf("write on acme/* must wait for the user: %+v", r)
 	}
 	// Asking again for a repo that is already there answers immediately.
-	r, _ = m.SubmitRequest(ctx, w, "lib-auth", "read", "again", "mcp")
+	r, _ = m.SubmitRequest(ctx, w, "lib-auth", "read", "again")
 	if r.Status != ReqApproved {
 		t.Errorf("existing repo: %+v", r)
 	}
@@ -253,8 +254,8 @@ func TestApprovalLoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r1, _ := m.SubmitRequest(ctx, w, "api", "write", "first", "mcp")
-	r2, _ := m.SubmitRequest(ctx, w, "billing", "write", "second", "mcp")
+	r1, _ := m.SubmitRequest(ctx, w, "api", "write", "first")
+	r2, _ := m.SubmitRequest(ctx, w, "billing", "write", "second")
 
 	in, inW := io.Pipe()
 	out := &syncBuffer{}
@@ -741,7 +742,7 @@ func TestLinkContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SubmitRequest(ctx, w, "billing", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, w, "billing", "write", "x"); err == nil {
 		t.Fatal("request resolved without a context")
 	}
 	if _, err := m.LinkContext("late", "nope"); err == nil {
@@ -754,14 +755,14 @@ func TestLinkContext(t *testing.T) {
 	if ws, _ := m.LoadWorkspace("late"); len(ws.Contexts) != 1 {
 		t.Errorf("contexts: %v", ws.Contexts)
 	}
-	r, err := m.SubmitRequest(ctx, w, "billing", "write", "x", "mcp")
+	r, err := m.SubmitRequest(ctx, w, "billing", "write", "x")
 	if err != nil || r.Status != ReqPending || r.Repo != "github.com/acme/billing" {
 		t.Fatalf("after attach: %+v %v", r, err)
 	}
 	if err := m.UnlinkContext("late", "org"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SubmitRequest(ctx, w, "api", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, w, "api", "write", "x"); err == nil {
 		t.Error("request resolved after detach")
 	}
 }
@@ -820,11 +821,11 @@ func TestLocalContextRepos(t *testing.T) {
 	}
 
 	// web is auto-approved by folder name; api waits for the user.
-	r, err := m.SubmitRequest(ctx, w, "web", "write", "ui", "mcp")
+	r, err := m.SubmitRequest(ctx, w, "web", "write", "ui")
 	if err != nil || r.Status != ReqApproved || !fileExists(filepath.Join(r.Path, "README.md")) {
 		t.Fatalf("web: %+v %v", r, err)
 	}
-	r, _ = m.SubmitRequest(ctx, w, "api", "write", "server", "mcp")
+	r, _ = m.SubmitRequest(ctx, w, "api", "write", "server")
 	if r.Status != ReqPending || r.Repo != explicit {
 		t.Fatalf("api: %+v", r)
 	}

@@ -295,7 +295,6 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	views := make([]FeatureView, len(all))
 	var wg sync.WaitGroup
 	for i, ft := range all {
-		m.ImportFileRequests(ctx, ft)
 		state, ok := states[ft.Sandbox]
 		if !ok {
 			state = StateMissing

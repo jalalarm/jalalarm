@@ -154,6 +154,7 @@ func TestInitAndArgs(t *testing.T) {
 		{[]string{"create", "ctx", "x", "--server", "gl.example.com"}, "GitLab or GitHub? Add --type"},
 		{[]string{"create", "ctx", "x", "--server", "gl.example.com", "--type", "svn"}, "--type must be"},
 		{[]string{"create", "ctx", "x", "--type", "gitlab"}, "--type goes with --server"},
+		{[]string{"create", "ctx", "x", "--archived"}, "--archived goes with --server"},
 		{[]string{"create", "ctx", "x", "--default-repo", "/x"}, "unknown flag: --default-repo"},
 		{[]string{"create", "ctx", "x", "--docs", "/nonexistent"}, "is not a folder"},
 		{[]string{"get", "ws", "-w", "x"}, "does not take -w"},

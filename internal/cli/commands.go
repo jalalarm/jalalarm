@@ -272,7 +272,7 @@ other commands need only -f <name>.`,
 type ctxFlags struct {
 	prompt, policy, sshKey, serverType string
 	servers                            []string
-	clearServers                       bool
+	archived, clearServers             bool
 	docs                               []string
 	local, localRoots                  []string
 	localDepth                         int
@@ -282,6 +282,7 @@ type ctxFlags struct {
 func (cf *ctxFlags) bind(fl *pflag.FlagSet) {
 	fl.StringArrayVar(&cf.servers, "server", nil, "add a Git server, e.g. gl.company.com for every repo you are a member of, or gl.company.com/team for one group (repeatable)")
 	fl.StringVar(&cf.serverType, "type", "", "gitlab or github: what the --server is (default: whichever of glab and gh is logged in to it)")
+	fl.BoolVar(&cf.archived, "archived", false, "offer archived repos of the --server too")
 	fl.BoolVar(&cf.clearServers, "clear-servers", false, "remove all servers first")
 	fl.StringArrayVar(&cf.local, "local", nil, "add a local git repo, requested by folder name (repeatable)")
 	fl.StringArrayVar(&cf.localRoots, "local-root", nil, "add a local folder with multiple repos: each git repo inside is offered, see --local-depth (repeatable)")
@@ -309,6 +310,9 @@ func (cf *ctxFlags) apply(ctx context.Context, m *jm.Manager, c *jm.Context, f *
 	if cf.serverType != "" && len(cf.servers) == 0 {
 		return fmt.Errorf("--type goes with --server")
 	}
+	if cf.archived && len(cf.servers) == 0 {
+		return fmt.Errorf("--archived goes with --server")
+	}
 	if cf.clearServers {
 		c.Servers = nil
 	}
@@ -326,6 +330,7 @@ func (cf *ctxFlags) apply(ctx context.Context, m *jm.Manager, c *jm.Context, f *
 		if s.Type == "" {
 			return fmt.Errorf("is %s GitLab or GitHub? Add --type gitlab or --type github", s.Host)
 		}
+		s.Archived = cf.archived
 		c.Servers = append(c.Servers, s)
 	}
 	if cf.clearLocal {
@@ -577,7 +582,6 @@ repo requests waiting for you in jm mcp. Details: jm describe feature <name>.`,
 			states := sandboxStates(cmd, m)
 			t := newTable("NAME", "WORKSPACE", "SANDBOX", "REPOS", "SESSIONS", "PORTS", "REQUESTS", "AGE")
 			for _, ft := range all {
-				m.ImportFileRequests(cmd.Context(), ft)
 				state := sandboxState(states, ft)
 				t.add(ft.Name, ft.Workspace, state, fmt.Sprint(len(ft.Repos)),
 					sessionCount(cmd, m, ft, state), portList(ft), fmt.Sprint(pendingCount(m, ft)), age(ft.Created))
@@ -865,7 +869,6 @@ ports, and its repos, sessions and pending repo requests as tables.`,
 			}
 			st.print("<none>")
 
-			m.ImportFileRequests(cmd.Context(), ft)
 			fmt.Println("\nPending requests (answer them in jm mcp):")
 			pt := newTable("REPO", "MODE", "REASON")
 			if pend, _ := m.Requests(ft.Slug, jm.ReqPending); len(pend) > 0 {
@@ -914,7 +917,11 @@ servers (cached for an hour; --refresh reloads them).`,
 				fmt.Fprintln(os.Stderr, "warning:", st.Problem())
 			}
 			for _, r := range repos {
-				t.add(r.FullName, r.Source)
+				name := r.FullName
+				if r.Archived {
+					name += " (archived)"
+				}
+				t.add(name, r.Source)
 			}
 			return t.print("<none>")
 		},
