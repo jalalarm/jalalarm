@@ -1053,21 +1053,15 @@ conversation id so jm resume can reopen it later.`,
 }
 
 func (a *app) cmdResume() *cobra.Command {
-	var o jm.ResumeOpts
+	var detach bool
 	c := &cobra.Command{
 		Use:   "resume <session> -w <ws>",
-		Short: "Get back into a session: restart its exited windows, then attach",
-		Long: `Get back into a session. Windows whose processes have exited, or whose
-sandbox was stopped, are restarted first: Claude windows reopen their own
-conversation (claude --resume <id>), other commands run again as they were
-started. Windows still running are left alone, so for a running session
-this just attaches. Leave again with Ctrl-b d; the processes keep running.`,
+		Short: "Restart the exited windows of a session, then attach",
+		Long: `Restart the windows of a session whose processes have exited, or whose
+sandbox was stopped, then attach. Claude windows reopen their own
+conversation (claude --resume <id>); other commands run again as they were
+started. Windows that are still running are left alone.`,
 		Example: `  jm resume main -w feature/1
-
-  # open at the second window of the session
-  jm resume main -w feature/1 --window 2
-
-  # restart exited windows without attaching
   jm resume main -w feature/1 -d`,
 		Args: needArgs("session name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1075,15 +1069,39 @@ this just attaches. Leave again with Ctrl-b d; the processes keep running.`,
 			if err != nil {
 				return err
 			}
-			if pend, _ := m.Requests(w.Slug, jm.ReqPending); len(pend) > 0 && !o.Detach {
+			return m.Resume(cmd.Context(), w, args[0], detach)
+		},
+	}
+	c.Flags().BoolVarP(&detach, "detach", "d", false, "restart without attaching")
+	return c
+}
+
+func (a *app) cmdAttach() *cobra.Command {
+	var window string
+	c := &cobra.Command{
+		Use:   "attach <session> -w <ws>",
+		Short: "Attach your terminal to a running session",
+		Long: `Attach your terminal to a running session. Leave again with Ctrl-b d; the
+processes keep running. For a session that has exited, use jm resume.
+Sessions: jm get session -w <ws>.`,
+		Example: `  jm attach main -w feature/1
+
+  # open at the second window of the session
+  jm attach main -w feature/1 --window 2`,
+		Args: needArgs("session name"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, w, err := a.loadWS(cmd)
+			if err != nil {
+				return err
+			}
+			if pend, _ := m.Requests(w.Slug, jm.ReqPending); len(pend) > 0 {
 				fmt.Fprintf(os.Stderr, "note: %d pending repo request(s); answer them in jm mcp\n", len(pend))
 				time.Sleep(time.Second)
 			}
-			return m.Resume(cmd.Context(), w, args[0], o)
+			return m.Attach(cmd.Context(), w, args[0], window)
 		},
 	}
-	c.Flags().BoolVarP(&o.Detach, "detach", "d", false, "restart exited windows without attaching")
-	c.Flags().StringVar(&o.Window, "window", "", "window number to open at")
+	c.Flags().StringVar(&window, "window", "", "window number inside the session")
 	return c
 }
 

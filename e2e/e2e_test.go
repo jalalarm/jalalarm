@@ -340,6 +340,7 @@ echo wip > api/wip.txt`, wsDir)
 	id := args[1]
 	inside(t, sb, `tmux kill-window -t =cl:claude`)
 	mustRow(t, e.jm("get", "session", "-w", ws), "cl", "0/1", "exited", "no")
+	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-w", ws), "jm resume cl -w "+ws)
 	e.jm("resume", "cl", "-w", ws, "-d")
 	mustContain(t, "resumed args", inside(t, sb, `tail -1 /tmp/fake/args`), "--resume "+id)
 	mustRow(t, e.jm("get", "session", "-w", ws), "cl", "1/1", "running", "no")

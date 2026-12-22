@@ -558,7 +558,7 @@ func TestSessions(t *testing.T) {
 	const tok = "sk-ant-oat01-TESTTOKEN"
 	must(m.SetClaudeToken(tok))
 	se.calls = nil
-	must(m.Resume(ctx, w, "main", ResumeOpts{Detach: true}))
+	must(m.Resume(ctx, w, "main", true))
 	calls = strings.Join(se.calls, "\n")
 	for _, s := range []string{
 		"-n claude -c " + dir + " -- claude --resume " + id + " <stdin:" + tok + ">",
@@ -572,9 +572,9 @@ func TestSessions(t *testing.T) {
 		t.Errorf("after resume: %+v", ss[0])
 	}
 	se.calls = nil
-	must(m.Resume(ctx, w, "main", ResumeOpts{Window: "2"})) // running: only attach
-	if c := strings.Join(se.calls, "\n"); strings.Contains(c, "new-") || !strings.Contains(c, "select-window -t =main:2") || !strings.Contains(c, "attach-session -t =main") {
-		t.Errorf("resume of a running session: %v", se.calls)
+	must(m.Resume(ctx, w, "main", true)) // nothing to restart
+	if strings.Contains(strings.Join(se.calls, "\n"), "new-") {
+		t.Errorf("resume restarted a running window: %v", se.calls)
 	}
 
 	// Errors.
@@ -593,7 +593,7 @@ func TestSessions(t *testing.T) {
 	if err := m.Run(ctx, w, "bad name", []string{"sh"}, RunOpts{}); err == nil {
 		t.Error("bad session name accepted")
 	}
-	if err := m.Resume(ctx, w, "ghost", ResumeOpts{}); err == nil {
+	if err := m.Resume(ctx, w, "ghost", true); err == nil {
 		t.Error("resume of missing session")
 	}
 
