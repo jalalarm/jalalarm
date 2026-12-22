@@ -114,16 +114,33 @@ const until = async (what, cond) => {
   throw new Error('timed out: ' + what)
 }
 
-await check('left menu: workspaces first, then contexts, requests, settings', { kind: 'workspaces' }, async p => {
+await check('left menu: management first, then workspaces, contexts, requests, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
   let at = -1
-  for (const s of ['Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Management', 'main', 'ops', 'Requests', 'Sandboxes', 'Settings']) {
+  for (const s of ['Management', 'main', 'ops', 'Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Requests', 'Sandboxes', 'Settings']) {
     const i = side.indexOf(s, at + 1)
     expect(i > at, `"${s}" missing or out of order in: ${side}`)
     at = i
   }
   expect(!/this machine|remote/i.test(side), 'hosts in the menu: ' + side)
   has(p.text('.heading.selected'), 'Workspaces')
+})
+
+await check('left menu: sections fold', { kind: 'feature', name: 'feature/login' }, async p => {
+  const lit = () => [...p.d.querySelectorAll('.sidebar .selected')].map(e => e.textContent).join()
+  has(lit(), 'feature/login')
+  await p.click('Fold Workspaces')
+  expect(!p.text('.sidebar').includes('shop') && p.text('.sidebar').includes('org') && lit() === 'Workspaces', 'folded: ' + p.text('.sidebar') + ' lit ' + lit())
+  expect(p.text('.crumbs') === 'Workspaces/shop/feature/login', 'folding left the page: ' + p.text('.crumbs'))
+  has(p.w.localStorage.getItem('jm.open'), '"section/workspaces":false')
+  await p.click('Unfold Workspaces')
+  has(lit(), 'feature/login')
+  // Adding to a folded section unfolds it.
+  await p.click('Fold Contexts')
+  await p.click('New context')
+  has(p.text('.sidebar'), 'org')
+  await p.click('Fold Management')
+  expect(!p.text('.sidebar').includes('ops'), 'management not folded')
 })
 
 // Every page: its breadcrumb, the lit menu entry, and no popup.
@@ -278,7 +295,7 @@ await check('settings: the terminal app that sessions open in', { kind: 'setting
   await until('chosen', () => radio('ghostty').checked && !radio('terminal').checked)
   let opened
   p.w.go.main.App.OpenExternal = async (s, app) => { opened = [s.feature, s.session, app].join() }
-  const item = [...p.d.querySelectorAll('.item')].find(i => i.textContent.includes('main'))
+  const item = [...p.d.querySelectorAll('.item.session')].find(i => i.textContent.includes('main'))
   item.click()
   await until('session page', () => p.text('.pane-head').includes('Open in Terminal'))
   await p.click('Open in Terminal')

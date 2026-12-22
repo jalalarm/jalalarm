@@ -42,13 +42,13 @@ a { color: var(--accent); }
 .item.selected { background: var(--selected); }
 .item .name { overflow: hidden; text-overflow: ellipsis; }
 .twisty { flex: none; width: 18px; align-self: stretch; background: none; border: 0; color: var(--dim); cursor: pointer; padding: 0; font-size: 11px; }
-.group { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 14px 4px 4px 6px; }
-.group:first-child { margin-top: 6px; }
+.group { display: flex; justify-content: space-between; align-items: center; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 14px 4px 4px 0; }
+.side-scroll > :first-child > .group { margin-top: 6px; }
 .heading { flex: 1; cursor: pointer; font-weight: 600; }
 .heading:hover, .heading.selected { color: var(--text); }
 /* The + buttons of headings and workspaces: same size and right edge (4px), so they line up. */
-.group button, .item.tree .add { flex: none; width: 20px; padding: 0; text-align: center; background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; line-height: 1; }
-.group button:hover, .item.tree .add:hover { color: var(--text); }
+.group button:not(.twisty), .item.tree .add { flex: none; width: 20px; padding: 0; text-align: center; background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 15px; line-height: 1; }
+.group button:hover, .item.tree .twisty:hover, .item.tree .add:hover { color: var(--text); }
 .item { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 6px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item:hover:not(.selected) { background: var(--panel2); }
 .item.ws { font-weight: 600; }
