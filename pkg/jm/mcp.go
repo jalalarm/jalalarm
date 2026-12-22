@@ -274,6 +274,15 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 			}
 			out := listReposOut{}
 			for _, c := range ctxs {
+				for _, r := range SearchCatalog(c.LocalRepos(), in.Query) {
+					inWS := false
+					for _, e := range w.Repos {
+						inWS = inWS || e.Source.Kind == "local" && "local: "+e.Source.Path == r.Description
+					}
+					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InWorkspace: inWS})
+				}
+			}
+			for _, c := range ctxs {
 				if c.Remote == "" {
 					continue
 				}
@@ -290,8 +299,8 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 					}
 				}
 			}
-			if len(ctxs) == 0 {
-				out.Note = "This workspace has no context with a remote, so no repos can be requested by name."
+			if len(out.Repos) == 0 && out.Note == "" {
+				out.Note = "No repos found. The workspace needs a context with a remote or local repos (the user can run `jm context attach`)."
 			}
 			return nil, out, nil
 		})

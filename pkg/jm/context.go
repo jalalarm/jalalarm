@@ -16,8 +16,10 @@ import (
 // Context bundles docs, a repo source and approval rules, e.g. "org".
 type Context struct {
 	Name         string     `yaml:"-"`
-	Docs         string     `yaml:"docs,omitempty"`   // host folder, mounted read-only at /ctx/<name>
-	Remote       string     `yaml:"remote,omitempty"` // e.g. github:acme or gitlab:acme/platform
+	Docs         string     `yaml:"docs,omitempty"`        // host folder, mounted read-only at /ctx/<name>
+	Remote       string     `yaml:"remote,omitempty"`      // e.g. github:acme or gitlab:acme/platform
+	Local        []string   `yaml:"local,omitempty"`       // local git repos, requested by folder name
+	LocalRoots   []string   `yaml:"local_roots,omitempty"` // folders whose direct git subfolders can be requested
 	DefaultRepos []string   `yaml:"default_repos,omitempty"`
 	AutoApprove  []RuleSpec `yaml:"auto_approve,omitempty"`
 	Policy       string     `yaml:"policy,omitempty"`
@@ -102,6 +104,12 @@ func (h *Home) LoadContext(name string) (*Context, error) {
 	c.Name = name
 	c.Docs = expandTilde(c.Docs)
 	c.SSHKey = expandTilde(c.SSHKey)
+	for i := range c.Local {
+		c.Local[i] = expandTilde(c.Local[i])
+	}
+	for i := range c.LocalRoots {
+		c.LocalRoots[i] = expandTilde(c.LocalRoots[i])
+	}
 	return &c, nil
 }
 
@@ -114,7 +122,112 @@ func (h *Home) SaveContext(c *Context) error {
 			return err
 		}
 	}
+	names := map[string]string{}
+	for i, p := range c.Local {
+		abs, err := h.checkLocalPath(p)
+		if err != nil {
+			return err
+		}
+		if !isGitDir(abs) {
+			return fmt.Errorf("local repo %s is not a git repository", abs)
+		}
+		n := filepath.Base(abs)
+		if other, dup := names[n]; dup && other != abs {
+			return fmt.Errorf("local repos %s and %s have the same name %q", other, abs, n)
+		}
+		names[n] = abs
+		c.Local[i] = abs
+	}
+	for i, p := range c.LocalRoots {
+		abs, err := h.checkLocalPath(p)
+		if err != nil {
+			return err
+		}
+		if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+			return fmt.Errorf("local root %s is not a folder", abs)
+		}
+		c.LocalRoots[i] = abs
+	}
+	c.Local, c.LocalRoots = dedupe(c.Local), dedupe(c.LocalRoots)
 	return writeYAML(h.contextPath(c.Name), c)
+}
+
+func dedupe(list []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range list {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// checkLocalPath makes a path absolute and refuses anything inside the jm
+// home: workspace folders there are written by agents.
+func (h *Home) checkLocalPath(p string) (string, error) {
+	abs, err := filepath.Abs(expandTilde(p))
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	home := h.Dir
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	if abs == home || strings.HasPrefix(abs, home+string(filepath.Separator)) || strings.HasPrefix(home, abs+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s overlaps the jm home %s", abs, h.Dir)
+	}
+	return abs, nil
+}
+
+// LocalRepos lists the local repos a context offers: its explicit repos,
+// then the git folders directly inside its roots. Names are folder names.
+func (c *Context) LocalRepos() []CatalogRepo {
+	var out []CatalogRepo
+	seen := map[string]bool{}
+	add := func(p string) {
+		n := filepath.Base(p)
+		if seen[n] || validName("repo", n) != nil {
+			return
+		}
+		seen[n] = true
+		out = append(out, CatalogRepo{FullName: n, Description: "local: " + p})
+	}
+	for _, p := range c.Local {
+		add(p)
+	}
+	for _, r := range c.LocalRoots {
+		ents, _ := os.ReadDir(r)
+		for _, e := range ents {
+			if e.IsDir() && isGitDir(filepath.Join(r, e.Name())) {
+				add(filepath.Join(r, e.Name()))
+			}
+		}
+	}
+	return out
+}
+
+// localPath finds a local repo by folder name, or "".
+func (c *Context) localPath(name string) string {
+	if validName("repo", name) != nil {
+		return ""
+	}
+	for _, p := range c.Local {
+		if filepath.Base(p) == name {
+			return p
+		}
+	}
+	for _, r := range c.LocalRoots {
+		cand := filepath.Join(r, name)
+		if st, err := os.Lstat(cand); err == nil && st.IsDir() && isGitDir(cand) {
+			return cand
+		}
+	}
+	return ""
 }
 
 func (h *Home) ListContexts() ([]string, error) {

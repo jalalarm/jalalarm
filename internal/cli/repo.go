@@ -120,6 +120,9 @@ func (a *app) cmdRepo() *cobra.Command {
 				q = args[0]
 			}
 			for _, c := range ctxs {
+				for _, r := range jm.SearchCatalog(c.LocalRepos(), q) {
+					fmt.Printf("%-40s %s\n", r.FullName, r.Description)
+				}
 				if c.Remote == "" {
 					continue
 				}

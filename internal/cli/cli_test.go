@@ -116,3 +116,30 @@ func TestInitAndArgs(t *testing.T) {
 		t.Errorf("ls: %s", out)
 	}
 }
+
+func TestContextLocalFlags(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "h")
+	t.Setenv("JALALARM_HOME", home)
+	repo := filepath.Join(t.TempDir(), "api")
+	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
+	root := t.TempDir()
+	if out, code := runJM(t, "context", "add", "org", "--local", repo); code != 0 {
+		t.Fatal(out)
+	}
+	runJM(t, "context", "add", "org", "--local-root", root, "--local", repo) // appends, no duplicates
+	out, _ := runJM(t, "context", "show", "org")
+	if strings.Count(out, repo) != 1 || !strings.Contains(out, "local_roots:") {
+		t.Errorf("show:\n%s", out)
+	}
+	if out, code := runJM(t, "context", "add", "org", "--local", t.TempDir()); code == 0 {
+		t.Errorf("non-git local accepted: %s", out)
+	}
+	out, _ = runJM(t, "repo", "ls", "-c", "org")
+	if !strings.Contains(out, "api") || !strings.Contains(out, "local: ") {
+		t.Errorf("repo ls:\n%s", out)
+	}
+	runJM(t, "context", "add", "org", "--clear-local")
+	if out, _ := runJM(t, "context", "show", "org"); strings.Contains(out, "local") {
+		t.Errorf("clear-local:\n%s", out)
+	}
+}

@@ -585,3 +585,83 @@ func TestAttachContext(t *testing.T) {
 		t.Error("request resolved after detach")
 	}
 }
+
+func TestLocalContextRepos(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := remoteSetup(t)
+	real := func(p string) string { r, _ := filepath.EvalSymlinks(p); return r }
+	explicit := real(testutil.NewRepo(t, filepath.Join(t.TempDir(), "api"), false)) // shadows remote acme/api
+	root := real(t.TempDir())
+	web := testutil.NewRepo(t, filepath.Join(root, "web"), false)
+	os.MkdirAll(filepath.Join(root, "notes"), 0o755) // not a git repo
+	outside := testutil.NewRepo(t, filepath.Join(t.TempDir(), "secret"), false)
+	os.Symlink(outside, filepath.Join(root, "linked")) // symlinked repo is not offered
+
+	c, _ := m.Home.LoadContext("org")
+	c.Local = []string{explicit}
+	c.LocalRoots = []string{root}
+	c.AutoApprove = []RuleSpec{{Mode: "write", Repos: []string{"web"}}}
+	if err := m.Home.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	// Paths inside the jm home are refused (agents write there).
+	bad := *c
+	bad.LocalRoots = []string{m.Home.Path("ws")}
+	if err := m.Home.SaveContext(&bad); err == nil {
+		t.Error("local root inside the home accepted")
+	}
+	c, _ = m.Home.LoadContext("org")
+	names := map[string]bool{}
+	for _, r := range c.LocalRepos() {
+		names[r.FullName] = true
+	}
+	if !names["api"] || !names["web"] || names["notes"] || names["linked"] || len(names) != 2 {
+		t.Errorf("local repos: %v", names)
+	}
+
+	w, err := m.New(ctx, NewOpts{Name: "loc", Contexts: []string{"org"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxs, _ := m.Contexts(w)
+	for ref, want := range map[string]string{"api": explicit, "web": web} {
+		src, err := ResolveRef(ref, ctxs, AgentRefs)
+		if err != nil || src.Kind != "local" || src.Path != want {
+			t.Errorf("%s: %+v %v", ref, src, err)
+		}
+	}
+	if src, _ := ResolveRef("billing", ctxs, AgentRefs); src.Kind != "remote" {
+		t.Errorf("billing should fall through to the remote: %+v", src)
+	}
+	for _, ref := range []string{"notes", "linked", "../secret", "secret", root + "/web"} {
+		if src, err := ResolveRef(ref, ctxs, AgentRefs); err == nil && src.Kind == "local" {
+			t.Errorf("agent got local repo via %q: %+v", ref, src)
+		}
+	}
+
+	// web is auto-approved by folder name; api waits for the user.
+	r, err := m.SubmitRequest(ctx, w, "web", "write", "ui", "mcp")
+	if err != nil || r.Status != ReqApproved || !fileExists(filepath.Join(r.Path, "README.md")) {
+		t.Fatalf("web: %+v %v", r, err)
+	}
+	r, _ = m.SubmitRequest(ctx, w, "api", "write", "server", "mcp")
+	if r.Status != ReqPending || r.Repo != explicit {
+		t.Fatalf("api: %+v", r)
+	}
+	if err := m.Decide(ctx, r, "write"); err != nil || r.Status != ReqApproved {
+		t.Fatalf("approve api: %+v %v", r, err)
+	}
+
+	// The agent's commit goes back into the user's local checkout.
+	clone := filepath.Join(m.WSDir(w.Slug), "api")
+	testutil.WriteFile(t, filepath.Join(clone, "x.go"), "package x\n")
+	testutil.Git(t, clone, "add", ".")
+	testutil.Git(t, clone, "commit", "-q", "-m", "local change")
+	w, _ = m.Load("loc") // the approval added api; reload like the CLI does
+	if res, err := m.Push(ctx, w, PushOpts{Only: []string{"api"}}); err != nil || len(res) != 1 || res[0].Err != nil {
+		t.Fatalf("push: %v %+v", err, res)
+	}
+	if got := testutil.Git(t, explicit, "log", "-1", "--format=%s", "loc"); got != "local change" {
+		t.Errorf("local repo branch: %q", got)
+	}
+}

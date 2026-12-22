@@ -39,7 +39,19 @@ jm rm feature/123
 | `jm cache prune` | remove unused mirrors |
 | `--home`, `--host user@server`, `-c` | global flags |
 
-Repo references can be a local path, any ssh/https git URL, `github:owner/repo`, `gitlab:group/sub/repo`, or a bare name resolved through the context's `remote`.
+Repo references can be a local path, any ssh/https git URL, `github:owner/repo`, `gitlab:group/sub/repo`, or a bare name resolved through a context.
+
+A context can offer local repos as well as a remote, and agents can request them by folder name:
+
+```sh
+jm context add org --remote github:acme --local ~/code/api --local-root ~/work
+jm context attach test1 org            # for a workspace created without it
+```
+
+- **Name lookup order:** `--local` repos, then git folders directly inside each `--local-root`, then the remote.
+- **Auto-approve for local repos:** rules match the folder name, e.g. `--auto-approve 'web'`.
+- **Push:** pushing sends the branch back into your local checkout.
+- **Refused:** paths inside the jm home, and symlinked folders inside a root.
 
 ## Layout
 

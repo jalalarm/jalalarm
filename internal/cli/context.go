@@ -45,12 +45,14 @@ func (a *app) cmdContext() *cobra.Command {
 	})
 
 	var add jm.Context
-	var approve, approveRead []string
+	var approve, approveRead, local, localRoots []string
+	var clearLocal bool
 	addCmd := &cobra.Command{
 		Use:   "add <name>",
 		Short: "Create or update a context",
 		Example: `  jm context add org --docs ~/acme-docs --remote github:acme --auto-approve 'acme/lib-*' --auto-approve-read 'acme/*'
-  jm context add gl --remote gitlab:acme/platform --ssh-key ~/.ssh/acme_bot`,
+  jm context add gl --remote gitlab:acme/platform --ssh-key ~/.ssh/acme_bot
+  jm context add org --local ~/code/api --local-root ~/work   # local repos, by folder name`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, err := a.manager()
@@ -72,6 +74,11 @@ func (a *app) cmdContext() *cobra.Command {
 			if f.Changed("remote") {
 				ctx.Remote = add.Remote
 			}
+			if clearLocal {
+				ctx.Local, ctx.LocalRoots = nil, nil
+			}
+			ctx.Local = appendUnique(ctx.Local, local...)
+			ctx.LocalRoots = appendUnique(ctx.LocalRoots, localRoots...)
 			if f.Changed("default-repo") {
 				ctx.DefaultRepos = add.DefaultRepos
 			}
@@ -109,6 +116,9 @@ func (a *app) cmdContext() *cobra.Command {
 	fl := addCmd.Flags()
 	fl.StringVar(&add.Docs, "docs", "", "docs folder, mounted read-only at /ctx/<name>")
 	fl.StringVar(&add.Remote, "remote", "", "repo source for bare names: github:<owner> or gitlab:<group>[/<sub>]")
+	fl.StringArrayVar(&local, "local", nil, "add a local git repo, requested by its folder name (repeatable)")
+	fl.StringArrayVar(&localRoots, "local-root", nil, "add a folder whose git subfolders can be requested by name (repeatable)")
+	fl.BoolVar(&clearLocal, "clear-local", false, "remove all local repos and roots before adding")
 	fl.StringArrayVar(&add.DefaultRepos, "default-repo", nil, "repo added to every new workspace (repeatable)")
 	fl.StringArrayVar(&approve, "auto-approve", nil, "glob of repos agents may add without asking (repeatable)")
 	fl.StringArrayVar(&approveRead, "auto-approve-read", nil, "glob of repos agents may add read-only without asking")
@@ -200,4 +210,21 @@ func (a *app) cmdContext() *cobra.Command {
 		},
 	})
 	return c
+}
+
+func appendUnique(list []string, add ...string) []string {
+	for _, a := range add {
+		a = expand(a)
+		if abs, err := filepath.Abs(a); err == nil {
+			a = abs
+		}
+		dup := false
+		for _, l := range list {
+			dup = dup || l == a
+		}
+		if !dup {
+			list = append(list, a)
+		}
+	}
+	return list
 }

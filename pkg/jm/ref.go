@@ -112,7 +112,7 @@ func ResolveRef(ref string, contexts []*Context, opt RefOptions) (RepoSource, er
 
 func anyRemote(cs []*Context) bool {
 	for _, c := range cs {
-		if c.Remote != "" {
+		if c.Remote != "" || len(c.Local) > 0 || len(c.LocalRoots) > 0 {
 			return true
 		}
 	}
@@ -125,6 +125,14 @@ func resolveName(name string, contexts []*Context, wantProvider string, strict b
 	name = strings.TrimSuffix(strings.Trim(name, "/"), ".git")
 	if !repoPath.MatchString(name) || hasDotDot(name) {
 		return RepoSource{}, fmt.Errorf("invalid repo name %q", name)
+	}
+	// Local repos of a context come first: they are the user's own checkouts.
+	if wantProvider == "" && !strings.Contains(name, "/") {
+		for _, c := range contexts {
+			if p := c.localPath(name); p != "" {
+				return RepoSource{Kind: "local", Path: p, Context: c.Name}, nil
+			}
+		}
 	}
 	for _, c := range contexts {
 		if c.Remote == "" {
@@ -148,7 +156,7 @@ func resolveName(name string, contexts []*Context, wantProvider string, strict b
 		return remoteSource(rs.provider, rs.host, full, c.Name)
 	}
 	if strict {
-		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm context attach <ws> <context>` (a context with --remote github:<owner>) or `jm repo add <ws> <repo>`", name)
+		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm context attach <ws> <context>` (a context with --remote github:<owner>, --local <path> or --local-root <dir>) or `jm repo add <ws> <repo>`", name)
 	}
 	return RepoSource{}, fmt.Errorf("cannot resolve %q: give a path, URL, github:owner/repo, or use a context with a remote", name)
 }

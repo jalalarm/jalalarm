@@ -95,15 +95,20 @@ func (m *Manager) Requests(slug string, status string) ([]*Request, error) {
 
 // autoApproved checks the workspace and context rules.
 func (m *Manager) autoApproved(w *Workspace, ctxs []*Context, src RepoSource, mode string) bool {
-	if src.Kind != "remote" {
-		return false
+	// Remote repos match "owner/repo"; local repos match their folder name.
+	key := src.FullName
+	if src.Kind == "local" {
+		if src.Context == "" {
+			return false
+		}
+		key = src.DefaultName()
 	}
 	rules := append([]RuleSpec{}, w.AutoApprove...)
 	for _, c := range ctxs {
 		rules = append(rules, c.AutoApprove...)
 	}
 	for _, r := range rules {
-		if r.Allows(src.FullName, mode) {
+		if r.Allows(key, mode) {
 			return true
 		}
 	}
