@@ -18,13 +18,15 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 
 - Agents name repos; URLs and host paths are refused.
 - They can get only what the workspace's contexts offer, even if a wrong name would lead elsewhere.
+- An approval adds exactly the repo the user saw. If its name means another local repo by then, the approval fails.
+- An auto-approve rule covers a repo in a nested local folder only by its full path.
 - Approvals are stored outside the sandbox, so an agent can't approve itself.
 - Agents see names and descriptions of repos, never the lists' raw answers or logins.
 
 ## Files
 
 - The feature's folder is the only writable mount. Docs and sync data are read-only.
-- Paths inside the `jm` home and symlinked folders are refused as local repos.
+- Paths inside the `jm` home and symlinked folders are refused as local repos, at any depth.
 - Files the host writes into a feature's folder replace symlinks instead of following them.
 
 ## App

@@ -2,8 +2,10 @@ package jm
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jalalarm/jalalarm/internal/testutil"
@@ -43,8 +45,7 @@ func TestParseServer(t *testing.T) {
 	}
 }
 
-const companyRepos = `[{"path_with_namespace":"team/api","description":"API"},{"path_with_namespace":"mobile/api"}]
-[{"path_with_namespace":"team/web","description":"Site"},{"path_with_namespace":"team/old","archived":true}]`
+const companyRepos = `[{"path_with_namespace":"team/api","description":"API"},{"path_with_namespace":"mobile/api"},{"path_with_namespace":"team/web","description":"Site"},{"path_with_namespace":"team/old","archived":true}]`
 
 // TestCompanyGitLab: with only an address and glab's login, jm lists, clones,
 // syncs, pushes and opens merge requests on a private server.
@@ -62,7 +63,7 @@ func TestCompanyGitLab(t *testing.T) {
 	if err := m.Home.SaveContext(c); err != nil {
 		t.Fatal(err)
 	}
-	repos, failed := m.Offered(ctx, c, false)
+	repos, failed := m.Offered(ctx, c, catalogTTL)
 	var got []string
 	for _, r := range repos {
 		got = append(got, r.Source)
@@ -121,7 +122,7 @@ func TestCompanyGitLab(t *testing.T) {
 		t.Error("branch not on the server")
 	}
 	log := strings.Join(testutil.ReadLog(t, cs.Log), "\n")
-	for _, want := range []string{"--paginate projects?membership=true", "mr create -R https://gl.company.test/team/api --source-branch f/1", "auth git-credential get"} {
+	for _, want := range []string{"projects?membership=true&simple=true&archived=false&per_page=100&page=1", "mr create -R https://gl.company.test/team/api --source-branch f/1", "auth git-credential get"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("glab calls lack %q:\n%s", want, log)
 		}
@@ -129,15 +130,145 @@ func TestCompanyGitLab(t *testing.T) {
 
 	// A list with a problem says what to do.
 	cs.LogOut(t, true)
-	_, failed = m.Offered(ctx, c, true)
+	_, failed = m.Offered(ctx, c, 0)
 	if len(failed) != 1 || failed[0].State != LoginNeeded || failed[0].Command != "glab auth login --hostname gl.company.test" {
 		t.Errorf("logged out: %+v", failed)
 	}
 	cs.LogOut(t, false)
 	cs.Break(t, true)
-	_, failed = m.Offered(ctx, c, true)
+	_, _, failed = m.SearchOffered(ctx, c, "", "")
 	if len(failed) != 1 || failed[0].State != LoginError || !strings.Contains(failed[0].Problem(), "no such host") {
 		t.Errorf("unreachable: %+v", failed)
+	}
+}
+
+// TestManyRepos: pages show the first repos of a long list and let the server
+// search; a whole list is read several pages at a time.
+func TestManyRepos(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	cs := testutil.NewCompanyServer(t, "gl.company.test", "glab", "[]")
+	page := func(p, n int) {
+		var rows []string
+		for i := range n {
+			rows = append(rows, fmt.Sprintf(`{"path_with_namespace":"team/r%d-%d"}`, p, i))
+		}
+		cs.SetPage(t, p, "["+strings.Join(rows, ",")+"]")
+	}
+	for p := 1; p <= 8; p++ {
+		page(p, pageSize)
+	}
+	page(9, 5)
+	s := Server{Host: cs.Host, Type: "gitlab"}
+	c := &Context{Name: "company", Servers: []Server{s}}
+	if err := m.Home.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	calls := func() []string { return testutil.ReadLog(t, cs.Log) }
+	last := func() string { return calls()[len(calls())-1] }
+	svc := NewService(m)
+	search := func(q string) ContextReposResult {
+		t.Helper()
+		before := len(calls())
+		res, err := svc.ContextRepos(ctx, ContextReposParams{Name: "company", Query: q})
+		if err != nil || len(res.Failed) != 0 || len(calls()) != before+1 {
+			t.Fatalf("%q: %+v %v, %d calls", q, res.Failed, err, len(calls())-before)
+		}
+		return res
+	}
+	if res := search(""); len(res.Repos) != 100 || !res.More || strings.Contains(last(), "search=") || !strings.Contains(last(), "order_by=last_activity_at") {
+		t.Errorf("first repos: %d, more %v: %s", len(res.Repos), res.More, last())
+	}
+	for q, want := range map[string]string{
+		"api":                              "search=api&",
+		" team/a&membership=false ":        "search=team%2Fa%26membership%3Dfalse&",
+		"https://gl.company.test/team/api": "search=team%2Fapi&",
+	} {
+		if search(q); !strings.Contains(last(), "membership=true&") || !strings.Contains(last(), want) {
+			t.Errorf("%q: %s", q, last())
+		}
+	}
+	if res := search("99"); len(res.Repos) != 1 || strings.Contains(last(), "search=") {
+		t.Errorf("short query: %+v", res.Repos)
+	}
+
+	all, failed := m.Offered(ctx, c, 0)
+	if len(all) != 805 || all[804].FullName != "team/r9-4" || len(failed) != 0 {
+		t.Fatalf("whole list: %d repos, %+v", len(all), failed)
+	}
+	// Callers that wait for the same list share a load.
+	before := len(calls())
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { m.Catalog(ctx, s, 0) })
+	}
+	wg.Wait()
+	if n := len(calls()) - before; n >= 4*13 {
+		t.Errorf("%d calls for one list", n)
+	}
+}
+
+func TestServerGroups(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	svc := NewService(m)
+	gl := testutil.NewCompanyServer(t, "gl.company.test", "glab", "[]")
+	gh := testutil.NewCompanyServer(t, "gh.company.test", "gh", "[]")
+	for _, c := range []struct{ host, typ, query, want string }{
+		{gl.Host, "gitlab", "", "mobile team team/apps"},
+		{gl.Host, "gitlab", "Team/A", "team/apps"},
+		{gh.Host, "github", "", "acme tools"},
+		{gh.Host, "github", "ac", "acme"},
+	} {
+		res, err := svc.ServerGroups(ctx, ServerGroupsParams{Host: c.host, Type: c.typ, Query: c.query})
+		if err != nil || strings.Join(res.Groups, " ") != c.want || res.More {
+			t.Errorf("%s %q: %+v %v", c.host, c.query, res, err)
+		}
+	}
+	if log := strings.Join(testutil.ReadLog(t, gl.Log), "\n"); !strings.Contains(log, "min_access_level=10") || !strings.Contains(log, "search=team%2Fa") {
+		t.Errorf("calls:\n%s", log)
+	}
+	for _, p := range []ServerGroupsParams{{Host: gl.Host}, {Host: "--help", Type: "gitlab"}, {Type: "gitlab"}} {
+		if _, err := svc.ServerGroups(ctx, p); err == nil {
+			t.Errorf("accepted %+v", p)
+		}
+	}
+	gl.LogOut(t, true)
+	if _, err := svc.ServerGroups(ctx, ServerGroupsParams{Host: gl.Host, Type: "gitlab"}); err == nil {
+		t.Error("no error without a login")
+	}
+}
+
+func TestSearchFrom(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	cs := testutil.NewCompanyServer(t, "gl.company.test", "glab", `[{"path_with_namespace":"team/api"}]`)
+	web := testutil.NewRepo(t, filepath.Join(t.TempDir(), "web"), false)
+	c := &Context{Name: "company", Local: []string{web}, Servers: []Server{{Host: cs.Host, Type: "gitlab"}, {Host: cs.Host, Type: "gitlab", Group: "other"}}}
+	if err := m.Home.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	web = c.Local[0] // with symlinks resolved
+	for from, want := range map[string]struct {
+		repos string
+		calls int
+	}{
+		"":                      {web + " gl.company.test/team/api", 2},
+		"local":                 {web, 0},
+		"remote":                {"gl.company.test/team/api", 2},
+		"gl.company.test":       {"gl.company.test/team/api", 1},
+		"gl.company.test/other": {"", 1},
+		"elsewhere.test":        {"", 0},
+	} {
+		before := len(testutil.ReadLog(t, cs.Log))
+		repos, _, failed := m.SearchOffered(ctx, c, "", from)
+		var got []string
+		for _, r := range repos {
+			got = append(got, r.Source)
+		}
+		if n := len(testutil.ReadLog(t, cs.Log)) - before; strings.Join(got, " ") != want.repos || n != want.calls || len(failed) != 0 {
+			t.Errorf("from %q: %v, %d calls, %+v", from, got, n, failed)
+		}
 	}
 }
 

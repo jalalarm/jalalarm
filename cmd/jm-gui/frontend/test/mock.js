@@ -19,7 +19,7 @@
         { type: 'auto-approve', address: 'read: *' },
         { type: 'workspace', address: 'shop' },
       ],
-      settings: { name: 'org', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
+      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
       workspaces: ['shop'],
     }],
     workspaces: [{
@@ -49,8 +49,13 @@
     claude_token: true,
     log: ['10:12:01 cloned api', '10:12:04 cloned web', '10:12:09 sandbox jm-139031-feature-login created'],
   }
+  const answered = [
+    { id: 'b', feature: 'fix/billing', slug: 'fix-billing', repo: 'github.com/acme/secrets', ref: 'secrets', mode: 'read', reason: 'look up the API key', via: 'mcp', status: 'denied', created: ago(95), decided: ago(90), auto: false, error: '' },
+    { id: 'a', feature: 'old/search', slug: 'old-search', repo: '/Users/me/code/web', ref: 'web', mode: 'read', reason: '', via: 'mcp', status: 'approved', created: ago(3000), decided: ago(3000), auto: true, error: '' },
+  ]
   const results = {
     Snapshot: snap,
+    RequestLog: answered,
     Push: [
       { repo: 'api', source: 'github.com/acme/api', target: 'github.com/acme/api feature/login', commit: '4f1c2d9e8a7b', pr: 'https://github.com/acme/api/pull/42' },
       { repo: 'web', source: '/Users/me/code/web', target: '', commit: '', error: '2 uncommitted changes; commit them in the sandbox or push with force' },
@@ -110,7 +115,7 @@
       else snap.contexts.push({ name: c.name, items, settings: c, workspaces: [] })
     },
     DeleteContext: p => without(snap.contexts, c => c.name === p.name),
-    Decide: p => { const r = snap.requests.find(r => r.id === p.id); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny') feature(r.feature).repos.push(repo(r.repo, p.mode)) },
+    Decide: p => { const r = snap.requests.find(r => r.id === p.id); answered.unshift({ ...r, status: p.mode === 'deny' ? 'denied' : 'approved', mode: p.mode === 'deny' ? r.mode : p.mode, decided: new Date().toISOString(), auto: false }); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny') feature(r.feature).repos.push(repo(r.repo, p.mode)) },
     StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },
     StartMCP: () => { snap.mcp = { running: true, owner: 'this app', port: 7777 } },
   }
@@ -140,11 +145,22 @@
   window.go = { main: { App: {
     Call: async (method, params) => {
       if (actions[method]) actions[method](JSON.parse(params || '{}'))
+      if (method === 'ServerGroups') {
+        const { host, query } = JSON.parse(params)
+        await new Promise(r => setTimeout(r, 150))
+        const all = host.includes('github') ? ['acme'] : ['mobile', 'platform', 'platform/tools', 'team', ...(query ? ['team/deep/backend'] : [])]
+        return JSON.stringify({ groups: all.filter(g => g.includes(query.toLowerCase())), more: !query })
+      }
       if (method === 'ServerLogin') return JSON.stringify(login(JSON.parse(params)))
       if (method === 'ContextRepos') {
+        const { query, from } = JSON.parse(params), q = query.toLowerCase()
+        await new Promise(r => setTimeout(r, 150))
+        const repos = [...results.ContextRepos.repos, ...(q ? [{ full_name: 'platform/tools/deploy', source: 'gl.company.com/platform/tools/deploy', description: 'Only found by searching' }] : [])]
+          .filter(r => (r.source + r.description).toLowerCase().includes(q))
+          .filter(r => { const local = r.source.startsWith('/'); return !from || (from === 'local' ? local : from === 'remote' ? !local : r.source.startsWith(from + '/')) })
         const c = snap.contexts.find(c => c.name === JSON.parse(params).name)
         const failed = c.settings.servers.map(login).filter(s => s.state !== 'ok')
-        return JSON.stringify({ ...results.ContextRepos, failed })
+        return JSON.stringify({ repos, failed, more: !q })
       }
       return JSON.stringify(method in results ? results[method] : {})
     },

@@ -11,27 +11,28 @@ For macOS and Linux. It does what the CLI does, on the same home.
 
 ## Forms
 
-Forms ask only for what is needed, with the name first.
+Forms ask only for what is needed, with the name first. Explanations have one text style everywhere, and a field's stands between its label and its input.
 
 | Form | Fields, in order |
 |---|---|
 | New workspace | Name, Context |
 | New feature | Name, Repos, Ports, start a session "main" with Claude |
-| New context | Name, Servers, Local repos, Local folder with multiple repos, Docs folders |
+| New context | Name, Prompt, Servers, Local repos, Local folder with multiple repos (with max depth), Docs folders |
 
-- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It lists what the workspace's contexts offer and can be filtered. Other repos are added by address or folder.
-- **Anything that can have several values is a list:** one row per item with a × and a way to add more. No text areas with one item per line.
+- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It shows repos the workspace's contexts offer, with a search box; what is ticked stays in view. Other repos are added by address or folder.
+- **Anything that can have several values is a list:** one row per item with a × and a way to add more. Text areas are only for free text, never for one item per line.
 - **Folders are chosen with the system's folder dialog,** several at once on macOS. A path can also be typed.
 - Text typed into an "add" box but not added yet is saved too.
 - Settings that have no field are kept when a form is saved.
 
 ## Pages
 
+- **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
 - **Workspace:** its features and contexts; link and unlink contexts.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal.
-- **Context:** the same lists as its form, the login of each server, and the repos it offers.
-- **Requests:** answer each with write, read-only or deny.
+- **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
+- **Requests:** answer each with write, read-only or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
 - **Settings:** the agent tool server, the Claude token and the activity log.
 
 The app serves the agent tools while it runs, unless a `jm mcp` already does.
@@ -42,6 +43,7 @@ The app serves the agent tools while it runs, unless a `jm mcp` already does.
 
 ## Not wanted
 
+- Adding repos to a feature from the context page.
 - Agent, memory, CPU and auto-approve fields.
 - Default repos, notification, SSH key and policy fields in the context form.
 - A choice of host, or anything about remote hosts.

@@ -350,7 +350,7 @@ echo wip > api/wip.txt`, wsDir)
 	// --- resume: claude started with a known conversation id; after it
 	// exits the session stays listed, and resume reopens that conversation.
 	args := strings.Fields(inside(t, sb, `cat /tmp/fake/args`))
-	if len(args) != 2 || args[0] != "--session-id" || len(args[1]) != 36 {
+	if len(args) != 3 || args[0] != "--session-id" || len(args[1]) != 36 || args[2] != "--dangerously-skip-permissions" {
 		t.Fatalf("claude args: %v", args)
 	}
 	id := args[1]
@@ -358,7 +358,7 @@ echo wip > api/wip.txt`, wsDir)
 	mustRow(t, e.jm("get", "session", "-f", ft), "cl", "0/1", "exited", "no")
 	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-f", ft), "jm resume cl -f "+ft)
 	e.jm("resume", "cl", "-f", ft, "-d")
-	mustContain(t, "resumed args", inside(t, sb, `tail -1 /tmp/fake/args`), "--resume "+id)
+	mustContain(t, "resumed args", inside(t, sb, `tail -1 /tmp/fake/args`), "--resume "+id+" --dangerously-skip-permissions")
 	mustRow(t, e.jm("get", "session", "-f", ft), "cl", "1/1", "running", "no")
 	mustContain(t, "resume running", e.jmFail("resume", "cl", "-f", ft), "nothing to resume", "jm attach cl -f "+ft)
 	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)

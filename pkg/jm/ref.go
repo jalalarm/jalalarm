@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -147,7 +148,7 @@ func ResolveFull(ref string, contexts []*Context) (RepoSource, error) {
 func contextOf(src RepoSource, contexts []*Context) (string, Server) {
 	for _, c := range contexts {
 		if src.Kind == "local" {
-			if c.localPath(filepath.Base(src.Path)) == src.Path {
+			if slices.ContainsFunc(c.LocalRepos(), func(r CatalogRepo) bool { return r.Source == src.Path }) {
 				return c.Name, Server{}
 			}
 			continue
@@ -179,11 +180,13 @@ func resolveName(name string, contexts []*Context, wantProvider string, strict b
 		return RepoSource{}, fmt.Errorf("invalid repo name %q", name)
 	}
 	// Local repos of a context come first: they are the user's own checkouts.
-	if wantProvider == "" && !strings.Contains(name, "/") {
-		for _, c := range contexts {
-			if p := c.localPath(name); p != "" {
-				return RepoSource{Kind: "local", Path: p, Context: c.Name}, nil
-			}
+	// A name that starts with a server's address is never a local one.
+	onServer := slices.ContainsFunc(contexts, func(c *Context) bool {
+		return slices.ContainsFunc(c.Servers, func(s Server) bool { return strings.HasPrefix(name, s.Host+"/") })
+	})
+	if wantProvider == "" && !onServer {
+		if src, err := findLocal(name, contexts); err != nil || src.Path != "" {
+			return src, err
 		}
 	}
 	for _, c := range contexts {

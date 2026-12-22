@@ -35,6 +35,14 @@ func (m *Manager) WriteAgentDocs(ft *Feature) error {
 	if len(docs) > 0 {
 		b.WriteString("\n## Documentation\n\n" + strings.Join(docs, "\n") + "\n")
 	}
+	ctxs, _ := m.Contexts(ft)
+	heading := "\n## Instructions from the user\n"
+	for _, c := range ctxs {
+		if c.Prompt != "" {
+			fmt.Fprintf(&b, "%s\n%s\n", heading, c.Prompt)
+			heading = ""
+		}
+	}
 	b.WriteString(`
 ## Rules
 

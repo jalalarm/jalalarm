@@ -14,7 +14,7 @@
 | `create ws <name> [-c ctx]...` | A name and contexts, nothing else |
 | `create feature <name> -w <ws> [-r repo]... [--read repo]...` | `-r` for writing, `--read` for read-only; also `-p port` and `--agent` |
 | `add repo` / `delete repo <repo>... -f <feature>` | Repos belong to features, so `-w` is refused |
-| `create ctx` / `set ctx <name>` | `--server` with `--type`, `--local`, `--local-root`, `--docs`, `--ssh-key`, `--policy`; `set` changes only what is given |
+| `create ctx` / `set ctx <name>` | `--prompt`, `--server` with `--type`, `--local`, `--local-root`, `--local-depth`, `--docs`, `--ssh-key`, `--policy`; `set` changes only what is given |
 | `push -f <feature> [--pr]` | All or nothing; refuses uncommitted work without `--force` |
 | `mcp` | Serves the agent tools and asks the user about requests |
 

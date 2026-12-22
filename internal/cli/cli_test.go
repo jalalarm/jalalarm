@@ -63,7 +63,7 @@ func TestContextCommands(t *testing.T) {
 		t.Errorf("create of existing context: %s", out)
 	}
 	// set changes only what is given; the rules stay.
-	runJM(t, "set", "context", "org", "--policy", "be nice")
+	runJM(t, "set", "context", "org", "--policy", "be nice", "--prompt", "Write tests.\nUse tabs.")
 	out, _ = runJM(t, "describe", "contexts", "org")
 	for _, s := range []string{"host: github.com", "group: acme", "policy: be nice", "- " + docs2, "acme/x", "mode: read"} {
 		if !strings.Contains(out, s) {
@@ -88,6 +88,7 @@ func TestContextCommands(t *testing.T) {
 		{"org", "auto-approve-read", "acme/*"},
 		{"org", "docs", docs2},
 		{"org", "policy", "be nice"},
+		{"org", "prompt", "Write tests. Use tabs."},
 	} {
 		if !strings.Contains(out, strings.Join(want, "  ")) && !hasRow(out, want) {
 			t.Errorf("get ctx: no row %v in\n%s", want, out)
@@ -204,8 +205,33 @@ func TestContextLocalFlags(t *testing.T) {
 	if out, code := runJM(t, "set", "ctx", "org", "--local", t.TempDir()); code == 0 {
 		t.Errorf("non-git local accepted: %s", out)
 	}
+	deep := filepath.Join(root, "platform", "web")
+	os.MkdirAll(filepath.Join(deep, ".git"), 0o755)
+	if out, _ := runJM(t, "get", "ctx", "org"); !hasRow(out, []string{"org", "local-depth", "4"}) {
+		t.Errorf("get ctx: no default depth:\n%s", out)
+	}
+	runJM(t, "set", "ctx", "org", "--local-depth", "1")
+	if out, _ := runJM(t, "describe", "ctx", "org"); strings.Contains(out, "platform") {
+		t.Errorf("nested repo offered at depth 1:\n%s", out)
+	}
+	if out, code := runJM(t, "set", "ctx", "org", "--local-depth", "2"); code != 0 {
+		t.Fatal(out)
+	}
+	deep, _ = filepath.EvalSymlinks(deep)
+	if out, _ := runJM(t, "describe", "ctx", "org"); !strings.Contains(out, deep) {
+		t.Errorf("nested repo not offered:\n%s", out)
+	}
+	if out, _ := runJM(t, "get", "ctx", "org"); !hasRow(out, []string{"org", "local-depth", "2"}) {
+		t.Errorf("get ctx: no depth:\n%s", out)
+	}
+	for _, n := range []string{"0", "11", "-1"} {
+		if out, code := runJM(t, "set", "ctx", "org", "--local-depth", n); code == 0 || !strings.Contains(out, "1 to 10") {
+			t.Errorf("depth %s: %s", n, out)
+		}
+	}
+	runJM(t, "set", "ctx", "org", "--local-depth", "1")
 	runJM(t, "set", "ctx", "org", "--clear-local")
-	if out, _ := runJM(t, "describe", "ctx", "org"); strings.Contains(out, "local") {
+	if out, _ := runJM(t, "describe", "ctx", "org"); strings.Contains(out, "local:") || strings.Contains(out, "local_roots") {
 		t.Errorf("clear-local:\n%s", out)
 	}
 }

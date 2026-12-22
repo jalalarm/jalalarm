@@ -45,7 +45,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 |---|---|
 | `jm create ws <name> [-c ctx]...` | create a workspace |
 | `jm create feature <name> -w <ws> [-r repo]... [--read repo]... [-p port] [--agent codex]` | create a feature: sandbox plus branch `<name>` in a clone of each `-r` repo; `--read` repos are read-only references under `_ref/` |
-| `jm create ctx <name> [--server host[/group] [--type gitlab\|github]] [--local] [--local-root] [--docs]` | create a context; the lists can be repeated |
+| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github]] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
 | `jm get ws [name]` | table of workspaces |
 | `jm get feature [name] [-w ws]` | table of features |
@@ -86,6 +86,16 @@ jm create ctx team --server gl.company.com/team              # only one group
 - **Type:** if jm can't tell whether a server is GitLab or GitHub (no tool is logged in to it yet), add `--type gitlab` or `--type github`.
 - **SSH instead:** without a login, git uses SSH as it is set up on your computer. A key set with `--ssh-key` always wins over the login.
 
+### Prompt
+
+`--prompt` tells agents where to find what: which docs to read, which repo to ask for.
+
+```sh
+jm set ctx org --prompt "API contracts: get the team/api-specs repo. Architecture: read the docs folder."
+```
+
+jm writes it into `CLAUDE.md` and `AGENTS.md` of every feature whose workspace links the context, also when you change it later. Agents that are already running see it after a restart.
+
 ### Local repos
 
 A context can offer local repos too, and agents can request them by folder name:
@@ -95,7 +105,8 @@ jm set ctx org --local ~/code/api --local-root ~/work
 jm link ctx org -w shop                # for a workspace created without it
 ```
 
-- **Name lookup order (agent requests):** `--local` repos, then git folders directly inside each `--local-root`, then the servers. A name that fits several server repos is refused with their full names.
+- **Name lookup order (agent requests):** `--local` repos, then git folders in each `--local-root`, then the servers. A name that fits several server repos is refused with their full names.
+- **Nested folders:** repos in a `--local-root` are offered down to 4 levels deep; `--local-depth` (1 to 10) changes that, and 1 means directly inside. `~/work/platform/api` is offered as `work/platform/api`; just `api` works too if no other local repo has that name. Repos inside other repos, hidden folders and `node_modules` are skipped.
 - **Auto-approve:** rules that let agents add repos without asking have no flag or form for now. Ones written in a context file (`auto_approve: ["acme/lib-*"]`) still apply; `jm get ctx` shows them. The same goes for `memory` and `cpus`.
 - **Push:** pushing sends the branch back into your local checkout.
 - **Refused:** paths inside the jm home, and symlinked folders inside a root.
@@ -104,6 +115,7 @@ jm link ctx org -w shop                # for a workspace created without it
 
 A session is a tmux session in the sandbox; each `jm run` adds a window. jm also records every window on the host (`ws-meta/<slug>/sessions/`), so a session whose processes exited, or whose sandbox stopped, stays listed as `exited` in `jm get session`.
 
+- **Claude does not ask before it acts,** because it runs in a sandbox: jm adds `--dangerously-skip-permissions`. To be asked, start it with `claude --permission-mode manual`.
 - **Claude windows** start with `--session-id <uuid>`, so `jm resume` reopens that exact conversation with `claude --resume <uuid>`. Other commands run again as they were started.
 - **If you start a different conversation inside claude** (e.g. `/clear`), resume still opens the original id; pick another with `jm run main -f <feature> -- claude --resume`.
 
@@ -142,8 +154,8 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches.
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), sync, new session.
-- **Contexts:** what each offers, the login of its servers, an editor, and the list of repos it offers, which can be added to a feature.
-- **Requests:** repos agents asked for, answered with Write, Read-only or Deny. The app serves the agent tools while it runs, unless a `jm mcp` already does.
+- **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
+- **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
 - **Settings:** the agent tool server, the Claude token and the activity log.
 
 ```sh

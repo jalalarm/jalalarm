@@ -275,8 +275,10 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			for _, c := range ctxs {
 				servers += len(c.Servers)
 			}
+			local := map[string]bool{}
 			for _, c := range ctxs {
 				for _, r := range SearchCatalog(c.LocalRepos(), in.Query) {
+					local[r.FullName] = true
 					inWS := false
 					for _, e := range ft.Repos {
 						inWS = inWS || e.Source.Kind == "local" && "local: "+e.Source.Path == r.Description
@@ -286,21 +288,20 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			}
 			for _, c := range ctxs {
 				for _, sv := range c.Servers {
-					repos, err := m.Catalog(ctx, sv, catalogTTL)
+					repos, more, err := m.SearchServer(ctx, sv, in.Query)
 					if err != nil {
 						out.Note += firstLine(m.catalogProblem(ctx, sv, err).Problem()) + ". "
 						continue
 					}
-					for _, r := range SearchCatalog(repos, in.Query) {
+					for _, r := range repos {
 						name := r.FullName
-						if servers > 1 {
-							name = r.Source // the same name can be on both
-						}
-						if len(out.Repos) >= 100 {
-							out.Note += "Showing the first 100 matches; refine the query. "
-							return nil, out, nil
+						if servers > 1 || local[name] {
+							name = r.Source // the same name can be elsewhere too
 						}
 						out.Repos = append(out.Repos, catRepo{Name: name, Description: r.Description, InFeature: have[r.Source]})
+					}
+					if more {
+						out.Note += fmt.Sprintf("%s has more matches; refine the query. ", sv)
 					}
 				}
 			}

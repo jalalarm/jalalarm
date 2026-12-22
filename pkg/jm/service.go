@@ -239,14 +239,16 @@ type MCPParams struct {
 }
 
 type ContextReposParams struct {
-	Name    string `json:"name"`
-	Refresh bool   `json:"refresh"`
+	Name  string `json:"name"`
+	Query string `json:"query"`
+	From  string `json:"from"` // "" (all), "local", "remote", or a server as in Server.String
 }
 
-// ContextReposResult has the repos a context offers, and the servers whose
-// list could not be read, with the reason.
+// ContextReposResult has the repos found, and the servers that could not be
+// asked, with the reason.
 type ContextReposResult struct {
 	Repos  []CatalogRepo  `json:"repos"`
+	More   bool           `json:"more"` // the servers have more that match
 	Failed []ServerStatus `json:"failed"`
 }
 
@@ -386,22 +388,46 @@ func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, er
 	for i := range c.LocalRoots {
 		c.LocalRoots[i] = expandTilde(c.LocalRoots[i])
 	}
-	return Empty{}, s.M.Home.SaveContext(c)
+	return Empty{}, s.M.SaveContext(c)
 }
 
 func (s *Service) DeleteContext(_ context.Context, p NameParams) (Empty, error) {
 	return Empty{}, s.M.RemoveContext(p.Name)
 }
 
-// ContextRepos lists every repo a context offers: local ones, then its servers'.
+// ContextRepos finds repos a context offers, see SearchOffered.
 func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) (ContextReposResult, error) {
 	c, err := s.M.Home.LoadContext(p.Name)
 	if err != nil {
 		return ContextReposResult{}, err
 	}
 	var res ContextReposResult
-	res.Repos, res.Failed = s.M.Offered(ctx, c, p.Refresh)
+	res.Repos, res.More, res.Failed = s.M.SearchOffered(ctx, c, p.Query, p.From)
 	return res, nil
+}
+
+// ServerGroupsParams names a server and what its groups should contain.
+type ServerGroupsParams struct {
+	Host  string `json:"host"`
+	Type  string `json:"type"`
+	Query string `json:"query"`
+}
+
+// ServerGroupsResult has the groups found, and whether there are more.
+type ServerGroupsResult struct {
+	Groups []string `json:"groups"`
+	More   bool     `json:"more"`
+}
+
+// ServerGroups finds groups the user could limit a server to.
+func (s *Service) ServerGroups(ctx context.Context, p ServerGroupsParams) (ServerGroupsResult, error) {
+	sv, err := Server{Host: p.Host, Type: p.Type}.check()
+	if err != nil {
+		return ServerGroupsResult{}, err
+	}
+	var res ServerGroupsResult
+	res.Groups, res.More, err = s.M.ServerGroups(ctx, sv, p.Query)
+	return res, err
 }
 
 // ServerLogin says whether this computer is logged in to a server. The host
@@ -575,6 +601,9 @@ func (s *Service) AttachCommand(ctx context.Context, p SessionParams) ([]string,
 	return s.M.Engine.CommandLine(ft.Sandbox, ExecOpts{Interactive: true}, "tmux", "attach-session", "-t", "="+p.Session), nil
 }
 
+// RequestLog lists the answered requests, the last one first.
+func (s *Service) RequestLog(context.Context, Empty) ([]*Request, error) { return s.M.RequestLog() }
+
 // Decide answers a pending repo request: write, read or deny.
 func (s *Service) Decide(ctx context.Context, p DecideParams) (*Request, error) {
 	r, err := s.M.GetRequest(p.Slug, p.ID)
@@ -723,6 +752,7 @@ func (s *Service) Handlers() map[string]Handler {
 		"ContextRepos":      handler(s.ContextRepos),
 		"Link":              handler(s.Link),
 		"ServerLogin":       handler(s.ServerLogin),
+		"ServerGroups":      handler(s.ServerGroups),
 		"Unlink":            handler(s.Unlink),
 		"AddRepo":           handler(s.AddRepo),
 		"DeleteClone":       handler(s.DeleteClone),
@@ -737,6 +767,7 @@ func (s *Service) Handlers() map[string]Handler {
 		"SelectWindow":      handler(s.SelectWindow),
 		"AttachCommand":     handler(s.AttachCommand),
 		"Decide":            handler(s.Decide),
+		"RequestLog":        handler(s.RequestLog),
 		"SetClaudeToken":    handler(s.SetClaudeToken),
 		"RemoveClaudeToken": handler(s.RemoveClaudeToken),
 		"StartMCP":          handler(s.StartMCP),

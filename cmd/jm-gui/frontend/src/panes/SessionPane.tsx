@@ -100,7 +100,7 @@ export function NewWindow(props: { feature: string; session: string; onCancel: (
   const { run } = useNotices()
   return (
     <FormPage title={`New window in ${props.session}`}>
-      <Field label="Command" hint="Runs in the sandbox, e.g. claude, codex, bash, claude --model opus">
+      <Field label="Command" hint="Runs in the sandbox, e.g. claude, codex or bash. Claude does not ask before it acts; for that, use claude --permission-mode manual.">
         <input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} />
       </Field>
       <div className="form-actions">
@@ -124,7 +124,7 @@ export function NewSession(props: { feature: string; existing: string[]; onCance
       <Field label="Session name">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} />
       </Field>
-      <Field label="Command" hint="claude starts with your claude token if one is set; codex, bash or anything in the sandbox works">
+      <Field label="Command" hint="Claude starts with your Claude token if one is set; codex, bash or anything in the sandbox works.">
         <input value={cmd} onChange={e => setCmd(e.target.value)} />
       </Field>
       <div className="form-actions">

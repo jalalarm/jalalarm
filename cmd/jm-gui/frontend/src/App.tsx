@@ -87,7 +87,7 @@ export default function App() {
         if (!c) return <Empty>Context {sel.name} is gone.</Empty>
         const back: Selection = { kind: 'ctx', name: c.name }
         return sel.kind === 'ctx'
-          ? <ContextPane ctx={c} workspaces={workspaces} refresh={refresh} edit={() => select({ kind: 'ctx-edit', name: c.name })} onGone={() => leave({ kind: 'contexts' })} />
+          ? <ContextPane ctx={c} edit={() => select({ kind: 'ctx-edit', name: c.name })} onGone={() => leave({ kind: 'contexts' })} />
           : <ContextForm initial={c.settings} create={false} onCancel={() => select(back)} onSaved={() => leave(back)} />
       }
       case 'ws':

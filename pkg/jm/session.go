@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -340,18 +341,34 @@ func claudeSessionID(argv []string) string {
 // launchArgv is the command for a window: at first start a claude window
 // gets --session-id (unless the user picked a conversation); on resume it
 // gets --resume <id> instead of whatever selected the conversation before.
+// Claude never asks before it acts, because the sandbox is what limits it,
+// unless the command says how it should ask.
 func launchArgv(win WindowRecord, resume bool) []string {
-	if !isClaude(win.Argv) || win.ClaudeID == "" {
+	if !isClaude(win.Argv) {
 		return win.Argv
 	}
-	rest := stripConversationFlags(win.Argv[1:])
-	if resume {
-		return append([]string{win.Argv[0], "--resume", win.ClaudeID}, rest...)
+	args := win.Argv[1:]
+	out := []string{win.Argv[0]}
+	if win.ClaudeID != "" {
+		rest := stripConversationFlags(args)
+		if resume {
+			out, args = append(out, "--resume", win.ClaudeID), rest
+		} else if len(rest) == len(args) { // else the user chose the conversation
+			out = append(out, "--session-id", win.ClaudeID)
+		}
 	}
-	if len(rest) != len(win.Argv[1:]) {
-		return win.Argv // the user chose the conversation; keep their flags
+	if !choosesPermissions(args) {
+		out = append(out, "--dangerously-skip-permissions")
 	}
-	return append([]string{win.Argv[0], "--session-id", win.ClaudeID}, rest...)
+	return append(out, args...)
+}
+
+// choosesPermissions reports whether claude's arguments set what it asks.
+func choosesPermissions(args []string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		return a == "--permission-mode" || strings.HasPrefix(a, "--permission-mode=") ||
+			a == "--dangerously-skip-permissions" || a == "--allow-dangerously-skip-permissions"
+	})
 }
 
 func stripConversationFlags(args []string) []string {

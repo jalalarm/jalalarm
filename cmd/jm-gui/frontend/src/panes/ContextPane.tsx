@@ -1,39 +1,53 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { api } from '../api'
 import { ListField, useList } from '../ListField'
-import { ServerLine, ServersField, serverName } from '../Servers'
-import type { CatalogRepo, Context, ContextView, WorkspaceView } from '../types'
+import { RepoSearchBar, ServerLine, ServersField, serverName } from '../Servers'
+import type { Context, ContextView } from '../types'
 import { Btn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
+import { repoOrigins, useRepoSearch } from '../useRepoSearch'
+
+const DEFAULT_DEPTH = 4 // as DefaultLocalDepth in pkg/jm
 
 export function blankContext(name = ''): Context {
-  return { name, docs: [], servers: [], local: [], local_roots: [], auto_approve: [], policy: '', ssh_key: '', memory: '', cpus: 0 }
+  return { name, prompt: '', docs: [], servers: [], local: [], local_roots: [], local_depth: DEFAULT_DEPTH, auto_approve: [], policy: '', ssh_key: '', memory: '', cpus: 0 }
 }
 
 // ContextForm edits a context: its servers and its lists.
 export function ContextForm(props: { initial: Context; create: boolean; onSaved: (name: string) => void; onCancel: () => void }) {
   const c0 = props.initial
   const [name, setName] = useState(c0.name)
+  const [prompt, setPrompt] = useState(c0.prompt)
   const [servers, setServers] = useState(c0.servers ?? [])
   const local = useList(c0.local)
   const roots = useList(c0.local_roots)
+  const [depth, setDepth] = useState(c0.local_depth || DEFAULT_DEPTH)
   const docs = useList(c0.docs)
   const { run } = useNotices()
   const save = async () => {
     const c: Context = {
       ...c0, // settings without a field here are kept
-      name: name.trim(), servers: servers.filter(s => s.host.trim()), local: local.all(), local_roots: roots.all(), docs: docs.all(),
+      name: name.trim(), prompt, servers: servers.filter(s => s.host.trim()), local: local.all(), local_roots: roots.all(), local_depth: depth, docs: docs.all(),
     }
     if (await run(() => api.saveContext(c, props.create), props.create ? 'context created' : 'context saved')) props.onSaved(c.name)
   }
   return (
-    <FormPage title={props.create ? 'New context' : `Edit ${c0.name}`} intro="The repos and docs you offer to agents. Everything is optional but the name.">
+    <FormPage title={props.create ? 'New context' : `Edit ${c0.name}`} intro="Instructions, repos and docs for your agents. Everything is optional but the name.">
       {props.create ? (
         <Field label="Name"><input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="org" /></Field>
       ) : null}
+      <Field label="Prompt" hint="Tell agents where to find what: which docs to read, which repo to ask for.">
+        <textarea rows={5} value={prompt} onChange={e => setPrompt(e.target.value)} placeholder={'How our services fit together: read the architecture docs folder.\nAPI contracts: get the team/api-specs repo.\nDeployment and environments: get the team/infra repo.'} />
+      </Field>
       <ServersField value={servers} onChange={setServers} />
-      <ListField label="Local repos" hint="Git repos on this computer" placeholder="~/code/web" list={local} folders />
-      <ListField label="Local folder with multiple repos" hint="Every git repo directly inside is offered" placeholder="~/code" list={roots} folders />
-      <ListField label="Docs folders" hint="Read-only in the sandbox of every new feature" placeholder="~/acme-docs" list={docs} folders />
+      <ListField label="Local repos" hint="Git repos on this computer." placeholder="~/code/web" list={local} folders />
+      <ListField label="Local folder with multiple repos" hint="Every git repo inside is offered, also in nested folders." placeholder="~/code" list={roots} folders>
+        <label className="inline depth">Max depth
+          <select value={depth} onChange={e => setDepth(Number(e.target.value))}>
+            {Array.from({ length: 10 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n === 1 ? '1 (directly inside)' : n}</option>)}
+          </select>
+        </label>
+      </ListField>
+      <ListField label="Docs folders" hint="Read-only in the sandbox of every new feature." placeholder="~/acme-docs" list={docs} folders />
       <div className="form-actions">
         <Btn kind="primary" disabled={!name.trim()} onClick={save}>{props.create ? 'Create' : 'Save'}</Btn>
         <Btn onClick={props.onCancel}>Cancel</Btn>
@@ -47,30 +61,15 @@ const GROUPS: [type: string, title: string][] = [
   ['local', 'Local repos'], ['local-root', 'Local folder with multiple repos'], ['docs', 'Docs folders'],
 ]
 
-export function ContextPane(props: { ctx: ContextView; workspaces: WorkspaceView[]; edit: () => void; onGone: () => void; refresh: () => void }) {
+export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone: () => void }) {
   const { ctx } = props
-  const { run, notify } = useNotices()
-  const [offered, setOffered] = useState<CatalogRepo[] | null>(null)
-  const [loading, setLoading] = useState(false)
+  const { run } = useNotices()
   const [filter, setFilter] = useState('')
-  const [target, setTarget] = useState('')
+  const [from, setFrom] = useState('')
   const linkedWS = (ctx.workspaces ?? [])
   const servers = ctx.settings.servers ?? []
-  const targets = props.workspaces.filter(w => linkedWS.includes(w.name)).flatMap(w => w.features ?? [])
-  useEffect(() => { setOffered(null); setFilter(''); setTarget(targets[0]?.name ?? '') }, [ctx.name])
-  const load = async (refresh: boolean) => {
-    setLoading(true)
-    try {
-      const res = await api.contextRepos(ctx.name, refresh)
-      setOffered(res.repos ?? [])
-      for (const st of res.failed ?? []) {
-        notify(`${st.host}: ${st.state === 'login' ? 'not logged in' : st.state === 'missing' ? `${st.tool} is not installed` : st.detail}`, true)
-      }
-    } catch (e) { notify(String(e), true) } finally { setLoading(false) }
-  }
-  const shown = useMemo(() => (offered ?? []).filter(r => r.source.toLowerCase().includes(filter.toLowerCase())).slice(0, 300), [offered, filter])
-  const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && !GROUPS.some(([t]) => t === it.type))
-  const inTarget = new Set((targets.find(f => f.name === target)?.repos ?? []).map(r => r.source))
+  const { repos, failed, more, error, loading, reload } = useRepoSearch([ctx.name], filter, from)
+  const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && it.type !== 'prompt' && it.type !== 'local-depth' && !GROUPS.some(([t]) => t === it.type))
 
   return (
     <div className="pane scroll">
@@ -86,14 +85,18 @@ export function ContextPane(props: { ctx: ContextView; workspaces: WorkspaceView
         </div>
       </div>
       <section>
+        <h3>Prompt</h3>
+        {ctx.settings.prompt ? <pre className="policy">{ctx.settings.prompt}</pre> : <span className="dim">None</span>}
+      </section>
+      <section>
         <h3>Servers</h3>
-        {servers.length ? <div className="list-box">{servers.map(s => <ServerLine key={serverName(s)} server={s} />)}</div> : <span className="dim">None</span>}
+        {servers.length ? <div className="list-box">{servers.map(s => <ServerLine key={serverName(s)} server={s} onLogin={reload} />)}</div> : <span className="dim">None</span>}
       </section>
       {GROUPS.map(([type, title]) => {
         const items = (ctx.items ?? []).filter(it => it.type === type)
         return (
           <section key={type}>
-            <h3>{title}</h3>
+            <h3>{title}{type === 'local-root' && items.length ? <span className="dim"> · max depth {ctx.settings.local_depth || DEFAULT_DEPTH}</span> : null}</h3>
             {items.length ? <div className="list-box">{items.map(it => <div key={it.address} className="list-item mono">{it.address}</div>)}</div>
               : <span className="dim">None</span>}
           </section>
@@ -106,44 +109,24 @@ export function ContextPane(props: { ctx: ContextView; workspaces: WorkspaceView
         </section>
       ) : null}
       <section>
-        <div className="section-head">
-          <h3>Repos it offers</h3>
-          <div className="actions">
-            <Btn small onClick={() => load(false)}>{offered ? 'Reload' : 'List repos'}</Btn>
-            {servers.length ? <Btn small onClick={() => load(true)} title="Ask the servers again instead of using the list of the last hour">Refresh from servers</Btn> : null}
-          </div>
+        <h3>Repos it offers</h3>
+        <div className="row">
+          <RepoSearchBar origins={repoOrigins([ctx])} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} />
         </div>
-        {loading ? <div className="dim">Loading…</div> : null}
-        {offered ? (
-          <>
-            <div className="row">
-              <input placeholder="filter" value={filter} onChange={e => setFilter(e.target.value)} />
-              {targets.length ? (
-                <label className="inline">add to
-                  <select value={target} onChange={e => setTarget(e.target.value)}>
-                    {targets.map(f => <option key={f.name}>{f.name}</option>)}
-                  </select>
-                </label>
-              ) : <span className="dim">Features of linked workspaces can use these repos.</span>}
-            </div>
-            <table>
-              <tbody>
-                {shown.map(r => (
-                  <tr key={r.source}>
-                    <td className="mono">{r.source}{r.archived ? <span className="dim"> (archived)</span> : null}</td>
-                    <td className="dim">{(r.description ?? '').startsWith('local: ') ? '' : r.description}</td>
-                    <td className="nowrap">{target ? <>
-                      <button className="link" onClick={() => run(() => api.addRepo(target, r.source, '', false), `added to ${target}`).then(props.refresh)}>add</button>
-                      {' · '}
-                      <button className="link" onClick={() => run(() => api.addRepo(target, r.source, '', true), `added to ${target} read-only`).then(props.refresh)}>read-only</button>
-                    </> : null}{inTarget.has(r.source) ? ' ✓' : ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!shown.length ? <Empty>No repos match.</Empty> : null}
-          </>
-        ) : null}
+        <table>
+          <tbody>
+            {repos.map(r => (
+              <tr key={r.source}>
+                <td className="mono">{r.source}{r.archived ? <span className="dim"> (archived)</span> : null}</td>
+                <td className="dim">{(r.description ?? '').startsWith('local: ') ? '' : r.description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!repos.length && !loading ? <Empty>{filter.trim() || from ? 'No repos match.' : 'No repos.'}</Empty> : null}
+        <div className="hint">{loading ? 'Searching…' : more ? 'There are more repos; type to search all of them.' : ''}&nbsp;</div>
+        {error ? <div className="error-text">{error}</div> : null}
+        {failed.map(st => <div key={st.host} className="error-text">{st.host}: {st.state === 'error' ? st.detail : 'its repos are not listed; see Servers above'}</div>)}
       </section>
     </div>
   )

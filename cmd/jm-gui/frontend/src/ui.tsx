@@ -122,8 +122,8 @@ export function Field(props: { label: string; hint?: string; children: ReactNode
   return (
     <label className="field">
       <span className="label">{props.label}</span>
-      {props.children}
       {props.hint ? <span className="hint">{props.hint}</span> : null}
+      {props.children}
     </label>
   )
 }

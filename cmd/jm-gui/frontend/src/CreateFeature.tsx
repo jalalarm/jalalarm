@@ -16,11 +16,11 @@ export function CreateFeature(props: { ws: string; contexts: ContextView[]; onCa
   const { run } = useNotices()
   return (
     <FormPage title={`New feature in ${props.ws}`} intro="A sandbox with its own clones of the repos you pick. Creating it takes a minute.">
-      <Field label="Name" hint="Also the git branch">
+      <Field label="Name" hint="Also the git branch.">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="feature/login" />
       </Field>
       <RepoPicker contexts={props.contexts} value={repos} onChange={setRepos} draft={draft} setDraft={setDraft} />
-      <Field label="Ports" hint="Sandbox ports to open on this computer, e.g. 3000 8080">
+      <Field label="Ports" hint="Sandbox ports to open on this computer, e.g. 3000 8080.">
         <input value={ports} onChange={e => setPorts(e.target.value)} />
       </Field>
       <label className="check"><input type="checkbox" checked={start} onChange={e => setStart(e.target.checked)} /> Start a session “main” with claude</label>

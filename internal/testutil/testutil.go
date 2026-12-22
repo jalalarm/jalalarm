@@ -3,6 +3,7 @@
 package testutil
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -244,7 +245,10 @@ case "$*" in
   "auth git-credential get") echo username=me; echo password=s3cret ;;
   "auth git-credential"*) ;;
   "api --hostname `+host+` user") echo '{"login":"me"}' ;;
-  "api --hostname `+host+` --paginate "*|"repo list "*) cat repos.json ;;
+  "api --hostname `+host+` groups?"*) echo '[{"full_path":"team/apps"},{"full_path":"mobile"},{"full_path":"team"}]' ;;
+  "api --hostname `+host+` user/orgs?"*) echo '[{"login":"tools"},{"login":"acme"}]' ;;
+  "api --hostname `+host+` "*"&page=1"|"repo list "*) cat repos.json ;;
+  "api --hostname `+host+` "*"&page="*) all="$*"; cat "repos-${all##*&page=}.json" 2>/dev/null || echo '[]' ;;
   "pr view"*) exit 1 ;;
   "pr create"*) echo "https://`+host+`/pull/7" ;;
   "mr create"*) echo "https://`+host+`/-/merge_requests/7" ;;
@@ -277,8 +281,12 @@ func (c *CompanyServer) flag(t testing.TB, name string, on bool) {
 func (c *CompanyServer) LogOut(t testing.TB, on bool) { t.Helper(); c.flag(t, "loggedout", on) }
 func (c *CompanyServer) Break(t testing.TB, on bool)  { t.Helper(); c.flag(t, "broken", on) }
 
-// SetRepos changes the list.
-func (c *CompanyServer) SetRepos(t testing.TB, repos string) {
+// SetPage changes a page of the list.
+func (c *CompanyServer) SetPage(t testing.TB, page int, repos string) {
 	t.Helper()
-	WriteFile(t, filepath.Join(c.dir, "repos.json"), repos)
+	name := "repos.json"
+	if page > 1 {
+		name = fmt.Sprintf("repos-%d.json", page)
+	}
+	WriteFile(t, filepath.Join(c.dir, name), repos)
 }

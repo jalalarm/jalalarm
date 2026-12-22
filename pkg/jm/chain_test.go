@@ -548,8 +548,8 @@ func TestSessions(t *testing.T) {
 	}
 	calls := strings.Join(se.calls, "\n")
 	for _, s := range []string{
-		"tmux new-session -d -s main -n claude -c " + dir + " -- claude --session-id " + id,
-		"tmux new-window -t =main: -n claude-2 -c " + dir + " -- claude --resume abc",
+		"tmux new-session -d -s main -n claude -c " + dir + " -- claude --session-id " + id + " --dangerously-skip-permissions",
+		"tmux new-window -t =main: -n claude-2 -c " + dir + " -- claude --dangerously-skip-permissions --resume abc",
 		"tmux new-session -d -s new -n codex -c " + dir + "/api -- codex",
 		"tmux select-window -t =main:2",
 		"tmux attach-session -t =main",
@@ -590,8 +590,8 @@ func TestSessions(t *testing.T) {
 	must(m.Resume(ctx, w, "main", true))
 	calls = strings.Join(se.calls, "\n")
 	for _, s := range []string{
-		"-n claude -c " + dir + " -- claude --resume " + id + " <stdin:" + tok + ">",
-		"new-window -t =main: -n claude-2 -c " + dir + " -- claude --resume abc <stdin:" + tok + ">",
+		"-n claude -c " + dir + " -- claude --resume " + id + " --dangerously-skip-permissions <stdin:" + tok + ">",
+		"new-window -t =main: -n claude-2 -c " + dir + " -- claude --resume abc --dangerously-skip-permissions <stdin:" + tok + ">",
 	} {
 		if !strings.Contains(calls, s) {
 			t.Errorf("resume: missing %q in\n%s", s, calls)
@@ -675,7 +675,7 @@ func TestClaudeToken(t *testing.T) {
 			bashCall = c
 		}
 	}
-	want := `sh -c IFS= read -r t; sub=$1; shift; exec tmux "$sub" -e "CLAUDE_CODE_OAUTH_TOKEN=$t" "$@" sh new-window -t =main: -n claude -c ` + dir + " -- claude --resume <stdin:" + tok + ">"
+	want := `sh -c IFS= read -r t; sub=$1; shift; exec tmux "$sub" -e "CLAUDE_CODE_OAUTH_TOKEN=$t" "$@" sh new-window -t =main: -n claude -c ` + dir + " -- claude --dangerously-skip-permissions --resume <stdin:" + tok + ">"
 	if claudeCall != want {
 		t.Errorf("claude run:\n got %s\nwant %s", claudeCall, want)
 	}
@@ -843,5 +843,28 @@ func TestLocalContextRepos(t *testing.T) {
 	}
 	if got := testutil.Git(t, explicit, "log", "-1", "--format=%s", "loc"); got != "local change" {
 		t.Errorf("local repo branch: %q", got)
+	}
+}
+
+// TestClaudePermissions: claude acts without asking unless the command says
+// otherwise, at the first start and when resumed.
+func TestClaudePermissions(t *testing.T) {
+	const skip = "--dangerously-skip-permissions"
+	for _, c := range []struct{ argv, start, resume string }{
+		{"claude", "claude --session-id ID " + skip, "claude --resume ID " + skip},
+		{"claude --model opus", "claude --session-id ID " + skip + " --model opus", "claude --resume ID " + skip + " --model opus"},
+		{"claude " + skip, "claude --session-id ID " + skip, "claude --resume ID " + skip},
+		{"claude --permission-mode manual", "claude --session-id ID --permission-mode manual", "claude --resume ID --permission-mode manual"},
+		{"claude --permission-mode=plan", "claude --session-id ID --permission-mode=plan", "claude --resume ID --permission-mode=plan"},
+		{"codex", "codex", "codex"},
+		{"bash", "bash", "bash"},
+	} {
+		win := WindowRecord{Argv: strings.Fields(c.argv), ClaudeID: "ID"}
+		if got := strings.Join(launchArgv(win, false), " "); got != c.start {
+			t.Errorf("%s: start %s", c.argv, got)
+		}
+		if got := strings.Join(launchArgv(win, true), " "); got != c.resume {
+			t.Errorf("%s: resume %s", c.argv, got)
+		}
 	}
 }

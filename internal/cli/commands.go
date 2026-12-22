@@ -270,12 +270,13 @@ other commands need only -f <name>.`,
 
 // ctxFlags are the settings of a context, shared by create ctx and set ctx.
 type ctxFlags struct {
-	policy, sshKey, serverType string
-	servers                    []string
-	clearServers               bool
-	docs                       []string
-	local, localRoots          []string
-	clearLocal                 bool
+	prompt, policy, sshKey, serverType string
+	servers                            []string
+	clearServers                       bool
+	docs                               []string
+	local, localRoots                  []string
+	localDepth                         int
+	clearLocal                         bool
 }
 
 func (cf *ctxFlags) bind(fl *pflag.FlagSet) {
@@ -283,10 +284,12 @@ func (cf *ctxFlags) bind(fl *pflag.FlagSet) {
 	fl.StringVar(&cf.serverType, "type", "", "gitlab or github: what the --server is (default: whichever of glab and gh is logged in to it)")
 	fl.BoolVar(&cf.clearServers, "clear-servers", false, "remove all servers first")
 	fl.StringArrayVar(&cf.local, "local", nil, "add a local git repo, requested by folder name (repeatable)")
-	fl.StringArrayVar(&cf.localRoots, "local-root", nil, "add a local folder with multiple repos: each git repo directly inside is offered (repeatable)")
+	fl.StringArrayVar(&cf.localRoots, "local-root", nil, "add a local folder with multiple repos: each git repo inside is offered, see --local-depth (repeatable)")
+	fl.IntVar(&cf.localDepth, "local-depth", jm.DefaultLocalDepth, "how many levels deep to look for git repos in each --local-root, 1 to 10; 1 is directly inside")
 	fl.BoolVar(&cf.clearLocal, "clear-local", false, "remove all local repos and roots first")
 	fl.StringArrayVar(&cf.docs, "docs", nil, "docs folder, mounted read-only under /ctx/<name> in new features (repeatable; replaces the list)")
 	fl.StringVar(&cf.sshKey, "ssh-key", "", "ssh key for host git on this context's repos")
+	fl.StringVar(&cf.prompt, "prompt", "", "where agents find what, e.g. which docs to read and which repo to ask for; written to CLAUDE.md and AGENTS.md of every feature of linked workspaces")
 	fl.StringVar(&cf.policy, "policy", "", "sbx network policy name (informational)")
 }
 
@@ -330,6 +333,15 @@ func (cf *ctxFlags) apply(ctx context.Context, m *jm.Manager, c *jm.Context, f *
 	}
 	c.Local = appendUnique(c.Local, cf.local...)
 	c.LocalRoots = appendUnique(c.LocalRoots, cf.localRoots...)
+	if f.Changed("local-depth") {
+		if cf.localDepth < 1 {
+			return fmt.Errorf("--local-depth must be 1 to 10, not %d", cf.localDepth)
+		}
+		c.LocalDepth = cf.localDepth
+	}
+	if f.Changed("prompt") {
+		c.Prompt = cf.prompt
+	}
 	if f.Changed("policy") {
 		c.Policy = cf.policy
 	}
@@ -356,7 +368,7 @@ func (a *app) createCtx() *cobra.Command {
 		Short:   "Create a context: where repos come from, and docs",
 		Long: `Create a context. A context says where repos come from: Git servers with
 --server, local checkouts with --local and --local-root. It also says which
-docs folders agents see. Link it to workspaces with -c on jm create ws, or
+docs folders and instructions (--prompt) agents get. Link it to workspaces with -c on jm create ws, or
 with jm link ctx. Change it later with jm set ctx.
 
 jm stores no logins. For a GitLab server it uses glab, for a GitHub server gh:
@@ -369,8 +381,11 @@ pull requests with that login. Without it, git clones over ssh.`,
   # only the repos of one group
   jm create ctx team --server gl.company.com/team --type gitlab
 
-  # local checkouts: one repo, and every git repo directly inside ~/work
+  # local checkouts: one repo, and every git repo in ~/work
   jm create ctx org --local ~/code/api --local-root ~/work
+
+  # only repos directly inside ~/work, not in nested folders
+  jm create ctx org --local-root ~/work --local-depth 1
 
   # read-only docs for agents
   jm create ctx org --docs ~/acme-docs`,
@@ -390,7 +405,7 @@ pull requests with that login. Without it, git clones over ssh.`,
 			if err := cf.apply(cmd.Context(), m, ctx, cmd.Flags()); err != nil {
 				return err
 			}
-			if err := m.Home.SaveContext(ctx); err != nil {
+			if err := m.SaveContext(ctx); err != nil {
 				return err
 			}
 			fmt.Printf("context %s created; link it with jm create ws <name> -c %s, or jm link ctx %s -w <ws>\n", ctx.Name, ctx.Name, ctx.Name)
@@ -416,6 +431,9 @@ features mount.`,
 		Example: `  # offer one more local repo
   jm set ctx org --local ~/code/web
 
+  # tell its agents where to find what
+  jm set ctx org --prompt "API contracts: get the team/api-specs repo. Architecture: read the docs folder."
+
   # replace the local repos with every git repo inside ~/code
   jm set ctx org --clear-local --local-root ~/code`,
 		Args: needArgs("context name"),
@@ -437,7 +455,7 @@ features mount.`,
 			if err := cf.apply(cmd.Context(), m, ctx, cmd.Flags()); err != nil {
 				return err
 			}
-			if err := m.Home.SaveContext(ctx); err != nil {
+			if err := m.SaveContext(ctx); err != nil {
 				return err
 			}
 			fmt.Println("context", ctx.Name, "updated")
@@ -579,8 +597,8 @@ func (a *app) getCtx() *cobra.Command {
 		Short:   "List contexts, one row per server, local repo, folder, rule and linked workspace",
 		Long: `List contexts, or one by name, with a row for each thing a context holds.
 
-TYPE is one of: server, local, local-root, docs, auto-approve,
-auto-approve-read, ssh-key, policy, memory, cpus,
+TYPE is one of: prompt, server, local, local-root, local-depth, docs,
+auto-approve, auto-approve-read, ssh-key, policy, memory, cpus,
 workspace (a workspace that links the context). The repos a context offers:
 jm describe ctx <name>.`,
 		Example: `  jm get ctx
@@ -887,7 +905,11 @@ servers (cached for an hour; --refresh reloads them).`,
 			b, _ := yaml.Marshal(c)
 			fmt.Printf("Name: %s\nSettings:\n%s\n\nRepos it offers:\n", c.Name, indent(string(b)))
 			t := newTable("NAME", "SOURCE")
-			repos, failed := m.Offered(cmd.Context(), c, refresh)
+			maxAge := time.Hour
+			if refresh {
+				maxAge = 0
+			}
+			repos, failed := m.Offered(cmd.Context(), c, maxAge)
 			for _, st := range failed {
 				fmt.Fprintln(os.Stderr, "warning:", st.Problem())
 			}

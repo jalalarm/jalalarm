@@ -100,7 +100,8 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .field { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; flex: 1; }
 .field input, .field textarea, .field select { width: 100%; }
 .label { font-weight: 600; font-size: 12px; }
-.hint { color: var(--dim); font-size: 11px; }
+.hint { color: var(--dim); } /* the one style of explanations, same as .sub */
+.label + .hint { margin-bottom: 2px; }
 .check { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
 .check.inline { display: inline-flex; margin: 0 10px 0 0; }
 .inline { display: inline-flex; gap: 6px; align-items: center; }
@@ -165,10 +166,24 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .server-row, .login-line { display: flex; align-items: center; gap: 8px; }
 .login-line { margin-top: 5px; font-size: 12px; overflow-wrap: anywhere; user-select: text; }
 .field .server-row input.server-host { flex: 2; width: auto; }
-.field .server-row input.server-group { flex: 1; width: auto; }
+.group-input { position: relative; flex: 1; }
+.group-list { position: absolute; z-index: 10; top: 100%; left: 0; right: 0; min-width: 240px; margin-top: 2px; max-height: 240px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 6px 18px #0008; }
+.group-list > div { padding: 5px 8px; overflow-wrap: anywhere; }
+.group-list > [role=option] { cursor: pointer; }
+.group-list > [role=option]:hover, .group-list > .at { background: #ffffff14; }
 .field .server-row select { width: auto; }
 .login-ok { color: #7fd18f; }
 .login-login, .login-missing, .login-error { color: var(--yellow); }
 .login-unknown { color: var(--dim); }
 .login-term { height: 260px; display: flex; margin-top: 6px; }
 .login-term .terminal { border-top: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+
+.search-bar { display: flex; gap: 8px; flex: 1; min-width: 320px; }
+.search-bar input, .field .search-bar input { flex: 1; width: auto; }
+.field .search-bar select { width: auto; }
+.list-add + .depth { display: flex; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--line); }
+.field .depth select { width: auto; }
+.request-log { margin-top: 24px; }
+.request-log td { vertical-align: top; }
+.answer-approved { color: #7fd18f; }
+.answer-denied, .answer-failed { color: var(--red); }

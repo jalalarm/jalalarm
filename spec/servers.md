@@ -7,6 +7,7 @@
 - A context has any number of servers: an address, a type (GitLab or GitHub) and an optional group.
 - **Without a group,** the server offers every repo the user is a member of. **With a group,** it offers only the repos in it; GitLab subgroups are included.
 - The type is filled in when the address or an existing login tells it. Otherwise the user picks it.
+- In the form, the group can be typed or picked from the groups the user is a member of. The server lists and searches them when the field is used.
 - In files: `servers: [{host, type, group}]`. The old `remote: github:<owner>` is still read.
 
 ## Login
@@ -17,11 +18,13 @@
 - The app offers **Log in** and **Install** right there, also in the forms where a missing login gets in the way. The tool asks its own questions in a terminal inside the page. The CLI prints the command to run.
 - Without a login, git falls back to SSH as it is set up on the computer. An SSH key set on a context always wins over the tool's login.
 
-## Repo lists
+## Finding repos
 
-- Lists are kept for an hour and can be refreshed. Archived repos are left out of what is offered.
-- If one server can't be read, its problem is shown and all other repos stay usable.
-- An agent's request is checked against the list, so a repo that doesn't exist is refused before the user is asked. Only for a server limited to a group is the name enough when its list can't be read.
+- **Repos show up by themselves, without a load button:** the first 100 per server, the ones changed last first. Typing searches all repos on the server.
+- **It must be fast with thousands of repos.** Never load a whole list to show a page. GitHub can't search only the user's repos, so there the list is loaded and kept for an hour.
+- Archived repos are left out.
+- If one server can't be asked, its problem is shown and all other repos stay usable.
+- An agent's request is checked on the server, so a repo that doesn't exist is refused before the user is asked. Only for a server limited to a group is the name enough when the server can't be asked.
 - Any other repo can still be added by its full address when creating a feature.
 
 ## Limits

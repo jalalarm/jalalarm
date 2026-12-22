@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { pickFolders } from './api'
 import { Btn, useNotices } from './ui'
 
@@ -19,8 +20,9 @@ export function useList(initial: string[] | null): ListState {
   return { items, draft, setItems, setDraft, all: () => (typed && !items.includes(typed) ? [...items, typed] : items) }
 }
 
-// ListField edits a list: one row per item, and a box to add more.
-export function ListField(props: { label: string; hint: string; placeholder: string; list: ListState; folders?: boolean }) {
+// ListField edits a list: one row per item, and a box to add more. Children
+// are settings of the whole list, shown as its last row.
+export function ListField(props: { label: string; hint: string; placeholder: string; list: ListState; folders?: boolean; children?: ReactNode }) {
   const { list } = props
   const { run } = useNotices()
   const add = (more: string[]) => list.setItems(old => [...old, ...more.filter((m, i) => m && !old.includes(m) && more.indexOf(m) === i)])
@@ -42,6 +44,7 @@ export function ListField(props: { label: string; hint: string; placeholder: str
           <Btn small disabled={!list.draft.trim()} onClick={addDraft}>Add</Btn>
           {props.folders ? <Btn small title={`Choose folders for ${props.label}`} onClick={() => run(async () => add(await pickFolders(props.label)))}>Choose folders…</Btn> : null}
         </div>
+        {props.children}
       </div>
     </div>
   )

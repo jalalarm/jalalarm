@@ -2,6 +2,7 @@ package jm
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -119,6 +120,193 @@ func TestFeatureRepos(t *testing.T) {
 	}
 	if err := m.RemoveWorkspace("shop"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestNestedLocalRepos: repos deeper in a local folder are offered down to
+// the chosen depth, and rules for other repos don't approve them.
+func TestNestedLocalRepos(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := remoteSetup(t)
+	tmp, _ := filepath.EvalSymlinks(t.TempDir())
+	root := filepath.Join(tmp, "work")
+	repo := func(p string) string { return testutil.NewRepo(t, filepath.Join(root, p), false) }
+	web, api, tool := repo("web"), repo("platform/api"), repo("My Code/deep/tool")
+	repo("mobile/api")
+	repo("a/b/c/four")
+	repo("a/b/c/d/five")
+	repo("web/vendored")     // inside a repo
+	repo(".cache/hidden")    // in a hidden folder
+	repo("node_modules/dep") // a package
+	outside := testutil.NewRepo(t, filepath.Join(tmp, "elsewhere/secret"), false)
+	os.Symlink(filepath.Dir(outside), filepath.Join(root, "link"))
+
+	c := &Context{Name: "nest", LocalRoots: []string{root}, AutoApprove: []RuleSpec{{Mode: "write", Repos: []string{"*", "*/*", "*/*/*", "tool"}}}}
+	names := func(depth int, q string) string {
+		t.Helper()
+		c.LocalDepth = depth
+		if err := m.SaveContext(c); err != nil {
+			t.Fatal(err)
+		}
+		found, _, _ := m.SearchOffered(ctx, c, q, "")
+		var out []string
+		for _, r := range found {
+			out = append(out, r.FullName)
+		}
+		return strings.Join(out, " ")
+	}
+	for depth, want := range map[int]string{
+		0: "work/My-Code/deep/tool work/a/b/c/four work/mobile/api work/platform/api web", // 4
+		1: "web",
+		2: "work/mobile/api work/platform/api web",
+		3: "work/My-Code/deep/tool work/mobile/api work/platform/api web",
+	} {
+		if got := names(depth, ""); got != want {
+			t.Errorf("depth %d: %s", depth, got)
+		}
+	}
+	if got := names(3, "platform"); got != "work/platform/api" {
+		t.Errorf("search by folder: %s", got)
+	}
+	for _, d := range []int{-1, 11} {
+		bad := *c
+		if bad.LocalDepth = d; m.SaveContext(&bad) == nil {
+			t.Errorf("depth %d accepted", d)
+		}
+	}
+
+	ctxs := []*Context{c}
+	for ref, want := range map[string]string{"web": web, "tool": tool, "work/platform/api": api} {
+		if src, err := ResolveRef(ref, ctxs, AgentRefs); err != nil || src.Path != want {
+			t.Errorf("%s: %+v %v", ref, src, err)
+		}
+	}
+	if _, err := ResolveRef("api", ctxs, AgentRefs); err == nil || !strings.Contains(err.Error(), "work/mobile/api or work/platform/api") {
+		t.Errorf("two repos called api: %v", err)
+	}
+	for _, ref := range []string{"hidden", "vendored", "dep", "secret", "work/link/secret", "work/../elsewhere/secret"} {
+		if src, err := ResolveRef(ref, ctxs, AgentRefs); err == nil {
+			t.Errorf("agent got %q: %+v", ref, src)
+		}
+	}
+	if src, err := ResolveFull(api, ctxs); err != nil || src.Context != "nest" {
+		t.Errorf("full path: %+v %v", src, err)
+	}
+
+	ft, err := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"nest"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := m.SubmitRequest(ctx, ft, "web", "read", "", "mcp"); err != nil || r.Status != ReqApproved {
+		t.Errorf("web: %+v %v", r, err)
+	}
+	r, err := m.SubmitRequest(ctx, ft, "tool", "write", "", "mcp")
+	if err != nil || r.Status != ReqPending || r.Repo != tool {
+		t.Fatalf("nested repo not left to the user: %+v %v", r, err)
+	}
+	// Another repo takes the name before the user answers.
+	other := repo("tool")
+	if m.Decide(ctx, r, "write"); r.Status != ReqFailed || !strings.Contains(r.Error, other) {
+		t.Errorf("approved another repo than shown: %+v", r)
+	}
+	r, _ = m.SubmitRequest(ctx, ft, "work/platform/api", "write", "", "mcp")
+	if m.Decide(ctx, r, "write"); r.Status != ReqApproved || filepath.Base(r.Path) != "api" {
+		t.Errorf("nested repo: %+v", r)
+	}
+}
+
+// TestRequestLog: every answer is kept, the last first, also when its feature
+// is deleted.
+func TestRequestLog(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := remoteSetup(t)
+	root := t.TempDir()
+	for _, n := range []string{"one", "two", "three", "four"} {
+		testutil.NewRepo(t, filepath.Join(root, n), false)
+	}
+	c := &Context{Name: "loc", LocalRoots: []string{root}, AutoApprove: []RuleSpec{{Mode: "read", Repos: []string{"three"}}}}
+	if err := m.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	ft, err := newFeature(ctx, m, featureOpts{Name: "f/x", Contexts: []string{"loc"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(ref string) *Request {
+		t.Helper()
+		r, err := m.SubmitRequest(ctx, ft, ref, "read", "need "+ref, "mcp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	one, two := ask("one"), ask("two")
+	ask("four") // never answered
+	m.Decide(ctx, two, "write")
+	m.Decide(ctx, one, "")
+	ask("three")
+	check := func(when string) {
+		t.Helper()
+		log, err := NewService(m).RequestLog(ctx, Empty{})
+		var got []string
+		for _, r := range log {
+			got = append(got, fmt.Sprintf("%s %s %s %s %v", r.Feature, r.Ref, r.Status, r.Mode, r.Auto))
+		}
+		if s := strings.Join(got, ", "); err != nil || s != "f/x three approved read true, f/x one denied read false, f/x two approved write false" {
+			t.Errorf("%s: %s %v", when, s, err)
+		}
+	}
+	check("log")
+	if err := m.RemoveFeature(ctx, "f/x", true); err != nil {
+		t.Fatal(err)
+	}
+	check("after deleting the feature")
+	if pend, _ := m.Requests("", ReqPending); len(pend) != 0 {
+		t.Errorf("still pending: %+v", pend)
+	}
+	// A new feature of the same name does not inherit them.
+	if old, _ := m.Requests(Slug("f/x"), ""); len(old) != 0 {
+		t.Errorf("old requests: %+v", old)
+	}
+}
+
+// TestContextPrompt: the prompts of a workspace's contexts reach its agents,
+// also when they change later.
+func TestContextPrompt(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := remoteSetup(t)
+	org, _ := m.Home.LoadContext("org")
+	org.Prompt = "  Write tests first.\nUse tabs.\n"
+	for _, c := range []*Context{org, {Name: "team", Prompt: "Ask in #dev."}, {Name: "other", Prompt: "Not for you."}} {
+		if err := m.SaveContext(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ft, err := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"org", "team"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		b, _ := os.ReadFile(filepath.Join(m.FeatureDir(ft.Slug), name))
+		return string(b)
+	}
+	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
+		if s := read(f); !strings.Contains(s, "\n## Instructions from the user\n\nWrite tests first.\nUse tabs.\n\nAsk in #dev.\n") || strings.Contains(s, "Not for you") {
+			t.Errorf("%s:\n%s", f, s)
+		}
+	}
+	org.Prompt = "Changed."
+	if err := m.SaveContext(org); err != nil {
+		t.Fatal(err)
+	}
+	if s := read("CLAUDE.md"); !strings.Contains(s, "Changed.") || strings.Contains(s, "Use tabs") {
+		t.Errorf("after a change:\n%s", s)
+	}
+	if err := m.UnlinkContext("f", "team"); err != nil {
+		t.Fatal(err)
+	}
+	if s := read("CLAUDE.md"); strings.Contains(s, "Ask in #dev") {
+		t.Errorf("after unlinking:\n%s", s)
 	}
 }
 

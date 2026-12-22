@@ -10,17 +10,17 @@ export function CreateWorkspace(props: { contexts: ContextView[]; onCancel: () =
   const { run } = useNotices()
   return (
     <FormPage title="New workspace" intro="A group of features that share contexts.">
-      <Field label="Name" hint="Letters, digits, . _ -">
+      <Field label="Name" hint="Letters, digits and . _ - are allowed.">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="shop" />
       </Field>
       <div className="field">
         <span className="label">Context</span>
+        <span className="hint">{names.length ? 'Its repos are offered when you create a feature, and agents can request them.' : 'No contexts yet. They are optional; link one later.'}</span>
         {names.map(c => (
           <label key={c} className="check">
             <input type="checkbox" checked={picked.includes(c)} onChange={e => setPicked(x => e.target.checked ? [...x, c] : x.filter(y => y !== c))} />{c}
           </label>
         ))}
-        <span className="hint">{names.length ? 'Its repos are offered when you create a feature, and agents can request them' : 'No contexts yet. They are optional; link one later.'}</span>
       </div>
       <div className="form-actions">
         <Btn kind="primary" disabled={!name.trim()} onClick={async () => {

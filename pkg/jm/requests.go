@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -101,15 +102,60 @@ func (m *Manager) Requests(slug string, status string) ([]*Request, error) {
 	return out, nil
 }
 
+// deletedDir holds the answered requests of deleted features. Feature folders
+// can't start with a dot, so it is never a feature's own.
+const deletedDir = ".deleted"
+
+// RequestLog lists all answered requests, also of deleted features, the last
+// answered first.
+func (m *Manager) RequestLog() ([]*Request, error) {
+	all, err := m.Requests("", "")
+	if err != nil {
+		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(r *Request) bool { return r.Status == ReqPending })
+	sort.SliceStable(all, func(i, j int) bool { return all[i].Decided.After(all[j].Decided) })
+	return all, nil
+}
+
+// dropRequests removes the requests of a feature that is being deleted. The
+// answered ones stay in the log.
+func (m *Manager) dropRequests(slug string) error {
+	all, err := m.Requests(slug, "")
+	if err != nil {
+		return err
+	}
+	for _, r := range all {
+		if r.Status != ReqPending {
+			if err := writeYAML(m.reqPath(deletedDir, r.ID), r); err != nil {
+				return err
+			}
+		}
+	}
+	return os.RemoveAll(m.Home.Path("requests", slug))
+}
+
 // autoApproved checks the rules of the workspace and its contexts.
 func (m *Manager) autoApproved(ws *Workspace, ctxs []*Context, src RepoSource, mode string) bool {
-	// Remote repos match "owner/repo"; local repos match their folder name.
+	// Remote repos match "owner/repo"; local repos match their folder name,
+	// and ones deeper in a local folder only their full path: a rule for
+	// other repos must not cover them.
 	key := src.FullName
 	if src.Kind == "local" {
 		if src.Context == "" {
 			return false
 		}
-		key = src.DefaultName()
+		key = src.Path
+		for _, c := range ctxs {
+			if c.Name != src.Context {
+				continue
+			}
+			for _, r := range c.LocalRepos() {
+				if r.Source == src.Path && !strings.Contains(r.FullName, "/") {
+					key = r.FullName
+				}
+			}
+		}
 	}
 	rules := append([]RuleSpec{}, ws.AutoApprove...)
 	for _, c := range ctxs {
@@ -187,6 +233,8 @@ func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
 		ft, err := m.LoadFeature(r.Feature)
 		if err != nil {
 			r.Status, r.Error = ReqFailed, err.Error()
+		} else if err := m.sameLocal(ft, r); err != nil {
+			r.Status, r.Error = ReqFailed, err.Error()
 		} else if e, err := m.AddRepo(ctx, ft, ref, AddOpts{Mode: mode, Refs: AgentRefs}); err != nil {
 			r.Status, r.Error = ReqFailed, err.Error()
 		} else {
@@ -195,6 +243,23 @@ func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
 	}
 	m.writeResultFile(r)
 	return m.saveRequest(r)
+}
+
+// sameLocal checks that the name of a requested local repo still means the
+// repo the user saw: folders may have been added or moved since.
+func (m *Manager) sameLocal(ft *Feature, r *Request) error {
+	if !strings.HasPrefix(r.Repo, "/") {
+		return nil
+	}
+	ctxs, err := m.Contexts(ft)
+	if err != nil {
+		return err
+	}
+	src, err := ResolveRef(r.Ref, ctxs, AgentRefs)
+	if err == nil && src.String() != r.Repo {
+		err = fmt.Errorf("%q now means %s, not %s; request it again", r.Ref, src, r.Repo)
+	}
+	return err
 }
 
 // writeResultFile tells file-based requesters what happened.

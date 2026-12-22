@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -217,6 +218,26 @@ func (m *Manager) rewriteDocs(workspace string) (features int, err error) {
 		}
 	}
 	return len(fts), nil
+}
+
+// SaveContext saves a context and updates the instructions of the features
+// that use it.
+func (m *Manager) SaveContext(c *Context) error {
+	if err := m.Home.SaveContext(c); err != nil {
+		return err
+	}
+	wss, err := m.Workspaces()
+	if err != nil {
+		return err
+	}
+	for _, ws := range wss {
+		if slices.Contains(ws.Contexts, c.Name) {
+			if _, err := m.rewriteDocs(ws.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // RemoveContext deletes a context file; it refuses while a workspace uses it.

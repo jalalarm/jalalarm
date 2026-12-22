@@ -1,4 +1,5 @@
-import { api, age } from './api'
+import { useEffect, useState } from 'react'
+import { api, age, errText } from './api'
 import type { Request } from './types'
 import { Btn, Empty, useNotices } from './ui'
 
@@ -26,6 +27,43 @@ export function RequestRow(props: { r: Request; showFeature: boolean; after: () 
   )
 }
 
+const answer = (r: Request) => r.status === 'approved' ? (r.mode === 'read' ? 'Read-only' : 'Write') : r.status === 'denied' ? 'Denied' : 'Failed'
+
+// RequestLog is every answered request, the last one first. It loads again
+// whenever the app's state does.
+function RequestLog(props: { state: unknown }) {
+  const [log, setLog] = useState<Request[]>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let gone = false
+    api.requestLog().then(l => { if (!gone) { setLog(l ?? []); setError('') } }, e => { if (!gone) setError(errText(e)) })
+    return () => { gone = true }
+  }, [props.state])
+  return (
+    <section className="request-log">
+      <h3>History</h3>
+      {error ? <div className="error-text">{error}</div> : null}
+      {log?.length ? (
+        <table>
+          <thead><tr><th>REPO</th><th>ANSWER</th><th>FEATURE</th><th>WHEN</th></tr></thead>
+          <tbody>
+            {log.map(r => (
+              <tr key={r.slug + r.id}>
+                <td><span className="mono">{r.repo || r.ref}</span>
+                  {r.reason ? <div className="dim">“{r.reason}”</div> : null}
+                  {r.error ? <div className="error-text">{r.error}</div> : null}</td>
+                <td className={'nowrap answer-' + r.status}>{answer(r)}{r.auto ? <span className="dim"> · by a rule</span> : null}</td>
+                <td>{r.feature}</td>
+                <td className="nowrap dim" title={new Date(r.decided).toLocaleString()}>{age(r.decided)} ago</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : log ? <span className="dim">No answered requests yet.</span> : null}
+    </section>
+  )
+}
+
 export function ApprovalsPane(props: { requests: Request[]; after: () => void; mcpNote: string }) {
   return (
     <div className="pane scroll">
@@ -35,6 +73,7 @@ export function ApprovalsPane(props: { requests: Request[]; after: () => void; m
       {props.requests.length
         ? props.requests.map(r => <RequestRow key={r.slug + r.id} r={r} showFeature after={props.after} />)
         : <Empty>Nothing waiting.</Empty>}
+      <RequestLog state={props.requests} />
     </div>
   )
 }

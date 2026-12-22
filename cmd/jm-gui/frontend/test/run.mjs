@@ -156,6 +156,12 @@ await check('requests: answer with Write', { kind: 'approvals' }, async p => {
   await p.click('Write')
   const c = p.calls.find(c => c.method === 'Decide')
   expect(c && c.params.mode === 'write' && c.params.slug === 'feature-login', 'Decide call: ' + JSON.stringify(c))
+  // The answered request moves down into the history, above the older ones.
+  const rows = () => [...p.d.querySelectorAll('.request-log tbody tr')].map(r => [...r.cells].map(c => c.textContent).join('|'))
+  for (let i = 0; i < 40 && rows().length < 3; i++) await new Promise(r => setTimeout(r, 50))
+  expect(!p.d.querySelector('.request'), 'still waiting')
+  const l = rows()
+  expect(l.length === 3 && /payments.*\|Write\|feature\/login/.test(l[0]) && /secrets.*\|Denied\|fix\/billing/.test(l[1]) && /web\|Read-only · by a rule\|old\/search/.test(l[2]), 'history: ' + l.join(' / '))
 })
 
 await check('feature: repos, status, diff, push', { kind: 'feature', name: 'feature/login' }, async p => {
@@ -247,24 +253,26 @@ await check('closed session: resume', { kind: 'session', feature: 'feature/login
 
 await check('context: items, editor, offered repos', { kind: 'ctx', name: 'org' }, async p => {
   const m = p.text('.main')
-  for (const s of ['gl.company.com', 'logged in as me', '/Users/me/code/web', 'Local folder with multiple repos', '/Users/me/work', 'Docs folders', '/Users/me/handbook', 'Other settings', 'auto-approve']) has(m, s)
-  await p.click('List repos')
+  for (const s of ['read the acme-docs folder.', 'gl.company.com', 'logged in as me', '/Users/me/code/web', 'Local folder with multiple repos', '/Users/me/work', 'Docs folders', '/Users/me/handbook', 'Other settings', 'auto-approve']) has(m, s)
+  expect(![...p.d.querySelectorAll('.main button')].some(b => /List repos|Refresh|Reload/.test(b.textContent)), 'a load button')
   has(p.text('.main'), 'github.com/acme/billing')
-  await p.click('add')
-  const add = p.calls.find(c => c.method === 'AddRepo')
-  expect(add && add.params.feature === 'feature/login' && add.params.ref === '/Users/me/code/web', 'AddRepo ' + JSON.stringify(add))
+  has(m, 'max depth 3')
+  const s = [...p.d.querySelectorAll('.main section')].pop()
+  expect(!s.querySelector('button') && !/add to|read-only|✓/.test(s.textContent), 'adding to a feature from the context page')
   await p.click('Edit')
   for (const s of ['Auto-approve', 'Memory', 'CPUs', 'Notify', 'SSH', 'Policy']) expect(!p.text('.form').includes(s), s + ' in the context form')
   await p.click('Save')
   has(p.text('.crumbs'), 'Contexts/org')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":""}]' && c.params.context.auto_approve[0].mode === 'read', 'SaveContext ' + JSON.stringify(c))
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":""}]' && c.params.context.auto_approve[0].mode === 'read' && c.params.context.local_depth === 3, 'SaveContext ' + JSON.stringify(c))
 })
 
 await check('new context page: lists of items', { kind: 'ctx-new' }, async p => {
   const labels = [...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join()
-  expect(labels === 'Name,Servers,Local repos,Local folder with multiple repos,Docs folders', 'fields: ' + labels)
-  expect(!p.d.querySelector('.form textarea'), 'a text area')
+  expect(labels === 'Name,Prompt,Servers,Local repos,Local folder with multiple repos,Docs folders', 'fields: ' + labels)
+  const prompt = p.d.querySelector('.form textarea')
+  Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(prompt, 'Use tabs.\nBe brief.')
+  prompt.dispatchEvent(new p.w.Event('input', { bubbles: true }))
   await p.type(p.d.querySelector('.form input'), 'team')
   const box = label => p.d.querySelector(`input[aria-label="Add to ${label}"]`)
   await p.click('Choose folders for Docs folders')
@@ -274,12 +282,24 @@ await check('new context page: lists of items', { kind: 'ctx-new' }, async p => 
   box('Docs folders').dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   await sleep(50)
   await p.type(box('Local folder with multiple repos'), '~/code') // typed, not added: saved all the same
+  const depth = p.d.querySelector('.depth select')
+  expect(depth.value === '4' && depth.closest('.list-box'), 'depth ' + depth.value)
+  Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(depth, '2')
+  depth.dispatchEvent(new p.w.Event('change', { bubbles: true }))
   await p.click('Create')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && c.params.create && c.params.context.name === 'team' && c.params.context.docs.join() === '/Users/me/My Code/site,~/more docs' &&
+  expect(c && c.params.create && c.params.context.local_depth === 2 && c.params.context.name === 'team' && c.params.context.prompt === 'Use tabs.\nBe brief.' && c.params.context.docs.join() === '/Users/me/My Code/site,~/more docs' &&
     c.params.context.local_roots.join() === '~/code', 'SaveContext ' + JSON.stringify(c))
   has(p.text('.crumbs'), 'Contexts/team')
 })
+
+const tick = async (p, label) => {
+  const box = p.d.querySelector(`input[aria-label="${label}"]`)
+  if (!box) throw new Error(`no checkbox "${label}" in ${p.text('.repo-table')}`)
+  box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+  await sleep(50)
+}
+const ticked = p => [...p.d.querySelectorAll('.repo-table input')].filter(b => b.checked).map(b => b.getAttribute('aria-label')).join()
 
 const until = async (what, cond) => {
   for (let i = 0; i < 60; i++) { if (cond()) return; await sleep(50) }
@@ -327,6 +347,62 @@ await check('new feature: a server without login can be fixed in place', { kind:
   expect(p.calls.filter(c => c.method === 'ContextRepos').length > before, 'list not loaded again')
 })
 
+await check('repo search: the first repos at once, the rest by typing', { kind: 'ws', name: 'shop' }, async p => {
+  await p.click('New feature')
+  await until('first repos', () => p.text('.repo-table').includes('github.com/acme/api'))
+  has(p.text('.form'), 'There are more repos; type to search all of them')
+  await tick(p, 'Write github.com/acme/api')
+  const search = p.d.querySelector('input[aria-label="Search repos"]')
+  const before = p.calls.filter(c => c.method === 'ContextRepos').length
+  await p.type(search, 'dep')
+  await p.type(search, 'deploy')
+  await until('found', () => p.text('.repo-table').includes('platform/tools/deploy'))
+  const asked = p.calls.filter(c => c.method === 'ContextRepos').slice(before)
+  expect(asked.length === 1 && asked[0].params.query === 'deploy', 'searches ' + JSON.stringify(asked))
+  await tick(p, 'Read gl.company.com/platform/tools/deploy')
+  expect(ticked(p) === 'Write github.com/acme/api,Read gl.company.com/platform/tools/deploy', 'ticked repo lost: ' + ticked(p))
+  expect(!p.text('.repo-table').includes('billing'), 'not narrowed down')
+})
+
+await check('server group: picked from the groups on the server', { kind: 'ctx-edit', name: 'org' }, async p => {
+  await until('login', () => p.text('.form').includes('logged in as me'))
+  const box = p.d.querySelector('input[aria-label="Group"]')
+  const list = () => [...p.d.querySelectorAll('.group-list [role=option]')].map(o => o.textContent).join()
+  expect(!p.calls.some(c => c.method === 'ServerGroups'), 'groups loaded before they are needed')
+  box.focus()
+  await until('groups', () => list() === 'mobile,platform,platform/tools,team,me')
+  has(p.text('.group-list'), 'type to search all of them')
+  await p.type(box, 'back')
+  await until('found', () => list() === 'team/deep/backend')
+  p.d.querySelector('.group-list [role=option]').click()
+  await sleep(50)
+  expect(box.value === 'team/deep/backend' && !p.d.querySelector('.group-list'), 'picked ' + box.value)
+  await p.click('Save')
+  const c = p.calls.find(c => c.method === 'SaveContext')
+  expect(c && c.params.context.servers[0].group === 'team/deep/backend', 'SaveContext ' + JSON.stringify(c))
+})
+
+await check('repo list: only local, only remote, or one server', { kind: 'ctx', name: 'org' }, async p => {
+  const from = p.d.querySelector('select[aria-label="Show repos from"]')
+  expect([...from.options].map(o => o.textContent).join() === 'All repos,Local,Remote,gl.company.com', 'choices ' + from.textContent)
+  const rows = () => [...p.d.querySelectorAll('.main table tr td:first-child')].map(t => t.textContent).join()
+  const choose = async v => {
+    Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(from, v)
+    from.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+    await sleep(600)
+    const c = p.calls.filter(c => c.method === 'ContextRepos').pop()
+    expect(c.params.from === v, 'asked ' + JSON.stringify(c))
+  }
+  await until('all', () => rows() === '/Users/me/code/web,github.com/acme/api,github.com/acme/billing')
+  await choose('local')
+  expect(rows() === '/Users/me/code/web', 'local: ' + rows())
+  await choose('remote')
+  expect(rows() === 'github.com/acme/api,github.com/acme/billing', 'remote: ' + rows())
+  await choose('gl.company.com')
+  expect(rows() === '', 'server: ' + rows())
+  has(p.text('.main'), 'No repos match.')
+})
+
 await check('new workspace page: name, then context, nothing else', { kind: 'workspaces' }, async p => {
   await p.click('New workspace')
   expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Name,Context', 'fields: ' + p.text('.form'))
@@ -338,13 +414,6 @@ await check('new workspace page: name, then context, nothing else', { kind: 'wor
   has(p.text('.crumbs'), 'Workspaces/pay')
 })
 
-const tick = async (p, label) => {
-  const box = p.d.querySelector(`input[aria-label="${label}"]`)
-  if (!box) throw new Error(`no checkbox "${label}" in ${p.text('.repo-table')}`)
-  box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
-  await sleep(50)
-}
-const ticked = p => [...p.d.querySelectorAll('.repo-table input')].filter(b => b.checked).map(b => b.getAttribute('aria-label')).join()
 
 await check('new feature page: repo table with write and read', { kind: 'ws', name: 'shop' }, async p => {
   await p.click('New feature')

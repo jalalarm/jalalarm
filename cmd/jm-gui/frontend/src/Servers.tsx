@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { OpenServerTerminal } from '../wailsjs/go/main/App'
 import { api, errText } from './api'
+import { GroupInput } from './GroupInput'
 import { Terminal } from './Terminal'
 import type { Server, ServerStatus } from './types'
 import { Btn } from './ui'
@@ -71,8 +72,13 @@ export function LoginLine(props: { status: ServerStatus | undefined; recheck: ()
 }
 
 // ServerLine is a server that is set, with its login.
-export function ServerLine({ server }: { server: Server }) {
+export function ServerLine({ server, onLogin }: { server: Server; onLogin: () => void }) {
   const { status, check } = useLogin(server.host, server.type)
+  const before = useRef('')
+  useEffect(() => {
+    if (status?.state === 'ok' && before.current && before.current !== 'ok') onLogin()
+    before.current = status?.state ?? ''
+  }, [status?.state])
   return (
     <div className="server">
       <div className="server-row"><span className="mono">{serverName(server)}</span><span className="dim">{server.type === 'github' ? 'GitHub' : 'GitLab'}</span></div>
@@ -91,7 +97,7 @@ function ServerRow(props: { value: Server; onChange: (s: Server) => void; onRemo
     <div className="server">
       <div className="server-row">
         <input className="mono server-host" aria-label="Server" placeholder="gl.company.com" value={value.host} onChange={e => props.onChange({ ...value, host: e.target.value })} />
-        <input className="mono server-group" aria-label="Group" placeholder="group (optional)" value={value.group} onChange={e => props.onChange({ ...value, group: e.target.value })} />
+        <GroupInput host={value.host} type={value.type} user={status?.state === 'ok' ? status.user : ''} value={value.group} onChange={group => props.onChange({ ...value, group })} />
         <select aria-label="Type" value={value.type} onChange={e => props.onChange({ ...value, type: e.target.value })}>
           <option value="">type…</option><option value="gitlab">GitLab</option><option value="github">GitHub</option>
         </select>
@@ -122,6 +128,24 @@ export function ServersField(props: { value: Server[]; onChange: (change: (old: 
           props.onChange(old => [...old, { host: '', type: '', group: '' }])
         }}>+ Add server</Btn></div>
       </div>
+    </div>
+  )
+}
+
+// RepoSearchBar is the search box of a repo list, with a choice of where to look.
+export function RepoSearchBar(props: {
+  origins: [string, string][]
+  query: string
+  setQuery: (q: string) => void
+  from: string
+  setFrom: (f: string) => void
+}) {
+  return (
+    <div className="search-bar">
+      <input aria-label="Search repos" placeholder="Search repos" value={props.query} onChange={e => props.setQuery(e.target.value)} />
+      <select aria-label="Show repos from" value={props.from} onChange={e => props.setFrom(e.target.value)}>
+        {props.origins.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
     </div>
   )
 }

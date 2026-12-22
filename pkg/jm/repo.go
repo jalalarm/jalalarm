@@ -3,6 +3,7 @@ package jm
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -359,32 +360,42 @@ func (m *Manager) Status(ctx context.Context, ft *Feature) ([]RepoStatus, error)
 // Diff prints the combined diff (commits since base plus uncommitted) of
 // every write repo, computed inside the sandbox.
 func (m *Manager) Diff(ctx context.Context, ft *Feature) error {
-	for _, name := range sortedRepoNames(ft) {
-		if e := ft.Repos[name]; e.Mode == "write" {
-			if err := m.Engine.Exec(ctx, ft.Sandbox, ExecOpts{Interactive: true}, m.diffArgv(ft, e, true)...); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return m.eachDiff(ctx, ft, true, func(out string) error {
+		_, err := io.WriteString(os.Stdout, out)
+		return err
+	})
 }
 
 // DiffText is Diff as plain text, without colors (for the GUI).
 func (m *Manager) DiffText(ctx context.Context, ft *Feature) (string, error) {
 	var b strings.Builder
+	err := m.eachDiff(ctx, ft, false, func(out string) error {
+		b.WriteString(out)
+		return nil
+	})
+	return b.String(), err
+}
+
+// eachDiff passes on the diff of each write repo. The command gets no
+// terminal: with one, sbx loses the end of the output.
+func (m *Manager) eachDiff(ctx context.Context, ft *Feature, color bool, show func(string) error) error {
 	for _, name := range sortedRepoNames(ft) {
-		if e := ft.Repos[name]; e.Mode == "write" {
-			out, err := m.Engine.Output(ctx, ft.Sandbox, ExecOpts{}, m.diffArgv(ft, e, false)...)
-			if err != nil {
-				return "", err
-			}
-			b.WriteString(out)
-			if out != "" && !strings.HasSuffix(out, "\n") {
-				b.WriteByte('\n')
-			}
+		e := ft.Repos[name]
+		if e.Mode != "write" {
+			continue
+		}
+		out, err := m.Engine.Output(ctx, ft.Sandbox, ExecOpts{}, m.diffArgv(ft, e, color)...)
+		if err != nil {
+			return err
+		}
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		if err := show(out); err != nil {
+			return err
 		}
 	}
-	return b.String(), nil
+	return nil
 }
 
 // diffArgv is the command (run in the sandbox) for one repo's changes since

@@ -17,10 +17,12 @@ export interface ServerStatus {
 
 export interface Context {
   name: string
+  prompt: string
   docs: string[] | null
   servers: Server[] | null
   local: string[] | null
   local_roots: string[] | null
+  local_depth: number // levels to look for repos in local_roots; 0 is the default
   auto_approve: RuleSpec[] | null
   policy: string
   ssh_key: string
@@ -89,6 +91,8 @@ export interface Request {
   via: string
   status: string
   created: string
+  decided: string // when it was answered
+  auto: boolean // approved by a rule
   error: string
 }
 

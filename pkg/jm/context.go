@@ -18,10 +18,12 @@ import (
 // Context bundles docs, where repos come from and approval rules, e.g. "org".
 type Context struct {
 	Name        string     `yaml:"-" json:"name"`
+	Prompt      string     `yaml:"prompt,omitempty" json:"prompt"`           // instructions for the agents of linked workspaces
 	Docs        PathList   `yaml:"docs,omitempty" json:"docs"`               // host folders, mounted read-only under /ctx/<name>
 	Servers     []Server   `yaml:"servers,omitempty" json:"servers"`         // Git servers it offers repos from
 	Local       []string   `yaml:"local,omitempty" json:"local"`             // local git repos, requested by folder name
-	LocalRoots  []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose direct git subfolders can be requested
+	LocalRoots  []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose git subfolders can be requested
+	LocalDepth  int        `yaml:"local_depth,omitempty" json:"local_depth"` // how deep to look in LocalRoots, see localDepth; 1: directly inside
 	AutoApprove []RuleSpec `yaml:"auto_approve,omitempty" json:"auto_approve"`
 	Policy      string     `yaml:"policy,omitempty" json:"policy"`
 	SSHKey      string     `yaml:"ssh_key,omitempty" json:"ssh_key"` // used for git on the host for repos of this context
@@ -157,6 +159,10 @@ func (h *Home) SaveContext(c *Context) error {
 		}
 	}
 	c.Servers = servers
+	c.Prompt = strings.TrimSpace(c.Prompt)
+	if c.LocalDepth < 0 || c.LocalDepth > maxLocalDepth {
+		return fmt.Errorf("the depth of local folders must be 1 to %d, not %d", maxLocalDepth, c.LocalDepth)
+	}
 	names := map[string]string{}
 	for i, p := range c.Local {
 		abs, err := h.checkLocalPath(p)
@@ -229,50 +235,86 @@ func (h *Home) checkLocalPath(p string) (string, error) {
 	return abs, nil
 }
 
+// How deep to look for repos in local folders: unless set, and at most.
+const (
+	DefaultLocalDepth = 4
+	maxLocalDepth     = 10
+)
+
+func (c *Context) localDepth() int {
+	if c.LocalDepth == 0 {
+		return DefaultLocalDepth
+	}
+	return c.LocalDepth
+}
+
 // LocalRepos lists the local repos a context offers: its explicit repos,
-// then the git folders directly inside its roots. Names are folder names.
+// then the git folders in its roots, down to localDepth. A repo is called by
+// its folder name; one deeper in a root by its path from there, such as
+// work/platform/api for ~/work/platform/api.
 func (c *Context) LocalRepos() []CatalogRepo {
 	var out []CatalogRepo
-	seen := map[string]bool{}
-	add := func(p string) {
-		n := filepath.Base(p)
-		if seen[n] || validName("repo", n) != nil {
+	seen := map[string]bool{} // names and paths
+	add := func(n, p string) {
+		if seen[n] || seen[p] || validName("repo", filepath.Base(p)) != nil {
 			return
 		}
-		seen[n] = true
+		seen[n], seen[p] = true, true
 		out = append(out, CatalogRepo{FullName: n, Source: p, Description: "local: " + p})
 	}
 	for _, p := range c.Local {
-		add(p)
+		add(filepath.Base(p), p)
 	}
-	for _, r := range c.LocalRoots {
-		ents, _ := os.ReadDir(r)
+	// Symlinks are not followed, and nothing inside a repo, a hidden folder
+	// or node_modules is offered.
+	var walk func(dir, name string, depth int)
+	walk = func(dir, name string, depth int) {
+		ents, _ := os.ReadDir(dir)
 		for _, e := range ents {
-			if e.IsDir() && isGitDir(filepath.Join(r, e.Name())) {
-				add(filepath.Join(r, e.Name()))
+			if !e.IsDir() {
+				continue
+			}
+			p := filepath.Join(dir, e.Name())
+			sub := name + "/" + strings.TrimLeft(badNameChars.ReplaceAllString(e.Name(), "-"), "-")
+			switch {
+			case isGitDir(p) && depth == 1:
+				add(e.Name(), p)
+			case isGitDir(p):
+				add(sub, p)
+			case depth < c.localDepth() && !strings.HasPrefix(e.Name(), ".") && e.Name() != "node_modules":
+				walk(p, sub, depth+1)
 			}
 		}
+	}
+	for _, r := range c.LocalRoots {
+		walk(r, strings.TrimLeft(badNameChars.ReplaceAllString(filepath.Base(r), "-"), "-"), 1)
 	}
 	return out
 }
 
-// localPath finds a local repo by folder name, or "".
-func (c *Context) localPath(name string) string {
-	if validName("repo", name) != nil {
-		return ""
-	}
-	for _, p := range c.Local {
-		if filepath.Base(p) == name {
-			return p
+// findLocal finds the local repo contexts offer under a name, or by its
+// folder name if only one has it. It returns no path if there is none.
+func findLocal(name string, contexts []*Context) (RepoSource, error) {
+	var byFolder []RepoSource
+	var names []string
+	for _, c := range contexts {
+		for _, r := range c.LocalRepos() {
+			src := RepoSource{Kind: "local", Path: r.Source, Context: c.Name}
+			if r.FullName == name {
+				return src, nil
+			}
+			if filepath.Base(r.Source) == name && !slices.ContainsFunc(byFolder, func(o RepoSource) bool { return o.Path == r.Source }) {
+				byFolder, names = append(byFolder, src), append(names, r.FullName)
+			}
 		}
 	}
-	for _, r := range c.LocalRoots {
-		cand := filepath.Join(r, name)
-		if st, err := os.Lstat(cand); err == nil && st.IsDir() && isGitDir(cand) {
-			return cand
-		}
+	if len(byFolder) > 1 {
+		return RepoSource{}, fmt.Errorf("%q could be %s: ask for one of them by its full name", name, strings.Join(names, " or "))
 	}
-	return ""
+	if len(byFolder) == 1 {
+		return byFolder[0], nil
+	}
+	return RepoSource{}, nil
 }
 
 func (h *Home) ListContexts() ([]string, error) {
@@ -347,7 +389,7 @@ type ContextItem struct {
 	Address string `json:"address"`
 }
 
-// Items lists what a context holds: servers, local repos and roots, docs,
+// Items lists what a context holds: prompt, servers, local repos and roots, docs,
 // auto-approve rules, settings, then the given workspaces
 // that link it.
 func (c *Context) Items(workspaces []string) []ContextItem {
@@ -359,11 +401,15 @@ func (c *Context) Items(workspaces []string) []ContextItem {
 			}
 		}
 	}
+	add("prompt", oneLine(c.Prompt))
 	for _, s := range c.Servers {
 		add("server", s.String())
 	}
 	add("local", c.Local...)
 	add("local-root", c.LocalRoots...)
+	if len(c.LocalRoots) > 0 {
+		add("local-depth", fmt.Sprint(c.localDepth()))
+	}
 	add("docs", c.Docs...)
 	for _, r := range c.AutoApprove {
 		typ := "auto-approve"

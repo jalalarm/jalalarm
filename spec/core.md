@@ -14,9 +14,10 @@ Workspace ── links ──► Context
 - **Feature:** belongs to one workspace. It has one sandbox, one folder and one branch, all named after it. Feature names are unique in a home and must be valid branch names.
 - **Repo:** belongs to a feature. It is chosen when the feature is created or added later.
 - **Context:** where repos come from, plus docs. It offers repos and never adds any to a feature by itself. It holds:
+  - a prompt: tells agents where to find what (which docs to read, which repo to ask for)
   - servers (see [servers.md](servers.md))
   - local repos: single git folders
-  - local folders with multiple repos: every git repo directly inside, not deeper
+  - local folders with multiple repos: every git repo inside, down to a max depth of 1 (directly inside) to 10, 4 by default. Nothing inside a repo, a hidden folder or `node_modules` is offered
   - docs folders, any number
 - **Session:** a tmux session in the feature's sandbox. Each window runs one process.
 
@@ -46,7 +47,12 @@ A workspace with features and a context that is linked can't be deleted.
 - Only repos offered by the workspace's contexts can be requested. A name that fits several repos is refused, and the answer names them.
 - The user answers write, read-only or deny. The approved repo is exactly the one the user saw, and it is added to the requesting feature only.
 - The agent's call waits up to 50 seconds, then returns "pending" so the agent can go on working.
+- Every answered request is kept, with its answer and time, also after its feature is deleted.
 - Rules in a file (`auto_approve`) can approve requests without asking.
+
+## Prompt
+
+The prompts of a workspace's contexts are written into `CLAUDE.md` and `AGENTS.md` of each of its features. Changing, linking or unlinking a context updates existing features; agents read it when they start.
 
 ## Docs folders
 
@@ -54,6 +60,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 
 ## Sessions
 
+- Claude runs without asking before it acts (`--dangerously-skip-permissions`), because the sandbox is what limits it. A command that sets its own permission option keeps it.
 - A session whose processes ended stays listed and can be resumed. Claude windows reopen the same conversation.
 - Closing a view or a terminal only detaches.
 

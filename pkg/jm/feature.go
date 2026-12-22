@@ -400,7 +400,9 @@ func (m *Manager) RemoveFeature(ctx context.Context, name string, force bool) er
 		return err
 	}
 	_ = os.RemoveAll(m.metaDir(ft.Slug))
-	_ = os.RemoveAll(m.Home.Path("requests", ft.Slug))
+	if err := m.dropRequests(ft.Slug); err != nil {
+		m.logf("warning: request log: %v", err)
+	}
 	return os.Remove(m.metaPath(ft.Slug))
 }
 
