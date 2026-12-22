@@ -22,8 +22,19 @@ function menuItem(s: Selection): Selection {
   return s
 }
 
-// Sidebar lists the agents that manage jm, workspaces with their features and
-// sessions, then contexts; requests, sandboxes and settings stay at the bottom.
+// Twisty folds and unfolds what is below a menu entry; without anything
+// there it only keeps the space.
+function Twisty(props: { open: boolean; label: string; toggle: () => void }) {
+  return (
+    <button className="twisty" title={`${props.open ? 'Fold' : 'Unfold'} ${props.label}`} aria-expanded={props.open} onClick={props.toggle}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d={props.open ? 'M3.5 6 8 10.5 12.5 6' : 'M6 3.5 10.5 8 6 12.5'} /></svg>
+    </button>
+  )
+}
+const NoTwisty = () => <span className="twisty" />
+
+// Sidebar lists events, the agents that manage jm, workspaces with their
+// features and sessions, then contexts; sandboxes and settings stay at the bottom.
 export function Sidebar(props: {
   snap: Snapshot | undefined
   open: Record<string, boolean>
@@ -40,20 +51,25 @@ export function Sidebar(props: {
   const item = (s: Selection, label: React.ReactNode, cls = '') => (
     <div key={JSON.stringify(s)} className={'item ' + cls + (same(s, sel) ? ' selected' : '')} onClick={() => select(s)}>{label}</div>
   )
-  // section is a heading over its items. Folded, it lights up for the page of
-  // an item too, which can't be seen then.
-  const section = (s: Selection, label: string, add: Selection, addTitle: string, kinds: Selection['kind'][], items: React.ReactNode, empty: boolean) => {
+  // top is an entry of the top level. One with items can be folded, and then
+  // lights up for their pages too, which can't be seen.
+  const top = (s: Selection, label: string, o: {
+    note?: React.ReactNode // after the label
+    add?: { page: Selection; title: string }
+    items?: React.ReactNode[]
+    kinds?: Selection['kind'][] // pages of the items
+  } = {}) => {
     const key = `section/${s.kind}`
     const open = props.open[key] ?? true
-    const lit = same(s, sel) || !open && kinds.includes(sel.kind)
+    const lit = o.kinds && !open ? s.kind === sel.kind || o.kinds.includes(sel.kind) : same(s, sel) && !o.kinds?.includes(s.kind)
     return (
       <div key={key}>
-        <div className="group">
-          <button className="twisty" title={`${open ? 'Fold' : 'Unfold'} ${label}`} aria-expanded={open} onClick={() => props.toggle(key)}>{open ? '▾' : '▸'}</button>
-          <span className={'heading' + (lit ? ' selected' : '')} onClick={() => select(s)}>{label}</span>
-          <button title={addTitle} onClick={() => { if (!open) props.toggle(key); select(add) }}>+</button>
+        <div className={'item tree top' + (lit ? ' selected' : '')}>
+          {o.items ? <Twisty open={open} label={label} toggle={() => props.toggle(key)} /> : <NoTwisty />}
+          <span className="grow" onClick={() => select(s)}><span className="name">{label}</span>{o.note}</span>
+          {o.add ? <button className="add" title={o.add.title} onClick={() => { if (!open) props.toggle(key); select(o.add!.page) }}>+</button> : null}
         </div>
-        {!open ? null : snap && empty ? <div className="side-empty">none yet</div> : items}
+        {!o.items || !open ? null : snap && !o.items.length ? <div className="side-empty">none yet</div> : o.items}
       </div>
     )
   }
@@ -64,7 +80,7 @@ export function Sidebar(props: {
     return (
       <div key={f.name}>
         <div className={'item tree feature' + (same({ kind: 'feature', name: f.name }, sel) ? ' selected' : '')}>
-          <button className="twisty" onClick={() => props.toggle(key)}>{ss.length ? (open ? '▾' : '▸') : ''}</button>
+          {ss.length ? <Twisty open={open} label={f.name} toggle={() => props.toggle(key)} /> : <NoTwisty />}
           <span className="grow" title={f.name} onClick={() => select({ kind: 'feature', name: f.name })}>
             <Dot state={f.state === 'running' ? 'run' : f.state === 'missing' ? 'warn' : 'off'} /><span className="name">{f.name}</span>
             {f.pending ? <span className="badge">{f.pending}</span> : null}
@@ -86,7 +102,7 @@ export function Sidebar(props: {
     return (
       <div key={w.name}>
         <div className={'item tree ws' + (same({ kind: 'ws', name: w.name }, sel) ? ' selected' : '')}>
-          <button className="twisty" onClick={() => props.toggle(key)}>{fts.length ? (open ? '▾' : '▸') : ''}</button>
+          {fts.length ? <Twisty open={open} label={w.name} toggle={() => props.toggle(key)} /> : <NoTwisty />}
           <span className="grow" title={w.name} onClick={() => select({ kind: 'ws', name: w.name })}><span className="name">{w.name}</span></span>
           <button className="add" title={`New feature in ${w.name}`} onClick={() => select({ kind: 'feature-new', ws: w.name })}>+</button>
         </div>
@@ -97,19 +113,22 @@ export function Sidebar(props: {
   return (
     <div className="sidebar">
       <div className="side-scroll">
-        {section({ kind: 'managers' }, 'Management', { kind: 'manager-new' }, 'New agent that manages jm', ['manager'],
-          managers.map(m => item({ kind: 'manager', name: m.name }, <><Dot state={m.running ? 'run' : 'off'} />{m.name}</>, 'ctx')), !managers.length)}
-        {section({ kind: 'workspaces' }, 'Workspaces', { kind: 'ws-new' }, 'New workspace', ['ws', 'feature', 'session'],
-          workspaces.map(workspace), !workspaces.length)}
-        {section({ kind: 'contexts' }, 'Contexts', { kind: 'ctx-new' }, 'New context', ['ctx'],
-          contexts.map(c => item({ kind: 'ctx', name: c.name }, c.name, 'ctx')), !contexts.length)}
+        {top({ kind: 'approvals' }, 'Events', { note: pending ? <span className="badge">{pending}</span> : null })}
+        {top({ kind: 'managers' }, 'Management', {
+          add: { page: { kind: 'manager-new' }, title: 'New agent that manages jm' }, kinds: ['manager'],
+          items: managers.map(m => item({ kind: 'manager', name: m.name }, <><Dot state={m.running ? 'run' : 'off'} />{m.name}</>, 'sub')),
+        })}
+        {top({ kind: 'workspaces' }, 'Workspaces', {
+          add: { page: { kind: 'ws-new' }, title: 'New workspace' }, kinds: ['ws', 'feature', 'session'], items: workspaces.map(workspace),
+        })}
+        {top({ kind: 'contexts' }, 'Contexts', {
+          add: { page: { kind: 'ctx-new' }, title: 'New context' }, kinds: ['ctx'],
+          items: contexts.map(c => item({ kind: 'ctx', name: c.name }, c.name, 'sub')),
+        })}
       </div>
       <div className="side-bottom">
-        {item({ kind: 'approvals' }, <>Requests{pending ? <span className="badge">{pending}</span> : null}</>)}
-        <div className="item" onClick={() => select({ kind: 'sandboxes' })}>Sandboxes</div>
-        {item({ kind: 'sandboxes' }, 'Usage', 'sub')}
-        {item({ kind: 'kit' }, 'sbx kit', 'sub')}
-        {item({ kind: 'settings' }, <>Settings{snap && !snap.mcp.running ? <Dot state="warn" /> : null}</>)}
+        {top({ kind: 'sandboxes' }, 'Sandboxes', { kinds: ['sandboxes', 'kit'], items: [item({ kind: 'sandboxes' }, 'Usage', 'sub'), item({ kind: 'kit' }, 'sbx kit', 'sub')] })}
+        {top({ kind: 'settings' }, 'Settings', { note: snap && !snap.mcp.running ? <Dot state="warn" /> : null })}
       </div>
     </div>
   )

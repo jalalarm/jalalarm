@@ -89,8 +89,8 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Function | CLI | App | App call | Code |
 |---|---|---|---|---|
 | Serve the agent tools | `jm mcp` | while it runs; Settings | `StartMCP`, `StopMCP` | `Manager.Serve` |
-| Answer requests | `jm mcp` | Requests, Feature | `Decide` | `Manager.Decide` |
-| History of answers | missing | Requests | `RequestLog` | `Manager.RequestLog` |
+| Answer requests | `jm mcp` | Events, Feature | `Decide` | `Manager.Decide` |
+| History of answers | missing | Events | `RequestLog` | `Manager.RequestLog` |
 
 ## Management
 

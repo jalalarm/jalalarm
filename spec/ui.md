@@ -4,7 +4,7 @@ For macOS and Linux. It does what the CLI does, on the same home.
 
 ## Navigation
 
-- **Left menu:** Management with its agents comes first, then workspaces, each with its features and their sessions. Contexts follow, then requests, sandboxes (usage and sbx kit) and settings. Management, Workspaces and Contexts can be folded, like each workspace and feature; the app remembers that.
+- **Left menu:** Events come first, then Management with its agents, workspaces, each with its features and their sessions, and contexts. Sandboxes (usage and sbx kit) and settings are at the bottom. All entries of the top level look the same. Those with items can be folded, like each workspace and feature; the app remembers that.
 - **Every page has a breadcrumb** that leads back.
 - **Forms are pages, not popups.** Creating, editing, pushing and diffs each have a page. Only yes/no confirmations may pop up.
 - Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays. Warnings about work in the background appear the same way. A yellow alert there, like that a feature's sandbox is stopped, stays until it no longer holds, the page is left or it is dismissed.
@@ -39,7 +39,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in a terminal app of the computer. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, request rules like those of a workspace, also edited on their own page, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
 - **Management:** the manager agents (see [management.md](management.md)), each with an embedded terminal, Stop and Delete.
-- **Requests:** answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
+- **Events:** the requests of agents. Answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
 - **Sandboxes, Usage:** every sandbox on the computer with its feature, state, agent, CPUs, memory, disk use, ports and last use, and the disk use of all. Start and Stop for those of features; Stop asks when sessions are running. Delete only for leftovers.
 - **Sandboxes, sbx kit:** what new sandboxes are made from: the user's images; create, change, delete.
 - **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the terminal app that sessions open in (of those installed; kept by the app, like the colors), the agents with their commands, the agent tool server and the Claude token. A token is either set and can be deleted, or missing and can be added; it is never shown.

@@ -55,7 +55,7 @@ export function crumbsOf(s: Selection, workspaceOf: (feature: string) => string 
     case 'managers': return [managers]
     case 'manager-new': return [managers, here('New agent')]
     case 'manager': return [managers, here(s.name)]
-    case 'approvals': return [here('Requests')]
+    case 'approvals': return [here('Events')]
     case 'sandboxes': return [sandboxes, here('Usage')]
     case 'kit': return kit
     case 'image-new': return [...kit, here('New image')]

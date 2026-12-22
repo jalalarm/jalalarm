@@ -192,7 +192,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs, which are then listed with links), fetch, new session, start and stop the sandbox.
 - **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
-- **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
+- **Events:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
 - **Sandboxes:** Usage is what runs on this computer and what it takes; start, stop, and delete leftovers. sbx kit is what new sandboxes are made from: your images.
 - **Settings:** light, dark or system colors, the agent tool server, the Claude token and the activity log.
 

@@ -56,7 +56,7 @@ export function SettingsPane(props: { snap: Snapshot }) {
       <AgentsSection agents={snap.agents} />
       <section>
         <h3>Agent tools and approvals</h3>
-        <p className="dim">Agents in sandboxes reach jm through this server to ask for repos. Their requests wait under Requests.</p>
+        <p className="dim">Agents in sandboxes reach jm through this server to ask for repos. Their requests wait under Events.</p>
         <div className="row">
           <Dot state={snap.mcp.running ? 'run' : 'off'} />
           {snap.mcp.running ? <>Served by {snap.mcp.owner}{snap.mcp.port ? ` on port ${snap.mcp.port}` : ''}</> : 'Not running: agents cannot ask for repos.'}

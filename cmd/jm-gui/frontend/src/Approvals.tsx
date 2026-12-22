@@ -78,7 +78,7 @@ function RequestLog(props: { state: unknown }) {
 export function ApprovalsPane(props: { requests: Request[]; after: () => void; mcpNote: string }) {
   return (
     <div className="pane scroll">
-      <div className="pane-head"><div><h2>Requests</h2>
+      <div className="pane-head"><div><h2>Events</h2>
         <div className="sub">Repos and packages agents asked for. They wait until you answer here or in jm mcp.</div></div></div>
       {props.mcpNote ? <div className="banner">{props.mcpNote}</div> : null}
       {props.requests.length

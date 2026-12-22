@@ -56,7 +56,7 @@ async function open(sel, change) {
   const text = sel => (d.querySelector(sel)?.textContent ?? '')
   const buttons = () => [...d.querySelectorAll('button')]
   const click = async label => {
-    const b = buttons().find(b => b.textContent.trim() === label || b.title === label)
+    const b = buttons().find(b => b.textContent.trim() === label || b.title === label) ?? [...d.querySelectorAll('.sidebar .item')].find(i => i.textContent.trim() === label)
     if (!b) throw new Error(`no button "${label}"; have: ${buttons().map(b => b.textContent.trim() || b.title).join(' | ')}`)
     b.dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
     await sleep(300)
@@ -114,20 +114,20 @@ const until = async (what, cond) => {
   throw new Error('timed out: ' + what)
 }
 
-await check('left menu: management first, then workspaces, contexts, requests, settings', { kind: 'workspaces' }, async p => {
+await check('left menu: events first, then management, workspaces, contexts, sandboxes, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
   let at = -1
-  for (const s of ['Management', 'main', 'ops', 'Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Requests', 'Sandboxes', 'Settings']) {
+  for (const s of ['Events', 'Management', 'main', 'ops', 'Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Sandboxes', 'Settings']) {
     const i = side.indexOf(s, at + 1)
     expect(i > at, `"${s}" missing or out of order in: ${side}`)
     at = i
   }
   expect(!/this machine|remote/i.test(side), 'hosts in the menu: ' + side)
-  has(p.text('.heading.selected'), 'Workspaces')
+  has(p.text('.item.top.selected'), 'Workspaces')
 })
 
 await check('left menu: sections fold', { kind: 'feature', name: 'feature/login' }, async p => {
-  const lit = () => [...p.d.querySelectorAll('.sidebar .selected')].map(e => e.textContent).join()
+  const lit = () => [...p.d.querySelectorAll('.sidebar .selected .name, .sidebar .item.sub.selected')].map(e => e.textContent).join()
   has(lit(), 'feature/login')
   await p.click('Fold Workspaces')
   expect(!p.text('.sidebar').includes('shop') && p.text('.sidebar').includes('org') && lit() === 'Workspaces', 'folded: ' + p.text('.sidebar') + ' lit ' + lit())
@@ -141,6 +141,10 @@ await check('left menu: sections fold', { kind: 'feature', name: 'feature/login'
   has(p.text('.sidebar'), 'org')
   await p.click('Fold Management')
   expect(!p.text('.sidebar').includes('ops'), 'management not folded')
+  await p.click('sbx kit')
+  expect(lit() === 'sbx kit', 'lit ' + lit())
+  await p.click('Fold Sandboxes')
+  expect(lit() === 'Sandboxes' && !p.text('.sidebar').includes('Usage'), 'folded sandboxes, lit ' + lit())
 })
 
 // Every page: its breadcrumb, the lit menu entry, and no popup.
@@ -167,7 +171,7 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'managers' }, 'Management', 'Management'],
   [{ kind: 'manager-new' }, 'Management/New agent', 'Management'],
   [{ kind: 'manager', name: 'main' }, 'Management/main', 'main'],
-  [{ kind: 'approvals' }, 'Requests', 'Requests'],
+  [{ kind: 'approvals' }, 'Events', 'Events'],
   [{ kind: 'sandboxes' }, 'Sandboxes/Usage', 'Usage'],
   [{ kind: 'kit' }, 'Sandboxes/sbx kit', 'sbx kit'],
   [{ kind: 'image-new' }, 'Sandboxes/sbx kit/New image', 'sbx kit'],
