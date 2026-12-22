@@ -1,4 +1,4 @@
-.PHONY: build install test e2e vet gui gui-dev gui-test
+.PHONY: build install install-global test e2e vet gui gui-dev gui-test
 
 # jm --version shows the commit it was built from (with -dirty for uncommitted changes).
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -11,6 +11,26 @@ build:
 # ~/go/bin/jm (put ~/go/bin on PATH)
 install:
 	go install -ldflags "$(LDFLAGS)" ./cmd/jm
+
+# For every user of this computer: jm in /usr/local/bin, and the desktop app.
+# Only copies what is already built, so root never compiles:
+#   make build gui && sudo make install-global
+PREFIX ?= /usr/local
+APPDIR ?= /Applications
+install-global:
+	@test -f jm || { echo "run 'make build gui' first (without sudo)"; exit 1; }
+ifeq ($(shell uname -s),Darwin)
+	@test -d cmd/jm-gui/build/bin/jm.app || { echo "run 'make build gui' first (without sudo)"; exit 1; }
+	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(APPDIR)
+	install -m 755 jm $(DESTDIR)$(PREFIX)/bin/jm
+	rm -rf $(DESTDIR)$(APPDIR)/jm.app
+	cp -R cmd/jm-gui/build/bin/jm.app $(DESTDIR)$(APPDIR)/jm.app
+	chmod -R a+rX $(DESTDIR)$(APPDIR)/jm.app
+else
+	@test -f cmd/jm-gui/build/bin/jm-gui || { echo "run 'make build gui' first (without sudo)"; exit 1; }
+	mkdir -p $(DESTDIR)$(PREFIX)/bin
+	install -m 755 jm cmd/jm-gui/build/bin/jm-gui $(DESTDIR)$(PREFIX)/bin/
+endif
 
 vet:
 	gofmt -l pkg internal cmd e2e | (! grep .) && go vet ./... && go vet -tags e2e ./e2e

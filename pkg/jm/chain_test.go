@@ -482,6 +482,21 @@ func (s *sessEngine) Output(_ context.Context, _ string, o ExecOpts, argv ...str
 			}
 			s.tmux[sess][flag("-n")] = true
 		}
+	case strings.Contains(line, "kill-window"):
+		sess, idx, _ := strings.Cut(flag("-t"), ":")
+		names := make([]string, 0, len(s.tmux[sess]))
+		for w := range s.tmux[sess] {
+			names = append(names, w)
+		}
+		sort.Strings(names) // numbered from 1, as list-windows above
+		for i, w := range names {
+			if fmt.Sprint(i+1) == idx {
+				delete(s.tmux[sess], w)
+			}
+		}
+		if len(s.tmux[sess]) == 0 {
+			delete(s.tmux, sess)
+		}
 	case strings.Contains(line, "kill-session"):
 		delete(s.tmux, flag("-t"))
 	}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, lines } from './api'
+import { api, lines, pickFolder } from './api'
 import type { Snapshot } from './types'
 import { Btn, Field, Modal, useNotices } from './ui'
 
@@ -32,7 +32,15 @@ export function CreateWorkspace(props: { host: string; snap: Snapshot; onClose: 
         </div>
       </Field>
       <Field label="Repos" hint="One per line or comma-separated: names the contexts offer, URLs, or paths">
-        <textarea rows={2} value={repos} onChange={e => setRepos(e.target.value)} placeholder="api, web" />
+        <textarea rows={3} value={repos} onChange={e => setRepos(e.target.value)} placeholder="api, web" />
+        {props.host === 'local' ? (
+          <div>
+            <Btn small onClick={() => run(async () => {
+              const dir = await pickFolder('Choose a repo folder')
+              if (dir) setRepos(r => lines(r).includes(dir) ? r : [...lines(r), dir].join('\n'))
+            })}>Choose folder…</Btn>
+          </div>
+        ) : null}
       </Field>
       <div className="grid3">
         <Field label="Agent">
@@ -60,7 +68,8 @@ export function CreateWorkspace(props: { host: string; snap: Snapshot; onClose: 
           const split = (s: string) => lines(s.replace(/,/g, '\n')).flatMap(x => x.split(/\s+/)).filter(Boolean)
           const ok = await run(async () => {
             await h.createWorkspace({
-              name: n, contexts: ctxs, repos: split(repos), ports: split(ports).map(Number).filter(Boolean),
+              name: n, contexts: ctxs, repos: lines(repos.replace(/,/g, '\n')), // not on spaces: folder names may have them
+              ports: split(ports).map(Number).filter(Boolean),
               auto_approve: split(rules), memory: memory.trim(), cpus: parseInt(cpus) || 0, agent, allow_ssh_agent: false,
             })
             if (startCmd) await h.run(n, 'main', [agent === 'shell' ? 'bash' : agent])

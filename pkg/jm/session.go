@@ -445,6 +445,70 @@ func (m *Manager) Terminate(ctx context.Context, w *Workspace, session string) e
 	return nil
 }
 
+// CloseWindow stops one window of a session and forgets it, so resume does
+// not bring it back; an exited window is only forgotten. index tells apart
+// running windows with the same name (ones opened inside tmux). Closing the
+// last window removes the session.
+func (m *Manager) CloseWindow(ctx context.Context, w *Workspace, session, name string, index int) error {
+	if err := validName("session", session); err != nil {
+		return err
+	}
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	rec, err := m.loadSession(w, session)
+	if err != nil {
+		return err
+	}
+	st, err := m.live(ctx, w)
+	if err != nil {
+		return err
+	}
+	var same []WindowInfo
+	target := -1
+	for _, win := range st.order[session] {
+		if win.Name == name {
+			same = append(same, win)
+			if win.Index == index {
+				target = index
+			}
+		}
+	}
+	if target < 0 && len(same) == 1 {
+		target = same[0].Index // tmux renumbered it
+	}
+	if target < 0 && len(same) > 1 {
+		return fmt.Errorf("session %q has %d windows named %q and none is number %d", session, len(same), name, index)
+	}
+	recorded := -1
+	if rec != nil {
+		for i, win := range rec.Windows {
+			if win.Name == name {
+				recorded = i
+			}
+		}
+	}
+	if target < 0 && recorded < 0 {
+		return fmt.Errorf("no window %q in session %q", name, session)
+	}
+	if target >= 0 {
+		if _, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "tmux", "kill-window", "-t", fmt.Sprintf("=%s:%d", session, target)); err != nil {
+			return err
+		}
+	}
+	if recorded < 0 || len(same) > 1 {
+		return nil
+	}
+	rec.Windows = append(rec.Windows[:recorded], rec.Windows[recorded+1:]...)
+	if len(rec.Windows) == 0 {
+		// Windows opened inside tmux may still run; they stay listed without a record.
+		return os.Remove(m.sessionPath(w, session))
+	}
+	return writeYAML(m.sessionPath(w, session), rec)
+}
+
 // Sessions lists sessions: the recorded ones (running or exited) plus any
 // other tmux session. With sandboxRunning false it does not touch the
 // sandbox (exec would start it) and every session counts as exited.

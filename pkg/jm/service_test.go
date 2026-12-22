@@ -181,6 +181,58 @@ func TestServiceSessions(t *testing.T) {
 	}
 }
 
+func TestServiceCloseWindow(t *testing.T) {
+	ctx := context.Background()
+	m, fe := newTestManager(t)
+	se := &sessEngine{fakeEngine: fe}
+	m.Engine = se
+	svc := NewService(m)
+	if _, err := svc.CreateWorkspace(ctx, CreateWorkspaceParams{Name: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"bash", "claude", "codex"} {
+		if _, err := svc.Run(ctx, RunParams{WS: "s", Session: "main", Argv: []string{c}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeWin := func(name string, index int) error {
+		_, err := svc.CloseWindow(ctx, CloseWindowParams{WS: "s", Session: "main", Name: name, Index: index})
+		return err
+	}
+	windows := func() string {
+		snap, err := svc.Snapshot(ctx, Empty{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, s := range snap.Workspaces[0].Sessions {
+			for _, w := range s.Wins {
+				out = append(out, w.Name)
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	if err := closeWin("nope", 1); err == nil {
+		t.Error("closed a window that does not exist")
+	}
+	// A running window is stopped and does not come back as exited.
+	if err := closeWin("bash", 1); err != nil || windows() != "claude codex" {
+		t.Fatalf("close bash: %v, left %q", err, windows())
+	}
+	// A stale number still closes the window with that name.
+	if err := closeWin("codex", 3); err != nil || windows() != "claude" {
+		t.Fatalf("close codex: %v, left %q", err, windows())
+	}
+	// An exited window is forgotten; it was the last, so the session goes too.
+	se.exit("main", "claude")
+	if err := closeWin("claude", 0); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := svc.Snapshot(ctx, Empty{}); len(snap.Workspaces[0].Sessions) != 0 {
+		t.Errorf("session left: %+v", snap.Workspaces[0].Sessions)
+	}
+}
+
 func TestServiceMCP(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)

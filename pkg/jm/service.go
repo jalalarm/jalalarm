@@ -182,6 +182,13 @@ type SessionParams struct {
 	Window  string `json:"window"`
 }
 
+type CloseWindowParams struct {
+	WS      string `json:"ws"`
+	Session string `json:"session"`
+	Name    string `json:"name"`
+	Index   int    `json:"index"`
+}
+
 type PushParams struct {
 	WS        string   `json:"ws"`
 	Repos     []string `json:"repos"`
@@ -480,6 +487,15 @@ func (s *Service) DeleteSession(ctx context.Context, p SessionParams) (Empty, er
 	return Empty{}, s.M.Terminate(ctx, w, p.Session)
 }
 
+// CloseWindow stops and forgets one window; the last one takes the session with it.
+func (s *Service) CloseWindow(ctx context.Context, p CloseWindowParams) (Empty, error) {
+	w, err := s.load(p.WS)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.CloseWindow(ctx, w, p.Session, p.Name, p.Index)
+}
+
 // SelectWindow makes a window current; terminals attached to the session follow.
 func (s *Service) SelectWindow(ctx context.Context, p SessionParams) (Empty, error) {
 	w, err := s.load(p.WS)
@@ -670,6 +686,7 @@ func (s *Service) Handlers() map[string]Handler {
 		"Run":               handler(s.Run),
 		"Resume":            handler(s.Resume),
 		"DeleteSession":     handler(s.DeleteSession),
+		"CloseWindow":       handler(s.CloseWindow),
 		"SelectWindow":      handler(s.SelectWindow),
 		"AttachCommand":     handler(s.AttachCommand),
 		"Decide":            handler(s.Decide),

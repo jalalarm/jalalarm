@@ -57,9 +57,9 @@ export function WorkspacePane(props: {
           <Btn kind="primary" onClick={() => setDialog('session')}>New session</Btn>
           <Btn onClick={() => setDialog('repo')}>Add repo</Btn>
           <Btn kind="danger" onClick={async () => {
-            if (!confirmAction(`Delete workspace ${ws.name}? Its sandbox, clones and sessions are removed.`)) return
+            if (!await confirmAction(`Delete workspace ${ws.name}? Its sandbox, clones and sessions are removed.`, 'Delete')) return
             let ok = await run(() => h.deleteWorkspace(ws.name, false), 'workspace deleted')
-            if (!ok && confirmAction(`${ws.name} has work that is not pushed (see the message). Delete anyway and lose it?`)) {
+            if (!ok && await confirmAction(`${ws.name} has work that is not pushed (see the message). Delete anyway and lose it?`, 'Delete anyway')) {
               ok = await run(() => h.deleteWorkspace(ws.name, true), 'workspace deleted')
             }
             if (ok) props.onGone()
@@ -130,9 +130,9 @@ export function WorkspacePane(props: {
                     <td>{write && st ? (st.pushed ? 'yes' : 'no') : ''}</td>
                     <td className="mono dim">{r.source}</td>
                     <td><button className="link danger" onClick={async () => {
-                      if (!confirmAction(`Remove ${r.name} from ${ws.name}?`)) return
+                      if (!await confirmAction(`Remove ${r.name} from ${ws.name}?`, 'Remove')) return
                       const ok = await run(() => h.deleteRepo(ws.name, r.name, false), 'repo removed')
-                      if (!ok && write && confirmAction(`${r.name} has unpushed work. Remove anyway and lose it?`)) {
+                      if (!ok && write && await confirmAction(`${r.name} has unpushed work. Remove anyway and lose it?`, 'Remove anyway')) {
                         await run(() => h.deleteRepo(ws.name, r.name, true), 'repo removed')
                       }
                       after()

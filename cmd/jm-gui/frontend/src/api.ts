@@ -33,6 +33,7 @@ export function api(host: string) {
     run: (ws: string, session: string, argv: string[], dir = '') => call(host, 'Run', { ws, session, argv, dir }),
     resume: (ws: string, session: string) => call(host, 'Resume', { ws, session }),
     deleteSession: (ws: string, session: string) => call(host, 'DeleteSession', { ws, session }),
+    closeWindow: (ws: string, session: string, name: string, index: number) => call(host, 'CloseWindow', { ws, session, name, index }),
     selectWindow: (ws: string, session: string, window: string) => call(host, 'SelectWindow', { ws, session, window }),
     decide: (slug: string, id: string, mode: 'write' | 'read' | 'deny') => call<Request>(host, 'Decide', { slug, id, mode }),
     setClaudeToken: (token: string) => call(host, 'SetClaudeToken', { token }),
@@ -43,6 +44,9 @@ export function api(host: string) {
 }
 
 export type HostAPI = ReturnType<typeof api>
+
+// pickFolder opens the system's folder dialog on this machine ("" if cancelled).
+export const pickFolder = (title: string) => App.PickFolder(title)
 
 // splitArgs splits a command line like a shell: spaces separate, quotes group.
 export function splitArgs(line: string): string[] {

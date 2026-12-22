@@ -286,6 +286,12 @@ func (a *App) OpenExternal(s Session) error {
 	return openInTerminal(jm.ToolPath("jm"), args)
 }
 
+// PickFolder shows the system's folder dialog on this machine and returns the
+// chosen folder, or "" when cancelled.
+func (a *App) PickFolder(title string) (string, error) {
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: title})
+}
+
 // Version is the GUI's jm version.
 func (a *App) Version() string { return jm.Version }
 

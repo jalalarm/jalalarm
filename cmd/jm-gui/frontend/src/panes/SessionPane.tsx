@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { OpenExternal } from '../../wailsjs/go/main/App'
 import { api, age, splitArgs } from '../api'
 import { Terminal } from '../Terminal'
-import type { SessionInfo, WorkspaceView } from '../types'
+import type { SessionInfo, WindowInfo, WorkspaceView } from '../types'
 import { Btn, Empty, Field, Modal, confirmAction, useNotices } from '../ui'
 
 export function SessionPane(props: {
@@ -26,6 +26,13 @@ export function SessionPane(props: {
   const exited = session.windows - session.running
   const wins = session.wins ?? []
   const reattach = () => { setDetached(false); setAttempt(a => a + 1) }
+
+  const closeWindow = async (w: WindowInfo) => {
+    const last = wins.length === 1
+    if (!await confirmAction((w.running ? `Close ${w.name}? Its program is stopped.` : `Close ${w.name}? Resume will no longer restart it.`) +
+      (last ? ` It is the last window, so session ${session.name} is removed too.` : ''), 'Close')) return
+    if (await run(() => h.closeWindow(ws.name, session.name, w.name, w.index)) && last) props.onGone()
+  }
 
   return (
     <div className="pane session-pane">
@@ -51,7 +58,7 @@ export function SessionPane(props: {
             Open in Terminal
           </Btn>
           <Btn kind="danger" onClick={async () => {
-            if (!confirmAction(`Delete session ${session.name}? Its windows are stopped.`)) return
+            if (!await confirmAction(`Delete session ${session.name}? Its windows are stopped.`, 'Delete')) return
             if (await run(() => h.deleteSession(ws.name, session.name), 'session deleted')) props.onGone()
           }}>Delete</Btn>
         </div>
@@ -60,13 +67,15 @@ export function SessionPane(props: {
       {wins.length > 0 ? (
         <div className="tabs">
           {wins.map(w => (
-            <button key={w.index}
-              className={'tab' + (w.active ? ' active' : '') + (w.running ? '' : ' exited')}
-              title={(w.argv ?? []).join(' ') + (w.running ? '' : ' (exited)')}
-              disabled={!w.running || !running}
-              onClick={() => run(() => h.selectWindow(ws.name, session.name, String(w.index)))}>
-              <span className="tab-num">{w.index}</span>{w.name}{w.running ? '' : ' ✕'}
-            </button>
+            <div key={`${w.index}/${w.name}`} className={'tab' + (w.active ? ' active' : '') + (w.running ? '' : ' exited')}>
+              <button className="tab-name"
+                title={(w.argv ?? []).join(' ') + (w.running ? '' : ' (exited)')}
+                disabled={!w.running || !running}
+                onClick={() => run(() => h.selectWindow(ws.name, session.name, String(w.index)))}>
+                {w.running ? <span className="tab-num">{w.index}</span> : null}{w.name}
+              </button>
+              <button className="tab-x" title={`Close ${w.name}`} onClick={() => closeWindow(w)}>×</button>
+            </div>
           ))}
         </div>
       ) : null}

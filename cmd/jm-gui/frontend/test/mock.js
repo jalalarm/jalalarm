@@ -90,6 +90,7 @@
     OpenTerminal: async (id) => { setTimeout(() => emit('term:' + id, btoa(unescape(encodeURIComponent(screen)))), 50) },
     WriteTerminal: async () => {}, ResizeTerminal: async () => {}, CloseTerminal: async () => {},
     OpenExternal: async () => {}, SaveHost: async () => {}, RemoveHost: async () => {}, Reconnect: async () => {},
+    PickFolder: async () => '/Users/me/My Code/tool',
     Home: async () => snap.home, Version: async () => snap.version,
   } } }
 })()

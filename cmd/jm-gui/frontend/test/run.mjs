@@ -24,7 +24,7 @@ async function open(sel) {
   w.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
   w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
   w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 8 }) : (k in t ? t[k] : () => ({ data: [] })), set: (t, k, v) => { t[k] = v; return true } })
-  w.confirm = () => true
+  w.confirm = () => false // the macOS web view: no dialog, always no
   w.addEventListener('error', e => errors.push('error: ' + (e.error?.stack || e.message)))
   w.addEventListener('unhandledrejection', e => errors.push('rejection: ' + e.reason))
   w.eval(mockJS)
@@ -48,7 +48,14 @@ async function open(sel) {
     input.dispatchEvent(new w.Event('input', { bubbles: true }))
     await sleep(50)
   }
-  return { w, d, errors, calls, text, click, type, close: () => w.close() }
+  // answer presses a button of the open dialog.
+  const answer = async label => {
+    const b = [...d.querySelectorAll('.modal .modal-actions button')].find(b => b.textContent.trim() === label)
+    if (!b) throw new Error(`no "${label}" in the dialog: ${text('.modal')}`)
+    b.dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
+    await sleep(300)
+  }
+  return { w, d, errors, calls, text, click, answer, type, close: () => w.close() }
 }
 
 async function check(name, sel, fn) {
@@ -139,13 +146,53 @@ await check('workspace: new session dialog', { kind: 'ws', host: 'local', name: 
 })
 
 await check('running session: tabs and terminal', { kind: 'session', host: 'local', ws: 'feature/login', name: 'main' }, async p => {
-  const tabs = [...p.d.querySelectorAll('.tab')].map(t => t.textContent)
+  const tabs = [...p.d.querySelectorAll('.tab-name')].map(t => t.textContent)
   expect(tabs.join('|') === '0claude|1bash', 'tabs ' + tabs.join('|'))
   expect(p.d.querySelector('.terminal .xterm'), 'no xterm in the terminal view')
   await p.click('1bash')
   const c = p.calls.find(c => c.method === 'SelectWindow')
   expect(c && c.params.window === '1' && c.params.session === 'main', 'SelectWindow ' + JSON.stringify(c))
   for (const s of ['New window', 'Open in Terminal', 'Delete']) has(p.text('.pane-head'), s)
+})
+
+await check('close a window from its tab', { kind: 'session', host: 'local', ws: 'feature/login', name: 'main' }, async p => {
+  await p.click('Close bash')
+  has(p.text('.modal'), 'Close bash? Its program is stopped.')
+  await p.answer('Cancel')
+  expect(!p.d.querySelector('.modal'), 'dialog still open')
+  expect(!p.calls.some(c => c.method === 'CloseWindow'), 'closed although cancelled')
+  await p.click('Close bash')
+  await p.answer('Close')
+  const c = p.calls.find(c => c.method === 'CloseWindow')
+  expect(c && c.params.session === 'main' && c.params.name === 'bash' && c.params.index === 1, 'CloseWindow ' + JSON.stringify(c))
+  expect(!p.calls.some(c => c.method === 'SelectWindow'), 'closing also switched windows')
+})
+
+await check('delete a session', { kind: 'session', host: 'local', ws: 'feature/login', name: 'main' }, async p => {
+  await p.click('Delete')
+  await p.answer('Delete')
+  const c = p.calls.find(c => c.method === 'DeleteSession')
+  expect(c && c.params.session === 'main', 'DeleteSession ' + JSON.stringify(c))
+})
+
+await check('delete a workspace with unpushed work asks twice', { kind: 'ws', host: 'local', name: 'feature/login' }, async p => {
+  const call = p.w.go.main.App.Call
+  p.w.go.main.App.Call = async (host, method, params) => {
+    const res = await call(host, method, params)
+    if (method === 'DeleteWorkspace' && !JSON.parse(params).force) throw 'api has unpushed work'
+    return res
+  }
+  await p.click('Delete')
+  await p.answer('Delete')
+  await p.answer('Delete anyway')
+  const forced = p.calls.filter(c => c.method === 'DeleteWorkspace').map(c => c.params.force)
+  expect(forced.join() === 'false,true', 'DeleteWorkspace force ' + forced)
+})
+
+await check('remove a repo', { kind: 'ws', host: 'local', name: 'feature/login' }, async p => {
+  await p.click('remove')
+  await p.answer('Remove')
+  expect(p.calls.some(c => c.method === 'DeleteRepo'), 'no DeleteRepo call')
 })
 
 await check('closed session: resume', { kind: 'session', host: 'local', ws: 'feature/login', name: 'review' }, async p => {
@@ -180,6 +227,18 @@ await check('new workspace dialog creates and starts main', { kind: 'host', host
   const run = p.calls.find(c => c.method === 'Run')
   expect(cw && cw.params.name === 'feature/new' && cw.params.contexts.join() === 'org', 'CreateWorkspace ' + JSON.stringify(cw))
   expect(run && run.params.session === 'main' && run.params.argv[0] === 'claude', 'Run ' + JSON.stringify(run))
+})
+
+await check('new workspace dialog: choose a repo folder', { kind: 'host', host: 'local' }, async p => {
+  await p.click('New workspace')
+  await p.type(p.d.querySelector('.modal input'), 'feature/new')
+  await p.click('Choose folder…')
+  await p.click('Choose folder…')
+  const area = p.d.querySelector('.modal textarea')
+  expect(area.value === '/Users/me/My Code/tool', 'repos text ' + area.value)
+  await p.click('Create')
+  const c = p.calls.find(c => c.method === 'CreateWorkspace')
+  expect(c && JSON.stringify(c.params.repos) === '["/Users/me/My Code/tool"]', 'CreateWorkspace ' + JSON.stringify(c))
 })
 
 await check('add host dialog', { kind: 'host', host: 'local' }, async p => {

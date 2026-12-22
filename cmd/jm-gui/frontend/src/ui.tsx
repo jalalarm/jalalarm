@@ -35,6 +35,7 @@ export function NoticeProvider({ children, after }: { children: ReactNode; after
   return (
     <NoticeCtx.Provider value={{ notify, run }}>
       {children}
+      <ConfirmDialog />
       <div className="notices">
         {list.map(n => (
           <div key={n.id} className={'notice' + (n.error ? ' error' : '')}
@@ -103,9 +104,40 @@ export function Field(props: { label: string; hint?: string; children: ReactNode
   )
 }
 
-// confirmAction asks before something that cannot be undone.
-export function confirmAction(text: string) {
-  return window.confirm(text)
+interface Question { text: string; action: string; answer: (yes: boolean) => void }
+let ask: ((q: Question) => void) | null = null
+
+// confirmAction asks before something that cannot be undone; action names the
+// button that does it. Not window.confirm: the macOS web view has none and
+// answers no without showing anything.
+export function confirmAction(text: string, action: string): Promise<boolean> {
+  return new Promise(answer => { ask ? ask({ text, action, answer }) : answer(false) })
+}
+
+// ConfirmDialog shows confirmAction's question; the app renders one.
+export function ConfirmDialog() {
+  const [q, setQ] = useState<Question | null>(null)
+  const current = useRef<Question | null>(null)
+  const done = useCallback((yes: boolean) => {
+    current.current?.answer(yes)
+    current.current = null
+    setQ(null)
+  }, [])
+  const cancel = useCallback(() => done(false), [done])
+  useEffect(() => {
+    ask = next => { current.current?.answer(false); current.current = next; setQ(next) }
+    return () => { ask = null; current.current?.answer(false); current.current = null }
+  }, [])
+  if (!q) return null
+  return (
+    <Modal title={q.action} onClose={cancel}>
+      <p>{q.text}</p>
+      <div className="modal-actions">
+        <button className="btn plain" autoFocus onClick={cancel}>Cancel</button>
+        <button className="btn danger" onClick={() => done(true)}>{q.action}</button>
+      </div>
+    </Modal>
+  )
 }
 
 export function Dot({ state }: { state: 'run' | 'part' | 'off' | 'warn' }) {

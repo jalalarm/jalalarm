@@ -26,7 +26,7 @@ export function HostPane(props: { host: HostView; snap: Snapshot | undefined; er
             <Btn onClick={async () => { await Reconnect(host.name); props.refresh() }}>Reconnect</Btn>
             <Btn onClick={() => setEdit(true)}>Edit</Btn>
             <Btn kind="danger" onClick={async () => {
-              if (!confirmAction(`Remove host ${host.name} from this app? Nothing changes on the server.`)) return
+              if (!await confirmAction(`Remove host ${host.name} from this app? Nothing changes on the server.`, 'Remove')) return
               if (await run(() => RemoveHost(host.name), 'host removed')) props.onGone()
             }}>Remove</Btn>
           </div>

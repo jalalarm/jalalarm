@@ -113,9 +113,14 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 /* session */
 .session-pane { padding-bottom: 8px; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); }
-.tab { background: none; border: 1px solid transparent; border-bottom: 0; color: var(--dim); padding: 5px 12px; border-radius: 6px 6px 0 0; cursor: pointer; font: inherit; }
+.tab { background: none; border: 1px solid transparent; border-bottom: 0; color: var(--dim); border-radius: 6px 6px 0 0; display: flex; align-items: center; }
+.tab button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.tab .tab-name { padding: 5px 4px 5px 12px; }
+.tab .tab-name:disabled { cursor: default; }
+.tab .tab-x { padding: 0 5px; margin-right: 5px; border-radius: 4px; color: var(--dim); line-height: 18px; }
+.tab .tab-x:hover { background: var(--panel2); color: var(--text); }
 .tab.active { background: #121417; color: var(--text); border-color: var(--line); }
-.tab.exited { text-decoration: line-through; }
+.tab.exited .tab-name { text-decoration: line-through; }
 .tab-num { color: var(--dim); margin-right: 6px; font-size: 11px; }
 .terminal { flex: 1; min-height: 0; background: #121417; padding: 6px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; }
 .diff { margin: 0; font: 12px/1.4 Menlo, monospace; white-space: pre; overflow: auto; }

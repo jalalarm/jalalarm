@@ -15,6 +15,8 @@ export function OpenExternal(arg1:main.Session):Promise<void>;
 
 export function OpenTerminal(arg1:string,arg2:main.Session,arg3:number,arg4:number):Promise<void>;
 
+export function PickFolder(arg1:string):Promise<string>;
+
 export function Reconnect(arg1:string):Promise<void>;
 
 export function RemoveHost(arg1:string):Promise<void>;

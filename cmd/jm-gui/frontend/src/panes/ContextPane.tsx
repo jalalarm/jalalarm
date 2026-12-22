@@ -114,7 +114,7 @@ export function ContextPane(props: { host: string; ctx: ContextView; workspaces:
           <Btn onClick={() => setEditing(e => !e)}>{editing ? 'Close editor' : 'Edit'}</Btn>
           <Btn kind="danger" disabled={linkedWS.length > 0} title={linkedWS.length ? 'Unlink it from its workspaces first' : ''}
             onClick={async () => {
-              if (!confirmAction(`Delete context ${ctx.name}?`)) return
+              if (!await confirmAction(`Delete context ${ctx.name}?`, 'Delete')) return
               if (await run(() => api(host).deleteContext(ctx.name), 'context deleted')) props.onGone()
             }}>Delete</Btn>
         </div>

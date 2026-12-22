@@ -114,7 +114,7 @@ The GUI talks to a host by running the hidden `jm api` over ssh: one JSON call p
 `cmd/jm-gui` is a desktop app (Wails: Go plus a React/TypeScript page) for macOS and Linux.
 
 - **Sidebar:** this machine and each remote host. Under each: workspaces, their sessions, and contexts. Status dots show running, partly running and closed sessions; badges count pending requests.
-- **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`, or `ssh -t host jm attach` for a remote host). Each window is a tab. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches.
+- **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`, or `ssh -t host jm attach` for a remote host). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches.
 - **Workspaces:** git status of every repo, diff, push (optionally opening PRs), sync, add/remove repos, link/unlink contexts, new session.
 - **Contexts:** what each offers, an editor for every setting, and the list of repos it offers, which can be added to a linked workspace.
 - **Requests:** repos agents asked for, from all hosts, answered with Write, Read-only or Deny. The app serves the agent tools for this machine while it runs, unless a `jm mcp` already does.
@@ -123,6 +123,13 @@ The GUI talks to a host by running the hidden `jm api` over ssh: one JSON call p
 ```sh
 make gui          # build/bin/jm.app (macOS) or build/bin/jm-gui (Linux)
 make gui-dev      # live reload
+```
+
+To install `jm` and the app for every user of the computer (`/usr/local/bin`, and `/Applications` on macOS):
+
+```sh
+make build gui            # as yourself
+sudo make install-global     # only copies the built files
 ```
 
 Building needs Go, Node and the Wails CLI (`go install github.com/wailsapp/wails/v2/cmd/wails@latest`). On Linux it also needs `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`; the Makefile adds the `webkit2_41` build tag there.
