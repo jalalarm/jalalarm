@@ -15,7 +15,8 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 
 | Form | Fields, in order |
 |---|---|
-| New workspace | Name, Context |
+| New workspace | Name, Contexts |
+| Edit workspace | Contexts |
 | New feature | Name, Repos, Ports, Image, start a session "main" with one of the agents |
 | New image | Name, Agent, Container image |
 | New session, new window | Name (session only), Agent, Command: picking an agent fills in its full command, which can be changed for this time |
@@ -31,7 +32,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 
 - **A button that creates or adds something stands on the left, right below the table or list the new item will be in,** also when that is empty. Buttons that act on a table's items, like push and fetch for repos, stand in the same row. New window stands after the last tab. Only actions on the page's own object, like Delete, are at the top right.
 - **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
-- **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page, with examples of masks below the lists); link and unlink contexts. While it has features it can't be deleted, and the button's tooltip says so.
+- **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page, with examples of masks below the lists). Edit, at the top right, adds and removes contexts. While it has features it can't be deleted, and the button's tooltip says so.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, fetch, push, diff. The push page offers only repos that have commits.
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in a terminal app of the computer. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
@@ -51,6 +52,7 @@ The chosen colors apply to every page and to the embedded terminals, whose text 
 
 - Adding repos to a feature from the context page.
 - Adding repos by address or folder in the new feature form or on Add repos.
+- Renaming a workspace.
 - An activity log.
 - A choice to push with uncommitted changes.
 - Memory and CPU fields, and auto-approve fields in the context form.

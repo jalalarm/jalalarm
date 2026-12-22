@@ -112,6 +112,7 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'workspaces' }, 'Workspaces', 'Workspaces'],
   [{ kind: 'ws-new' }, 'Workspaces/New workspace', 'Workspaces'],
   [{ kind: 'ws', name: 'shop' }, 'Workspaces/shop', 'shop'],
+  [{ kind: 'ws-edit', name: 'shop' }, 'Workspaces/shop/Edit', 'shop'],
   [{ kind: 'ws-rules', name: 'shop' }, 'Workspaces/shop/Request rules', 'shop'],
   [{ kind: 'feature-new', ws: 'shop' }, 'Workspaces/shop/New feature', 'shop'],
   [{ kind: 'feature', name: 'feature/login' }, 'Workspaces/shop/feature/login', 'feature/login'],
@@ -652,7 +653,7 @@ await check('settings: agents', { kind: 'settings' }, async p => {
 
 await check('new workspace page: name, then context, nothing else', { kind: 'workspaces' }, async p => {
   await p.click('New workspace')
-  expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Name,Context', 'fields: ' + p.text('.form'))
+  expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Name,Contexts', 'fields: ' + p.text('.form'))
   await p.type(p.d.querySelector('.form input'), 'pay')
   await p.click('Create')
   const c = p.calls.find(c => c.method === 'CreateWorkspace')
@@ -702,6 +703,25 @@ await check('workspace page: features and contexts, no repos', { kind: 'ws', nam
   expect([...p.d.querySelectorAll('.main h3')].map(h => h.textContent).join() === 'Features,Contexts,Request rules', 'sections')
   expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete' && b.title === 'Delete its features first').disabled, 'Delete enabled with features')
   expect(p.d.querySelectorAll('.pane-head .sub').length === 1, 'more than one status line')
+})
+
+await check('edit a workspace: remove and add a context', { kind: 'ws', name: 'shop' }, async p => {
+  const box = () => p.d.querySelector('.form input[type=checkbox]')
+  const contexts = () => [...p.d.querySelectorAll('section')].find(s => s.textContent.startsWith('Contexts')).textContent
+  const edit = async () => { await p.click('Edit'); expect(!p.d.querySelector('.form input:not([type=checkbox])'), 'more than contexts can be edited') }
+  await edit()
+  expect(box().checked, 'org is not ticked')
+  box().click()
+  await sleep(50)
+  await p.click('Save')
+  await until('removed', () => p.text('.crumbs') === 'Workspaces/shop' && contexts().includes('None'))
+  await edit()
+  box().click()
+  await sleep(50)
+  await p.click('Save')
+  await until('added', () => p.text('.crumbs') === 'Workspaces/shop' && contexts().includes('org'))
+  const calls = p.calls.filter(c => /^(Link|Unlink)$/.test(c.method)).map(c => `${c.method} ${c.params.ws} ${c.params.context}`)
+  expect(calls.join() === 'Unlink shop org,Link shop org', 'calls ' + calls)
 })
 
 await check('delete an empty workspace', { kind: 'ws', name: 'empty' }, async p => {

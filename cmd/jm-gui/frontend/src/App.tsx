@@ -3,7 +3,7 @@ import { api, errText } from './api'
 import { ApprovalsPane } from './Approvals'
 import { RulesForm } from './Rules'
 import { AddRepos, CreateFeature } from './CreateFeature'
-import { CreateWorkspace } from './CreateWorkspace'
+import { CreateWorkspace, EditWorkspace } from './CreateWorkspace'
 import { Breadcrumbs, crumbsOf, sameSel, savedSelection } from './nav'
 import { ContextForm, ContextPane, blankContext } from './panes/ContextPane'
 import { DiffPane, FeaturePane, PushPane } from './panes/FeaturePane'
@@ -104,17 +104,20 @@ export default function App() {
           : <ContextForm initial={c.settings} create={false} onCancel={() => select(back)} onSaved={() => leave(back)} />
       }
       case 'ws':
+      case 'ws-edit':
       case 'ws-rules':
       case 'feature-new': {
         const name = sel.kind === 'feature-new' ? sel.ws : sel.name
         const w = workspaces.find(x => x.name === name)
         if (!w) return <Empty>Workspace {name} is gone.</Empty>
         const back: Selection = { kind: 'ws', name }
+        if (sel.kind === 'ws-edit') return <EditWorkspace ws={w} contexts={contexts} onCancel={() => select(back)} onDone={() => leave(back)} />
         if (sel.kind === 'ws-rules') return <RulesForm ws={w} onCancel={() => select(back)} onDone={() => leave(back)} />
         if (sel.kind === 'feature-new') {
           return <CreateFeature ws={name} agents={snap.agents} images={snap.images ?? []} stock={snap.stock_agents} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
         }
-        return <WorkspacePane ws={w} contexts={contexts} onGone={() => leave({ kind: 'workspaces' })}
+        return <WorkspacePane ws={w} onGone={() => leave({ kind: 'workspaces' })}
+          edit={() => select({ kind: 'ws-edit', name })}
           editRules={() => select({ kind: 'ws-rules', name })}
           newFeature={() => select({ kind: 'feature-new', ws: name })}
           openFeature={n => select({ kind: 'feature', name: n })} />

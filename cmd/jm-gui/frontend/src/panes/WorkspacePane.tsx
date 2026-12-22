@@ -1,12 +1,12 @@
 import { api, age } from '../api'
-import type { ContextView, WorkspaceView } from '../types'
+import type { WorkspaceView } from '../types'
 import { RULES } from '../Rules'
 import { Btn, CreateBtn, Dot, Empty, confirmAction, useNotices } from '../ui'
 
 // WorkspacePane shows a workspace: its features and contexts.
 export function WorkspacePane(props: {
   ws: WorkspaceView
-  contexts: ContextView[]
+  edit: () => void
   editRules: () => void
   newFeature: () => void
   openFeature: (name: string) => void
@@ -16,7 +16,6 @@ export function WorkspacePane(props: {
   const { run } = useNotices()
   const features = ws.features ?? []
   const linked = ws.contexts ?? []
-  const unlinked = props.contexts.map(c => c.name).filter(n => !linked.includes(n))
 
   return (
     <div className="pane scroll">
@@ -29,6 +28,7 @@ export function WorkspacePane(props: {
           </div>
         </div>
         <div className="actions">
+          <Btn onClick={props.edit}>Edit</Btn>
           <Btn kind="danger" disabled={features.length > 0} title={features.length ? 'Delete its features first' : ''} onClick={async () => {
             if (!await confirmAction(`Delete workspace ${ws.name}?`, 'Delete')) return
             if (await run(() => api.deleteWorkspace(ws.name), 'workspace deleted')) props.onGone()
@@ -60,20 +60,7 @@ export function WorkspacePane(props: {
 
       <section>
         <h3>Contexts</h3>
-        <div className="chips">
-          {linked.map(c => (
-            <span key={c} className="chip">{c}
-              <button title={`Unlink ${c}`} onClick={() => run(() => api.unlink(ws.name, c))}>×</button>
-            </span>
-          ))}
-          {unlinked.length ? (
-            <select value="" onChange={e => { const c = e.target.value; if (c) run(() => api.link(ws.name, c)) }}>
-              <option value="">+ link context</option>
-              {unlinked.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-          ) : null}
-          {!linked.length && !unlinked.length ? <span className="dim">No contexts yet.</span> : null}
-        </div>
+        {linked.length ? <div>{linked.join(', ')}</div> : <span className="dim">None. Edit the workspace to add some.</span>}
       </section>
 
       <section>

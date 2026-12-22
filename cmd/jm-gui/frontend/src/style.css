@@ -101,9 +101,7 @@ tr.click { cursor: pointer; } tr.click:hover { background: var(--panel2); }
 .banner { background: var(--warn-bg); border: 1px solid var(--warn-line); padding: 8px 10px; border-radius: 6px; margin: 8px 0; }
 .banner.error { background: var(--error-bg); border-color: var(--error-line); overflow-wrap: anywhere; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 2px 4px 2px 10px; display: inline-flex; align-items: center; gap: 4px; }
-.chip button { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 14px; }
 .results { margin-top: 8px; padding: 8px; background: var(--panel); border-radius: 6px; }
 .policy { background: var(--panel); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; max-height: 40vh; overflow: auto; font: 12px/1.4 Menlo, monospace; }
 .request { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; }

@@ -159,7 +159,7 @@ export interface CatalogRepo { full_name: string; source: string; description?: 
 
 // Selection is the page shown.
 export type Selection =
-  | { kind: 'ws-rules'; name: string }
+  | { kind: 'ws-edit' | 'ws-rules'; name: string }
   | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'sandboxes' | 'image-new' | 'settings' }
   | { kind: 'image'; name: string }
   | { kind: 'ws' | 'ctx' | 'ctx-edit'; name: string }

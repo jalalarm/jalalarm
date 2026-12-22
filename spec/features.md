@@ -14,8 +14,8 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | List | `jm get ws` | Workspaces, left menu | `Snapshot` | `Manager.Workspaces` |
 | Show | `jm describe ws` | Workspace | `Snapshot` | `Manager.LoadWorkspace` |
 | Delete | `jm delete ws` | Workspace | `DeleteWorkspace` | `Manager.RemoveWorkspace` |
-| Link a context | `jm link ctx` | Workspace | `Link` | `Manager.LinkContext` |
-| Unlink a context | `jm unlink ctx` | Workspace | `Unlink` | `Manager.UnlinkContext` |
+| Link a context | `jm link ctx` | Workspace, Edit | `Link` | `Manager.LinkContext` |
+| Unlink a context | `jm unlink ctx` | Workspace, Edit | `Unlink` | `Manager.UnlinkContext` |
 | Request rules (auto-approve, auto-deny) | missing | Workspace, Edit rules | `SetRules` | `Manager.SetRules` |
 
 ## Features
