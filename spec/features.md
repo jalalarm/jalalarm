@@ -36,6 +36,7 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Delete | `jm delete repo` | Feature | `DeleteClone` | `Manager.RemoveRepo` |
 | Diff | `jm diff` | Feature, Diff | `Diff` | `Manager.Diff`, `Manager.DiffText` |
 | Push, open pull requests | `jm push` | Feature, Push | `Push` | `Manager.Push` |
+| List the opened pull or merge requests | `jm describe feature` | Feature | `Snapshot` | `Manager.LoadFeature` |
 | Fetch upstream commits | `jm fetch` | Feature | `Fetch` | `Manager.Fetch` |
 
 ## Sessions
@@ -56,8 +57,8 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 |---|---|---|---|---|
 | List, with limits and disk use | `jm get sandbox` | Sandboxes, Usage | `Sandboxes` | `Manager.Sandboxes` |
 | Show, with the folders it sees | `jm describe sandbox` | missing: Usage shows all but the folders | | `Manager.Mounts` |
-| Start | `jm start` | Sandboxes, Usage | `StartSandbox` | `Manager.StartSandbox` |
-| Stop | `jm stop` | Sandboxes, Usage | `StopSandbox` | `Manager.StopSandbox` |
+| Start | `jm start` | Feature; Sandboxes, Usage | `StartSandbox` | `Manager.StartSandbox` |
+| Stop | `jm stop` | Feature; Sandboxes, Usage | `StopSandbox` | `Manager.StopSandbox` |
 | Delete a leftover | `jm delete sandbox` | Sandboxes, Usage | `DeleteSandbox` | `Manager.RemoveSandbox` |
 
 ## Images

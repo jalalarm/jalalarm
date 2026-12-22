@@ -837,9 +837,10 @@ func (a *app) describeFeature() *cobra.Command {
 	return &cobra.Command{
 		Use:     "feature <name>",
 		Aliases: featureAliases,
-		Short:   "Show a feature: workspace, folder, sandbox, repos, sessions, pending requests",
+		Short:   "Show a feature: workspace, folder, sandbox, repos, merge requests, sessions, pending requests",
 		Long: `Show a feature: its workspace, its folder on this machine, its sandbox,
-ports, and its repos, sessions and pending repo requests as tables.`,
+ports, and its repos, the pull or merge requests opened by jm push --pr,
+sessions and pending repo requests as tables.`,
 		Example: `  jm describe feature feature/1`,
 		Args:    needArgs("feature name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -865,6 +866,15 @@ ports, and its repos, sessions and pending repo requests as tables.`,
 				rt.add(ft.Repos[n].Source.String(), ft.Repos[n].Mode, ft.Repos[n].Rel())
 			}
 			rt.print("<none>")
+
+			fmt.Println("\nMerge requests:")
+			mt := newTable("REPO", "LINK")
+			for _, n := range sortedKeys(ft.Repos) {
+				if e := ft.Repos[n]; e.PR != "" {
+					mt.add(e.Source.String(), e.PR)
+				}
+			}
+			mt.print("<none>")
 
 			fmt.Println("\nSessions:")
 			st := newTable("NAME", "READY", "STATUS", "ATTACHED", "AGE")

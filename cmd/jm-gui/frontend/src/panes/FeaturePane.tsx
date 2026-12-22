@@ -3,6 +3,7 @@ import { api, age, errText } from '../api'
 import type { FeatureView, PushResult, RepoStatus, RepoView, Request } from '../types'
 import { Btn, CreateBtn, Dot, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
 import { RequestRow } from '../Approvals'
+import { SandboxBtn } from '../SandboxBtn'
 
 export function FeaturePane(props: {
   feature: FeatureView
@@ -34,8 +35,21 @@ export function FeaturePane(props: {
 
   const sessions = ft.sessions ?? []
   const repos = ft.repos ?? []
+  const requested = repos.filter(r => r.pr)
   const writable = repos.filter(r => r.mode === 'write').map(r => r.name)
   const after = () => { loadStatus(); props.refresh() }
+
+  // Why a button below the repos can't be used now; empty when it can.
+  const chosen = picked.filter(p => writable.includes(p))
+  const noRepos = !repos.length ? 'No repos yet' : !writable.length ? 'All repos are read-only' : ''
+  const needsRunning = noRepos || (ft.state !== 'running' ? ft.state === 'missing' ? 'The sandbox is gone' : 'The sandbox is stopped; start it first' : '')
+  const noFetch = noRepos || (ft.state === 'missing' ? 'The sandbox is gone' : '')
+  // A repo without a status yet may have commits.
+  const pushable = (chosen.length ? chosen : writable).some(n => {
+    const st = status?.find(s => s.name === n)
+    return !st || canPush(st)
+  })
+  const noPush = noRepos || (pushable ? '' : 'No commits to push; Refresh looks again')
 
   return (
     <div className="pane scroll">
@@ -47,6 +61,7 @@ export function FeaturePane(props: {
           </div>
         </div>
         <div className="actions">
+          <SandboxBtn feature={ft.name} state={ft.state} sessions={ft.sessions}>sandbox</SandboxBtn>
           <Btn kind="danger" onClick={async () => {
             if (!await confirmAction(`Delete feature ${ft.name}? Its sandbox, clones and sessions are removed.`, 'Delete')) return
             let ok = await run(() => api.deleteFeature(ft.name, false), 'feature deleted')
@@ -100,10 +115,10 @@ export function FeaturePane(props: {
                       <input type="checkbox" aria-label={`Select ${r.source}`} checked={picked.includes(r.name)}
                         disabled={!write} title={write ? undefined : 'Read-only: not fetched or pushed'}
                         onChange={e => setPicked(p => e.target.checked ? [...p, r.name] : p.filter(x => x !== r.name))} />
-                      <span>{r.source}{r.pr ? <a className="pr" href={r.pr} target="_blank" rel="noreferrer"> PR</a> : null}</span>
+                      <span>{r.source}</span>
                     </div></td>
                     <td>{r.mode}</td>
-                    <td>{write ? (st?.branch ?? '…') : ''}</td>
+                    <td>{write ? (st?.branch ?? (ft.state === 'running' ? '…' : '')) : ''}</td>
                     <td>{write && st ? st.commits : ''}</td>
                     <td className={st && st.uncommitted ? 'warn-text' : ''}>{write && st ? st.uncommitted : ''}</td>
                     <td>{write && st ? (st.pushed ? 'yes' : 'no') : ''}</td>
@@ -124,21 +139,38 @@ export function FeaturePane(props: {
         ) : <Empty>No repos yet. Add some, or let the agent request them.</Empty>}
         <div className="create actions">
           <Btn kind="primary" onClick={props.addRepos}>Add repos</Btn>
-          <Btn onClick={loadStatus} disabled={ft.state !== 'running'}>Refresh</Btn>
-          <Btn onClick={props.diff} disabled={ft.state !== 'running'}>Diff</Btn>
-          <Btn disabled={!writable.length} title="Bring each repo's latest branches into the sandbox (merge them yourself there)"
+          <Btn onClick={loadStatus} disabled={!!needsRunning} title={needsRunning || 'Read the git status again'}>Refresh</Btn>
+          <Btn onClick={props.diff} disabled={!!needsRunning} title={needsRunning || 'All changes, committed or not'}>Diff</Btn>
+          <Btn disabled={!!noFetch} title={noFetch || "Bring each repo's latest branches into the sandbox (merge them yourself there)"}
             onClick={() => run(async () => {
-              const fetched = await api.fetch(ft.name, picked.filter(p => writable.includes(p)))
+              const fetched = await api.fetch(ft.name, chosen)
               if (fetched?.length) notify(`fetched ${fetched.join(', ')}; merge origin/<default branch> in the sandbox`)
             }).then(after)}>Fetch</Btn>
-          <Btn kind="primary" disabled={!writable.length || !!status && !status.some(canPush)} onClick={() => props.push(picked)}>
-            Push{picked.length ? ` ${picked.length}` : ''}
+          <Btn disabled={!!noPush} title={noPush || 'Push the commits from this computer'} onClick={() => props.push(chosen)}>
+            Push{chosen.length ? ` ${chosen.length}` : ''}
           </Btn>
         </div>
         {statusErr ? <div className="error-text">{statusErr}</div> : null}
-        {ft.state !== 'running' ? <div className="dim">Git status needs the sandbox running (start a session).</div> : null}
+        {writable.length > 0 && ft.state !== 'running' ? <div className="dim">{ft.state === 'missing' ? 'The sandbox is gone, so there is no git status.' : 'The sandbox is stopped. Start it to see the git status.'}</div> : null}
         {status?.filter(s => s.error).map(s => <div key={s.name} className="error-text">{s.source}: {s.error}</div>)}
       </section>
+
+      {requested.length ? (
+        <section>
+          <h3>Merge requests</h3>
+          <table className="requests">
+            <thead><tr><th>REPO</th><th>LINK</th></tr></thead>
+            <tbody>
+              {requested.map(r => (
+                <tr key={r.name}>
+                  <td className="mono">{r.source}</td>
+                  <td><a href={r.pr} target="_blank" rel="noreferrer">{r.pr}</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
 
       {ft.ports?.length ? (
         <section>

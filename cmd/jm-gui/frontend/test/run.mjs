@@ -758,6 +758,57 @@ await check('feature: fetch', { kind: 'feature', name: 'feature/login' }, async 
   has(p.text('.notices'), 'fetched github.com/acme/api')
 })
 
+await check('feature: opened merge requests are listed', { kind: 'feature', name: 'feature/login' }, async p => {
+  const rows = [...p.d.querySelectorAll('table.requests tbody tr')]
+  expect(rows.length === 1 && rows[0].textContent.includes('github.com/acme/api'), 'rows ' + rows.map(r => r.textContent))
+  expect(rows[0].querySelector('a').href === 'https://github.com/acme/api/pull/42', 'link ' + rows[0].innerHTML)
+}, { workspaces: [{
+  name: 'shop', contexts: [], rules: { write: [], read: [], deny: [] }, created: new Date().toISOString(),
+  features: [{
+    name: 'feature/login', workspace: 'shop', folder: '/f', sandbox: 'jm-f', state: 'stopped', agent: 'claude', ports: [], pending: 0, sessions: [], created: new Date().toISOString(),
+    repos: [{ name: 'api', mode: 'write', source: 'github.com/acme/api', pr: 'https://github.com/acme/api/pull/42' }, { name: 'web', mode: 'write', source: '/Users/me/code/web' }],
+  }],
+}] })
+
+await check('feature: start and stop the sandbox', { kind: 'feature', name: 'fix/billing' }, async p => {
+  has(p.text('.main'), 'The sandbox is stopped. Start it to see the git status.')
+  await p.click('Start sandbox')
+  expect(p.calls.some(c => c.method === 'StartSandbox' && c.params.feature === 'fix/billing'), 'no StartSandbox')
+  await until('git status read', () => p.calls.some(c => c.method === 'RepoStatus'))
+  expect(!p.text('.main').includes('The sandbox is stopped'), 'still shown as stopped')
+  await p.click('Stop sandbox')
+  expect(p.calls.some(c => c.method === 'StopSandbox' && c.params.feature === 'fix/billing'), 'no StopSandbox')
+})
+
+await check('feature: stopping the sandbox asks while sessions run', { kind: 'feature', name: 'feature/login' }, async p => {
+  await p.click('Stop sandbox')
+  has(p.text('.modal'), 'session main ends')
+  expect(!p.calls.some(c => c.method === 'StopSandbox'), 'stopped without asking')
+  await p.answer('Stop')
+  await until('stopped', () => p.text('.pane-head').includes('Start sandbox'))
+})
+
+for (const [name, ft, enabled] of [
+  ['no repos', { repos: [] }, 'Add repos'],
+  ['only read-only repos', { repos: [{ name: 'lib-auth', mode: 'read', source: 'github.com/acme/lib-auth' }] }, 'Add repos'],
+  ['no commits', { repos: [{ name: 'docs', mode: 'write', source: 'github.com/acme/docs' }] }, 'Add repos,Refresh,Diff,Fetch'],
+  ['stopped', { state: 'stopped' }, 'Add repos,Fetch,Push'],
+  ['sandbox gone', { state: 'missing' }, 'Add repos,Push'],
+  ['commits', {}, 'Add repos,Refresh,Diff,Fetch,Push'],
+]) await check('feature: repo buttons that apply: ' + name, { kind: 'feature', name: 'feature/login' }, async p => {
+  const buttons = [...p.d.querySelectorAll('.create.actions button')]
+  const got = buttons.filter(b => !b.disabled).map(b => b.textContent.trim()).join()
+  expect(got === enabled, 'enabled: ' + got)
+  expect(buttons.every(b => !b.disabled || b.title), 'disabled without a reason')
+  expect(buttons.filter(b => b.classList.contains('primary')).length === 1, 'more than one highlighted')
+}, { workspaces: [{
+  name: 'shop', contexts: [], rules: { write: [], read: [], deny: [] }, created: new Date().toISOString(),
+  features: [{
+    name: 'feature/login', workspace: 'shop', folder: '/f', sandbox: 'jm-f', state: 'running', agent: 'claude', ports: [], pending: 0, sessions: [],
+    created: new Date().toISOString(), repos: [{ name: 'api', mode: 'write', source: 'github.com/acme/api' }], ...ft,
+  }],
+}] })
+
 await check('selection saved by a version with hosts', { kind: 'host', host: 'local' }, async p => {
   has(p.text('.main h2'), 'Workspaces')
 })

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { age, api, errText } from '../api'
 import type { FeatureView, SandboxList, SandboxView } from '../types'
 import { Btn, Dot, Empty, confirmAction, useNotices } from '../ui'
+import { SandboxBtn } from '../SandboxBtn'
 
 const POLL_MS = 5000
 
@@ -25,19 +26,9 @@ export function SandboxesPane(props: { features: FeatureView[]; openFeature: (na
     return () => clearInterval(t)
   }, [load])
 
-  const stop = async (s: SandboxView) => {
-    const running = (props.features.find(f => f.name === s.feature)?.sessions ?? []).filter(x => x.running).map(x => x.name)
-    if (running.length && !await confirmAction(
-      `Stop the sandbox of ${s.feature}? Everything running in ${running.length === 1 ? 'session' : 'sessions'} ${running.join(', ')} ends. Files stay, and Resume reopens a session.`, 'Stop')) return
-    await run(() => api.stopSandbox(s.feature), `sandbox of ${s.feature} stopped`)
-    await load()
-  }
   const action = (s: SandboxView) => {
     if (s.owner === 'feature') {
-      if (s.state === 'missing') return null
-      return s.state === 'running'
-        ? <Btn small onClick={() => stop(s)}>Stop</Btn>
-        : <Btn small onClick={() => run(() => api.startSandbox(s.feature), `sandbox of ${s.feature} started`).then(load)}>Start</Btn>
+      return <SandboxBtn small feature={s.feature} state={s.state} sessions={props.features.find(f => f.name === s.feature)?.sessions ?? []} after={load} />
     }
     if (s.owner !== 'leftover') return null
     return <Btn small kind="danger" onClick={async () => {
