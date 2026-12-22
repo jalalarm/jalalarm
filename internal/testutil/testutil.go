@@ -1,9 +1,11 @@
 // Package testutil has helpers shared by unit and e2e tests: a local git
-// server that stands in for GitHub/GitLab, and a fake gh CLI.
+// server that stands in for GitHub/GitLab, and fake gh and glab CLIs.
 package testutil
 
 import (
+	"io"
 	"net"
+	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -165,4 +167,118 @@ func ReadLog(t testing.TB, path string) []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+// NoLogins puts a gh and a glab on PATH that are not logged in anywhere, so
+// tests never use the developer's own logins.
+func NoLogins(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	for _, n := range []string{"gh", "glab"} {
+		script(t, bin, n, "echo 'You are not logged into any hosts' >&2; exit 1")
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func script(t testing.TB, dir, name, body string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// CompanyServer is a private Git server at a made-up host. It accepts only
+// https with the login that a fake gh or glab on PATH hands to git.
+type CompanyServer struct {
+	*GitServer
+	Host, Log string // Log has the tool's arguments, a line per call
+	dir       string
+}
+
+// NewCompanyServer starts one; tool is gh or glab, repos the JSON it answers
+// to every list. LogOut and Break change what the tool says.
+func NewCompanyServer(t *testing.T, host, tool, repos string) *CompanyServer {
+	t.Helper()
+	g := NewGitServer(t)
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u, p, _ := r.BasicAuth(); u != "me" || p != "s3cret" {
+			w.Header().Set("WWW-Authenticate", "Basic realm=git")
+			http.Error(w, "login needed", http.StatusUnauthorized)
+			return
+		}
+		g.srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(secure.Close)
+	// A proxy leads git from the made-up host to the server above.
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != host+":443" {
+			http.Error(w, "unexpected "+r.Method+" "+r.Host, http.StatusBadGateway)
+			return
+		}
+		to, err := net.Dial("tcp", secure.Listener.Addr().String())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		from, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			to.Close()
+			return
+		}
+		io.WriteString(from, "HTTP/1.1 200 OK\r\n\r\n")
+		go func() { io.Copy(to, from); to.Close() }()
+		go func() { io.Copy(from, to); from.Close() }()
+	}))
+	t.Cleanup(proxy.Close)
+	c := &CompanyServer{GitServer: g, Host: host, dir: t.TempDir()}
+	c.Log = filepath.Join(c.dir, "log")
+	WriteFile(t, filepath.Join(c.dir, "repos.json"), repos)
+	script(t, c.dir, tool, `cd "`+c.dir+`"
+echo "$*" >> log
+[ -n "$GH_HOST" ] && echo "GH_HOST=$GH_HOST" >> log
+if [ -f broken ]; then echo "dial tcp: lookup `+host+`: no such host" >&2; exit 1; fi
+if [ -f loggedout ]; then echo "`+host+` has not been authenticated" >&2; exit 1; fi
+case "$*" in
+  "auth status --hostname `+host+`") ;;
+  "auth status"*) echo "not logged in there" >&2; exit 1 ;;
+  "auth git-credential get") echo username=me; echo password=s3cret ;;
+  "auth git-credential"*) ;;
+  "api --hostname `+host+` user") echo '{"login":"me"}' ;;
+  "api --hostname `+host+` --paginate "*|"repo list "*) cat repos.json ;;
+  "pr view"*) exit 1 ;;
+  "pr create"*) echo "https://`+host+`/pull/7" ;;
+  "mr create"*) echo "https://`+host+`/-/merge_requests/7" ;;
+  *) echo "fake `+tool+`: unsupported $*" >&2; exit 2 ;;
+esac`)
+	t.Setenv("PATH", c.dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for k, v := range map[string]string{
+		"GIT_CONFIG_COUNT": "2",
+		"GIT_CONFIG_KEY_0": "http.https://" + host + ".proxy", "GIT_CONFIG_VALUE_0": proxy.URL,
+		"GIT_CONFIG_KEY_1": "http.https://" + host + ".sslVerify", "GIT_CONFIG_VALUE_1": "false",
+		"GIT_SSH_COMMAND": "false", // ssh must not be used
+	} {
+		t.Setenv(k, v)
+	}
+	return c
+}
+
+func (c *CompanyServer) flag(t testing.TB, name string, on bool) {
+	t.Helper()
+	p := filepath.Join(c.dir, name)
+	if on {
+		WriteFile(t, p, "")
+	} else if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// LogOut makes the tool say it has no login; Break, that the server is
+// unreachable.
+func (c *CompanyServer) LogOut(t testing.TB, on bool) { t.Helper(); c.flag(t, "loggedout", on) }
+func (c *CompanyServer) Break(t testing.TB, on bool)  { t.Helper(); c.flag(t, "broken", on) }
+
+// SetRepos changes the list.
+func (c *CompanyServer) SetRepos(t testing.TB, repos string) {
+	t.Helper()
+	WriteFile(t, filepath.Join(c.dir, "repos.json"), repos)
 }

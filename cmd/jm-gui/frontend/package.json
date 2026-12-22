@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "check": "tsc",
     "preview": "vite preview",
+    "preview:mock": "node test/preview.mjs",
     "test": "node test/build.mjs && node test/run.mjs"
   },
   "dependencies": {

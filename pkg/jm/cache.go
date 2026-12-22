@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// PruneCache removes mirrors that no workspace or feature uses and that were not
+// PruneCache removes mirrors that no feature uses and that were not
 // fetched within older, plus expired catalog files.
 func (m *Manager) PruneCache(older time.Duration) ([]string, error) {
 	used := map[string]bool{}
@@ -20,17 +20,6 @@ func (m *Manager) PruneCache(older time.Duration) ([]string, error) {
 		for _, e := range ft.Repos {
 			if e.Source.Kind == "remote" {
 				used[m.mirrorDir(e.Source)] = true
-			}
-		}
-	}
-	wss, err := m.Workspaces()
-	if err != nil {
-		return nil, err
-	}
-	for _, ws := range wss {
-		for _, r := range ws.Repos {
-			if r.Source.Kind == "remote" {
-				used[m.mirrorDir(r.Source)] = true
 			}
 		}
 	}

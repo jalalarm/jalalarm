@@ -1,0 +1,47 @@
+# Desktop app
+
+For macOS and Linux. It does what the CLI does, on the same home.
+
+## Navigation
+
+- **Left menu:** workspaces come first, each with its features and their sessions. Contexts follow, then requests and settings.
+- **Every page has a breadcrumb** that leads back.
+- **Forms are pages, not popups.** Creating, editing, pushing and diffs each have a page. Only yes/no confirmations may pop up.
+- Results and errors appear as lines in the page.
+
+## Forms
+
+Forms ask only for what is needed, with the name first.
+
+| Form | Fields, in order |
+|---|---|
+| New workspace | Name, Context |
+| New feature | Name, Repos, Ports, start a session "main" with Claude |
+| New context | Name, Servers, Local repos, Local folder with multiple repos, Docs folders |
+
+- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It lists what the workspace's contexts offer and can be filtered. Other repos are added by address or folder.
+- **Anything that can have several values is a list:** one row per item with a × and a way to add more. No text areas with one item per line.
+- **Folders are chosen with the system's folder dialog,** several at once on macOS. A path can also be typed.
+- Text typed into an "add" box but not added yet is saved too.
+- Settings that have no field are kept when a form is saved.
+
+## Pages
+
+- **Workspace:** its features and contexts; link and unlink contexts.
+- **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
+- **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal.
+- **Context:** the same lists as its form, the login of each server, and the repos it offers.
+- **Requests:** answer each with write, read-only or deny.
+- **Settings:** the agent tool server, the Claude token and the activity log.
+
+The app serves the agent tools while it runs, unless a `jm mcp` already does.
+
+## Preview
+
+`make gui-preview` shows the page in a browser with sample data, so the design can be reviewed without running the app.
+
+## Not wanted
+
+- Agent, memory, CPU and auto-approve fields.
+- Default repos, notification, SSH key and policy fields in the context form.
+- A choice of host, or anything about remote hosts.

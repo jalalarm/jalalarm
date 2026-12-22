@@ -77,10 +77,7 @@ type ContextView struct {
 type WorkspaceView struct {
 	Name        string        `json:"name"`
 	Contexts    []string      `json:"contexts"`
-	Repos       []RepoView    `json:"repos"`
 	AutoApprove []RuleSpec    `json:"auto_approve"`
-	Memory      string        `json:"memory"`
-	CPUs        int           `json:"cpus"`
 	Features    []FeatureView `json:"features"`
 	Created     time.Time     `json:"created"`
 }
@@ -93,15 +90,14 @@ type FeatureView struct {
 	Agent     string        `json:"agent"`
 	Workspace string        `json:"workspace"`
 	Repos     []RepoView    `json:"repos"`
-	Missing   []string      `json:"missing"` // workspace repos it has no clone of, by full path
 	Sessions  []SessionInfo `json:"sessions"`
 	Ports     []PortMap     `json:"ports"`
 	Pending   int           `json:"pending"`
 	Created   time.Time     `json:"created"`
 }
 
-// RepoView is a repo of a workspace, or a feature's clone of one. Source is
-// its full path, Name its folder in features.
+// RepoView is a feature's clone of a repo. Source is the repo's full path,
+// Name the folder of the clone.
 type RepoView struct {
 	Name   string `json:"name"`
 	Mode   string `json:"mode"`
@@ -147,22 +143,18 @@ type FeatureParams struct {
 }
 
 type CreateWorkspaceParams struct {
-	Name        string   `json:"name"`
-	Contexts    []string `json:"contexts"`
-	Repos       []string `json:"repos"` // full paths
-	AutoApprove []string `json:"auto_approve"`
-	Memory      string   `json:"memory"`
-	CPUs        int      `json:"cpus"`
+	Name     string   `json:"name"`
+	Contexts []string `json:"contexts"`
 }
 
 type CreateFeatureParams struct {
-	WS            string `json:"ws"`
-	Name          string `json:"name"`
-	Ports         []int  `json:"ports"`
-	Memory        string `json:"memory"`
-	CPUs          int    `json:"cpus"`
-	Agent         string `json:"agent"`
-	AllowSSHAgent bool   `json:"allow_ssh_agent"`
+	WS            string   `json:"ws"`
+	Name          string   `json:"name"`
+	Repos         []string `json:"repos"`      // to work on, full paths
+	ReadRepos     []string `json:"read_repos"` // read-only references, full paths
+	Ports         []int    `json:"ports"`
+	Agent         string   `json:"agent"`
+	AllowSSHAgent bool     `json:"allow_ssh_agent"`
 }
 
 type DeleteFeatureParams struct {
@@ -175,12 +167,6 @@ type DeleteCloneParams struct {
 	Feature string `json:"feature"`
 	Name    string `json:"name"`
 	Force   bool   `json:"force"`
-}
-
-// DeleteRepoParams names a workspace repo by its full path.
-type DeleteRepoParams struct {
-	WS     string `json:"ws"`
-	Source string `json:"source"`
 }
 
 type SaveContextParams struct {
@@ -198,7 +184,7 @@ type LinkParams struct {
 }
 
 type AddRepoParams struct {
-	WS       string `json:"ws"`
+	Feature  string `json:"feature"`
 	Ref      string `json:"ref"` // full path
 	As       string `json:"as"`
 	ReadOnly bool   `json:"read_only"`
@@ -242,8 +228,6 @@ type DecideParams struct {
 	Slug string `json:"slug"`
 	ID   string `json:"id"`
 	Mode string `json:"mode"` // write | read | deny
-	// ToWorkspace also adds the repo to the workspace, for its new features.
-	ToWorkspace bool `json:"to_workspace"`
 }
 
 type TokenParams struct {
@@ -256,6 +240,20 @@ type MCPParams struct {
 
 type ContextReposParams struct {
 	Name    string `json:"name"`
+	Refresh bool   `json:"refresh"`
+}
+
+// ContextReposResult has the repos a context offers, and the servers whose
+// list could not be read, with the reason.
+type ContextReposResult struct {
+	Repos  []CatalogRepo  `json:"repos"`
+	Failed []ServerStatus `json:"failed"`
+}
+
+// ServerLoginParams names a server; Type may be empty to find it out.
+type ServerLoginParams struct {
+	Host    string `json:"host"`
+	Type    string `json:"type"`
 	Refresh bool   `json:"refresh"`
 }
 
@@ -291,10 +289,6 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 		}
 		snap.Contexts = append(snap.Contexts, ContextView{Name: n, Items: c.Items(used[n]), Settings: c, Workspaces: used[n]})
 	}
-	byWS := map[string]*Workspace{}
-	for _, ws := range wss {
-		byWS[ws.Name] = ws
-	}
 	states, _ := m.Engine.List(ctx)
 	views := make([]FeatureView, len(all))
 	var wg sync.WaitGroup
@@ -310,11 +304,6 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 			e := ft.Repos[n]
 			v.Repos = append(v.Repos, RepoView{Name: n, Mode: e.Mode, Source: e.Source.String(), PR: e.PR})
 		}
-		if ws := byWS[ft.Workspace]; ws != nil {
-			for _, r := range ws.MissingRepos(ft) {
-				v.Missing = append(v.Missing, r.Source.String())
-			}
-		}
 		pend, _ := m.Requests(ft.Slug, ReqPending)
 		v.Pending = len(pend)
 		views[i] = v
@@ -326,10 +315,7 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	}
 	wg.Wait()
 	for _, ws := range wss {
-		v := WorkspaceView{Name: ws.Name, Contexts: ws.Contexts, AutoApprove: ws.AutoApprove, Memory: ws.Memory, CPUs: ws.CPUs, Created: ws.Created}
-		for _, r := range ws.Repos {
-			v.Repos = append(v.Repos, RepoView{Name: r.Folder, Mode: r.Mode, Source: r.Source.String()})
-		}
+		v := WorkspaceView{Name: ws.Name, Contexts: ws.Contexts, AutoApprove: ws.AutoApprove, Created: ws.Created}
 		for _, f := range views {
 			if f.Workspace == ws.Name {
 				v.Features = append(v.Features, f)
@@ -360,8 +346,7 @@ func (s *Service) load(name string) (*Feature, error) {
 }
 
 func (s *Service) CreateWorkspace(_ context.Context, p CreateWorkspaceParams) (string, error) {
-	ws, err := s.M.NewWorkspace(WorkspaceOpts{Name: p.Name, Contexts: p.Contexts, Repos: p.Repos,
-		AutoApprove: p.AutoApprove, Memory: p.Memory, CPUs: p.CPUs})
+	ws, err := s.M.NewWorkspace(p.Name, p.Contexts)
 	if err != nil {
 		return "", err
 	}
@@ -373,8 +358,8 @@ func (s *Service) DeleteWorkspace(_ context.Context, p NameParams) (Empty, error
 }
 
 func (s *Service) CreateFeature(ctx context.Context, p CreateFeatureParams) (string, error) {
-	ft, err := s.M.NewFeature(ctx, NewOpts{Name: p.Name, Workspace: p.WS, Ports: p.Ports,
-		Memory: p.Memory, CPUs: p.CPUs, Agent: p.Agent, AllowSSHAgent: p.AllowSSHAgent})
+	ft, err := s.M.NewFeature(ctx, NewOpts{Name: p.Name, Workspace: p.WS, Repos: p.Repos, ReadRepos: p.ReadRepos, Ports: p.Ports,
+		Agent: p.Agent, AllowSSHAgent: p.AllowSSHAgent})
 	if err != nil {
 		return "", err
 	}
@@ -401,7 +386,6 @@ func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, er
 	for i := range c.LocalRoots {
 		c.LocalRoots[i] = expandTilde(c.LocalRoots[i])
 	}
-	c.Docs = expandTilde(c.Docs)
 	return Empty{}, s.M.Home.SaveContext(c)
 }
 
@@ -409,13 +393,25 @@ func (s *Service) DeleteContext(_ context.Context, p NameParams) (Empty, error) 
 	return Empty{}, s.M.RemoveContext(p.Name)
 }
 
-// ContextRepos lists every repo a context offers: local ones, then its remote's.
-func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) ([]CatalogRepo, error) {
+// ContextRepos lists every repo a context offers: local ones, then its servers'.
+func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) (ContextReposResult, error) {
 	c, err := s.M.Home.LoadContext(p.Name)
 	if err != nil {
-		return nil, err
+		return ContextReposResult{}, err
 	}
-	return s.M.Offered(ctx, c, p.Refresh)
+	var res ContextReposResult
+	res.Repos, res.Failed = s.M.Offered(ctx, c, p.Refresh)
+	return res, nil
+}
+
+// ServerLogin says whether this computer is logged in to a server. The host
+// may be given with a group or as a URL, as in ParseServer.
+func (s *Service) ServerLogin(ctx context.Context, p ServerLoginParams) (ServerStatus, error) {
+	sv, err := ParseServer(p.Host)
+	if err != nil {
+		return ServerStatus{}, err
+	}
+	return s.M.ServerLogin(ctx, sv.Host, p.Type, p.Refresh), nil
 }
 
 func (s *Service) Link(_ context.Context, p LinkParams) (Empty, error) {
@@ -427,22 +423,21 @@ func (s *Service) Unlink(_ context.Context, p LinkParams) (Empty, error) {
 	return Empty{}, s.M.UnlinkContext(p.WS, p.Context)
 }
 
-// AddRepo adds a repo to a workspace and returns its folder name.
-func (s *Service) AddRepo(_ context.Context, p AddRepoParams) (string, error) {
+// AddRepo clones a repo into a feature and returns its folder name.
+func (s *Service) AddRepo(ctx context.Context, p AddRepoParams) (string, error) {
+	ft, err := s.load(p.Feature)
+	if err != nil {
+		return "", err
+	}
 	mode := "write"
 	if p.ReadOnly {
 		mode = "read"
 	}
-	r, err := s.M.AddWorkspaceRepo(p.WS, p.Ref, AddOpts{As: p.As, Mode: mode})
+	e, err := s.M.AddFullRepo(ctx, ft, p.Ref, AddOpts{As: p.As, Mode: mode})
 	if err != nil {
 		return "", err
 	}
-	return r.Folder, nil
-}
-
-// DeleteRepo takes a repo off a workspace; clones in features stay.
-func (s *Service) DeleteRepo(_ context.Context, p DeleteRepoParams) (Empty, error) {
-	return Empty{}, s.M.RemoveWorkspaceRepo(p.WS, p.Source)
+	return e.Name, nil
 }
 
 // DeleteClone removes one repo from a feature.
@@ -500,18 +495,12 @@ func (s *Service) Push(ctx context.Context, p PushParams) ([]PushResultView, err
 	return out, err
 }
 
-// SyncResult is what a sync did, by full repo path.
-type SyncResult struct {
-	Cloned []string `json:"cloned"`
-	Synced []string `json:"synced"`
-}
-
-// Sync clones the workspace repos the feature misses, then refreshes
-// origin/* of its write repos (or only of those named).
-func (s *Service) Sync(ctx context.Context, p SyncParams) (SyncResult, error) {
+// Sync refreshes origin/* of a feature's write repos, or only of those named,
+// and returns their full paths.
+func (s *Service) Sync(ctx context.Context, p SyncParams) ([]string, error) {
 	ft, err := s.load(p.Feature)
 	if err != nil {
-		return SyncResult{}, err
+		return nil, err
 	}
 	return s.M.Sync(ctx, ft, p.Repos)
 }
@@ -603,12 +592,7 @@ func (s *Service) Decide(ctx context.Context, p DecideParams) (*Request, error) 
 	default:
 		return nil, fmt.Errorf("mode must be write, read or deny")
 	}
-	if p.ToWorkspace && mode != "" {
-		err = s.M.DecideForWorkspace(ctx, r, mode)
-	} else {
-		err = s.M.Decide(ctx, r, mode)
-	}
-	return r, err
+	return r, s.M.Decide(ctx, r, mode)
 }
 
 func (s *Service) SetClaudeToken(_ context.Context, p TokenParams) (Empty, error) {
@@ -738,9 +722,9 @@ func (s *Service) Handlers() map[string]Handler {
 		"DeleteContext":     handler(s.DeleteContext),
 		"ContextRepos":      handler(s.ContextRepos),
 		"Link":              handler(s.Link),
+		"ServerLogin":       handler(s.ServerLogin),
 		"Unlink":            handler(s.Unlink),
 		"AddRepo":           handler(s.AddRepo),
-		"DeleteRepo":        handler(s.DeleteRepo),
 		"DeleteClone":       handler(s.DeleteClone),
 		"RepoStatus":        handler(s.RepoStatus),
 		"Diff":              handler(s.Diff),

@@ -1,0 +1,33 @@
+# Security
+
+Agents are not trusted: assume one tries to reach the user's computer, logins or other repos. Weakening a rule here needs the user's explicit agreement.
+
+## Logins
+
+- The sandbox gets no SSH keys, no git or server logins and no environment of the host. A feature isn't created while the sandbox tool would forward the SSH agent, unless the user allows it.
+- `gh` and `glab` run only on the host. Their logins never reach a sandbox, a clone's git config, `jm`'s files or a log.
+- The one exception is the Claude token: it is passed to Claude in the sandbox over stdin, never on a command line. Agents can read it.
+
+## Git
+
+- The host never runs git inside a feature's clone once an agent could have changed it: its config and hooks could run code. Status, diff and sync run in the sandbox.
+- A push first fetches the branch into a repo owned by the host, then pushes from there.
+- Remotes use only SSH and HTTPS. Clones share no files with mirrors or local repos.
+
+## Requests
+
+- Agents name repos; URLs and host paths are refused.
+- They can get only what the workspace's contexts offer, even if a wrong name would lead elsewhere.
+- Approvals are stored outside the sandbox, so an agent can't approve itself.
+- Agents see names and descriptions of repos, never the lists' raw answers or logins.
+
+## Files
+
+- The feature's folder is the only writable mount. Docs and sync data are read-only.
+- Paths inside the `jm` home and symlinked folders are refused as local repos.
+- Files the host writes into a feature's folder replace symlinks instead of following them.
+
+## App
+
+- The page can start only fixed commands: attach to a session, log in with `glab` or `gh`, or install one of them. It can never pass a command line of its own to the host.
+- The agent tool server listens only on this computer and requires a token.

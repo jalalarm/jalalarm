@@ -180,16 +180,25 @@ func TestFullChain(t *testing.T) {
 		vars: append(gs.Env(), "JALALARM_HOME="+home, "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))}
 	docs := filepath.Join(root, "docs")
 	testutil.WriteFile(t, filepath.Join(docs, "STYLE.md"), "Use tabs.\n")
+	handbook := filepath.Join(root, "handbook")
+	testutil.WriteFile(t, filepath.Join(handbook, "TEAM.md"), "Ask in #dev.\n")
 
 	// --- context, workspace and feature
-	e.jm("create", "ctx", "org", "--docs", docs, "--remote", "github:acme", "--auto-approve-read", "acme/docs-*")
+	e.jm("create", "ctx", "org", "--docs", docs, "--docs", handbook, "--server", "github.com/acme")
+	// The rule is written by hand: the CLI has no flag for it for now.
+	ctxFile, err := os.OpenFile(filepath.Join(home, "contexts", "org.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctxFile.WriteString("auto_approve:\n  - mode: read\n    repos: [acme/docs-*]\n")
+	ctxFile.Close()
 	buf := make([]byte, 3)
 	rand.Read(buf)
 	ft := "e2e/" + hex.EncodeToString(buf)
 	slug := jm.Slug(ft)
-	mustContain(t, "short repo name", e.jmFail("create", "ws", "shop", "-c", "org", "-r", "api"), "did you mean github.com/acme/api?")
-	e.jm("create", "ws", "shop", "-c", "org", "-r", "github.com/acme/api")
-	out := e.jm("create", "feature", ft, "-w", "shop")
+	e.jm("create", "ws", "shop", "-c", "org")
+	mustContain(t, "short repo name", e.jmFail("create", "feature", ft, "-w", "shop", "-r", "api"), "did you mean github.com/acme/api?")
+	out := e.jm("create", "feature", ft, "-w", "shop", "-r", "github.com/acme/api")
 	mustContain(t, "create feature", out, "created")
 
 	var meta jm.Feature
@@ -218,16 +227,16 @@ func TestFullChain(t *testing.T) {
 	})
 
 	// --- the sandbox sees exactly what it should
-	got := inside(t, sb, `cd "$1" && cat CLAUDE.md | grep -c api/ && git -C api symbolic-ref --short HEAD && cat /ctx/org/STYLE.md &&
-(touch /ctx/org/x 2>/dev/null && echo docs-writable || echo docs-ro) &&
+	got := inside(t, sb, `cd "$1" && cat CLAUDE.md | grep -c api/ && git -C api symbolic-ref --short HEAD && cat /ctx/org/docs/STYLE.md /ctx/org/handbook/TEAM.md &&
+(touch /ctx/org/docs/x 2>/dev/null && echo docs-writable || echo docs-ro) &&
 (touch /jm/feed/x 2>/dev/null && echo feed-writable || echo feed-ro) &&
 (ssh-add -l >/dev/null 2>&1 && echo ssh-agent-available || echo no-ssh-agent)`, wsDir)
-	mustContain(t, "sandbox view", got, ft, "Use tabs.", "docs-ro", "feed-ro", "no-ssh-agent")
+	mustContain(t, "sandbox view", got, ft, "Use tabs.", "Ask in #dev.", "docs-ro", "feed-ro", "no-ssh-agent")
 
 	// --- sessions: two processes in one session
 	e.jm("run", "agent", "-f", ft, "-d", "--", "sleep", "600")
 	e.jm("run", "agent", "-f", ft, "-d", "--", "sleep", "601")
-	mustRow(t, e.jm("get", "ws"), "shop", "org", "1", "1")
+	mustRow(t, e.jm("get", "ws"), "shop", "org", "1")
 	mustRow(t, e.jm("get", "feature"), ft, "shop", "running", "1", "1/1")
 	mustContain(t, "typo", e.jmFail("run", "typo", "-f", ft, "--", "caude"), "caude: command not found in the sandbox")
 	mustContain(t, "quick exit", e.jmFail("run", "quick", "-f", ft, "--", "false"), "false exited right away")
@@ -296,9 +305,6 @@ echo wip > api/wip.txt`, wsDir)
 	repos := e.jm("get", "repo", "-f", ft)
 	mustRow(t, repos, "github.com/acme/api", "write", ft, "1", "1", "no")
 	mustRow(t, repos, "github.com/acme/billing", "write", ft, "1", "0", "no")
-	if s := e.jm("get", "repo", "-w", "shop"); strings.Contains(s, "billing") {
-		t.Fatalf("the agent's request changed the workspace:\n%s", s)
-	}
 	mustContain(t, "push refused", e.jmFail("push", "-f", ft), "uncommitted")
 	mustContain(t, "rm refused", e.jmFail("delete", "feature", ft), "unsaved work")
 	mustContain(t, "delete ws refused", e.jmFail("delete", "ws", "shop"), "still has features")

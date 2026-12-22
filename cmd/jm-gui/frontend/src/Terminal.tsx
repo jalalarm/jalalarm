@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { CloseTerminal, OpenTerminal, ResizeTerminal, WriteTerminal } from '../wailsjs/go/main/App'
+import { CloseTerminal, ResizeTerminal, WriteTerminal } from '../wailsjs/go/main/App'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import { errText } from './api'
 
@@ -15,18 +15,17 @@ function decode(b64: string): Uint8Array {
   return out
 }
 
-// Terminal attaches to a running session (tmux in the sandbox) and shows it
-// with xterm.js. Closing the view only detaches: the session keeps running.
+// Terminal shows with xterm.js what start opens under the given terminal id.
+// It starts once: give it another key to start again. Closing the view ends
+// the command; for a session that is only its attachment.
 export function Terminal(props: {
-  host: string
-  feature: string
-  session: string
-  attempt: number
-  onExit: () => void
+  start: (id: string, cols: number, rows: number) => Promise<void>
+  onExit: (code: number) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const onExit = useRef(props.onExit)
   onExit.current = props.onExit
+  const start = useRef(props.start)
 
   useEffect(() => {
     const el = box.current!
@@ -47,11 +46,11 @@ export function Terminal(props: {
     let open = false
     let gone = false
     const offOut = EventsOn('term:' + id, (b64: string) => term.write(decode(b64)))
-    const offExit = EventsOn('term-exit:' + id, () => {
+    const offExit = EventsOn('term-exit:' + id, (code: number) => {
       open = false
-      if (!gone) onExit.current()
+      if (!gone) onExit.current(code)
     })
-    OpenTerminal(id, { host: props.host, feature: props.feature, session: props.session, window: '' }, term.cols, term.rows)
+    start.current(id, term.cols, term.rows)
       .then(() => {
         open = true
         if (gone) CloseTerminal(id)
@@ -79,7 +78,7 @@ export function Terminal(props: {
       if (open) CloseTerminal(id)
       term.dispose()
     }
-  }, [props.host, props.feature, props.session, props.attempt])
+  }, [])
 
   return <div className="terminal" ref={box} />
 }

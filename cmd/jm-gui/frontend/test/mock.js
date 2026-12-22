@@ -3,7 +3,6 @@
   const params = new URLSearchParams(location.search)
   const sel = params.get('sel')
   if (sel) localStorage.setItem('jm.sel', sel)
-  localStorage.setItem('jm.open', JSON.stringify({ box: true, gpu: true }))
 
   const now = Date.now()
   const ago = m => new Date(now - m * 60000).toISOString()
@@ -12,24 +11,21 @@
     contexts: [{
       name: 'org',
       items: [
-        { type: 'remote', address: 'github:acme' },
+        { type: 'server', address: 'gl.company.com' },
         { type: 'local', address: '/Users/me/code/web' },
         { type: 'local-root', address: '/Users/me/work' },
+        { type: 'docs', address: '/Users/me/acme-docs' },
+        { type: 'docs', address: '/Users/me/handbook' },
         { type: 'auto-approve', address: 'read: *' },
         { type: 'workspace', address: 'shop' },
       ],
-      settings: { name: 'org', docs: '', remote: 'github:acme', local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], default_repos: [], auto_approve: [{ mode: 'read', repos: ['*'] }], policy: 'Never push to main.', ssh_key: '', notify: '', memory: '', cpus: 0 },
+      settings: { name: 'org', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
       workspaces: ['shop'],
     }],
     workspaces: [{
-      name: 'shop', contexts: ['org'], auto_approve: null, memory: '', cpus: 0, created: ago(4000),
-      repos: [
-        { name: 'api', mode: 'write', source: 'github.com/acme/api' },
-        { name: 'web', mode: 'write', source: '/Users/me/code/web' },
-        { name: 'docs', mode: 'read', source: 'github.com/acme/docs' },
-      ],
+      name: 'shop', contexts: ['org'], auto_approve: null, created: ago(4000),
       features: [{
-      name: 'feature/login', workspace: 'shop', missing: ['github.com/acme/docs'], folder: '/Users/me/.jalalarm/ws/feature-login', sandbox: 'jm-139031-feature-login', state: 'running', agent: 'claude',
+      name: 'feature/login', workspace: 'shop', folder: '/Users/me/.jalalarm/ws/feature-login', sandbox: 'jm-139031-feature-login', state: 'running', agent: 'claude',
       ports: [{ host: 3000, sandbox: 3000 }], pending: 1, created: ago(180),
       repos: [
         { name: 'api', mode: 'write', source: 'github.com/acme/api' },
@@ -44,10 +40,10 @@
           { index: 0, name: 'codex', running: false, active: true, argv: ['codex'] }] },
       ],
     }, {
-      name: 'fix/billing', workspace: 'shop', missing: [], folder: '/Users/me/.jalalarm/ws/fix-billing', sandbox: 'jm-139031-fix-billing', state: 'stopped', agent: 'claude',
+      name: 'fix/billing', workspace: 'shop', folder: '/Users/me/.jalalarm/ws/fix-billing', sandbox: 'jm-139031-fix-billing', state: 'stopped', agent: 'claude',
       ports: [], pending: 0, created: ago(3000), repos: [{ name: 'billing', mode: 'write', source: 'github.com/acme/billing' }], sessions: [],
     }],
-    }, { name: 'empty', contexts: [], repos: [], features: [], auto_approve: null, memory: '', cpus: 0, created: ago(10) }],
+    }, { name: 'empty', contexts: [], features: [], auto_approve: null, created: ago(10) }],
     requests: [{ id: '1222-101500-abc', feature: 'feature/login', slug: 'feature-login', repo: 'github.com/acme/payments', ref: 'payments', mode: 'write', reason: 'login needs the payments session API', via: 'mcp', status: 'pending', created: ago(4), error: '' }],
     mcp: { running: true, owner: 'this app', port: 7777 },
     claude_token: true,
@@ -64,15 +60,71 @@
       { name: 'web', mode: 'write', source: '/Users/me/code/web', branch: 'feature/login', commits: 1, uncommitted: 0, pushed: true },
       { name: 'lib-auth', mode: 'read', source: 'github.com/acme/lib-auth', branch: '', commits: 0, uncommitted: 0, pushed: true },
     ],
-    ContextRepos: [{ full_name: 'web', source: '/Users/me/code/web', description: 'local: /Users/me/code/web' }, { full_name: 'acme/api', source: 'github.com/acme/api', description: 'Public API' }, { full_name: 'acme/billing', source: 'github.com/acme/billing', description: 'Invoices and payments' }],
-    Sync: { cloned: ['github.com/acme/docs'], synced: ['github.com/acme/api', '/Users/me/code/web'] },
+    ContextRepos: { failed: [], repos: [{ full_name: 'web', source: '/Users/me/code/web', description: 'local: /Users/me/code/web' }, { full_name: 'acme/api', source: 'github.com/acme/api', description: 'Public API' }, { full_name: 'acme/billing', source: 'github.com/acme/billing', description: 'Invoices and payments' }] },
+    Sync: ['github.com/acme/api', '/Users/me/code/web'],
     Diff: 'diff --git a/api/login.go b/api/login.go\nindex 1..2 100644\n--- a/api/login.go\n+++ b/api/login.go\n@@ -1,3 +1,4 @@\n package api\n-func Login() {}\n+func Login(user string) error {\n+\treturn nil\n+}\n',
   }
-  const remoteSnap = JSON.parse(JSON.stringify(snap))
-  remoteSnap.home = '/srv/jalalarm'; remoteSnap.os = 'linux'; remoteSnap.requests = []
-  remoteSnap.workspaces = [{ ...snap.workspaces[0], name: 'infra', features: [{ ...snap.workspaces[0].features[1], name: 'perf/cache', workspace: 'infra', pending: 0, state: 'running',
-    sessions: [{ name: 'main', windows: 1, running: 1, attached: true, created: ago(30), wins: [{ index: 0, name: 'claude', running: true, active: true }] }] }] }]
-  remoteSnap.mcp = { running: true, owner: 'jm mcp (pid 4121)', port: 7777 }
+  // Changes to the sample data, so pages can be tried from start to end. They
+  // last until the page is reloaded.
+  const features = () => snap.workspaces.flatMap(w => w.features)
+  const feature = n => features().find(f => f.name === n)
+  const ws = n => snap.workspaces.find(w => w.name === n)
+  const without = (list, test) => { const i = list.findIndex(test); if (i >= 0) list.splice(i, 1) }
+  const repo = (source, mode = 'write') => ({ name: source.replace(/\/$/, '').split('/').pop(), mode, source })
+  const fresh = () => new Date().toISOString()
+  const actions = {
+    CreateWorkspace: p => { snap.workspaces.push({ ...p, auto_approve: null, features: [], created: fresh() }); p.contexts.forEach(n => snap.contexts.find(c => c.name === n).workspaces.push(p.name)) },
+    DeleteWorkspace: p => without(snap.workspaces, w => w.name === p.name),
+    CreateFeature: p => { ws(p.ws).features.push({
+      name: p.name, workspace: p.ws, folder: '/Users/me/.jalalarm/ws/' + p.name.replace(/\W/g, '-'), sandbox: 'jm-139031-' + p.name.replace(/\W/g, '-'),
+      state: 'running', agent: p.agent, ports: p.ports.map(n => ({ host: n, sandbox: n })), pending: 0, created: fresh(), repos: [...p.repos.map(r => repo(r)), ...p.read_repos.map(r => repo(r, 'read'))], sessions: [] }) },
+    DeleteFeature: p => snap.workspaces.forEach(w => without(w.features, f => f.name === p.name)),
+    AddRepo: p => feature(p.feature).repos.push(repo(p.ref, p.read_only ? 'read' : 'write')),
+    Link: p => { ws(p.ws).contexts.push(p.context); snap.contexts.find(c => c.name === p.context).workspaces.push(p.ws) },
+    Unlink: p => { without(ws(p.ws).contexts, c => c === p.context); without(snap.contexts.find(c => c.name === p.context).workspaces, w => w === p.ws) },
+    DeleteClone: p => without(feature(p.feature).repos, r => r.name === p.name),
+    Run: p => {
+      const f = feature(p.feature)
+      let s = f.sessions.find(s => s.name === p.session)
+      if (!s) f.sessions.push(s = { name: p.session, windows: 0, running: 0, attached: false, created: fresh(), wins: [] })
+      s.wins.forEach(w => { w.active = false })
+      s.wins.push({ index: s.wins.length, name: p.argv[0], running: true, active: true, argv: p.argv })
+      s.windows++; s.running++
+    },
+    Resume: p => { const s = feature(p.feature).sessions.find(s => s.name === p.session); s.wins.forEach(w => { w.running = true }); s.running = s.windows },
+    DeleteSession: p => without(feature(p.feature).sessions, s => s.name === p.session),
+    CloseWindow: p => {
+      const f = feature(p.feature), s = f.sessions.find(s => s.name === p.session)
+      without(s.wins, w => w.index === p.index)
+      s.windows = s.wins.length; s.running = s.wins.filter(w => w.running).length
+      if (!s.windows) without(f.sessions, x => x === s)
+    },
+    SelectWindow: p => feature(p.feature).sessions.find(s => s.name === p.session).wins.forEach(w => { w.active = String(w.index) === p.window }),
+    SaveContext: p => {
+      const c = p.context
+      const old = snap.contexts.find(x => x.name === c.name)
+      const list = (type, l) => (l || []).map(address => ({ type, address }))
+      const items = [...list('server', c.servers.map(s => s.group ? s.host + '/' + s.group : s.host)), ...list('local', c.local), ...list('local-root', c.local_roots),
+        ...list('docs', c.docs), ...(old ? old.items.filter(i => i.type === 'auto-approve' || i.type === 'workspace') : [])]
+      if (old) Object.assign(old, { items, settings: c })
+      else snap.contexts.push({ name: c.name, items, settings: c, workspaces: [] })
+    },
+    DeleteContext: p => without(snap.contexts, c => c.name === p.name),
+    Decide: p => { const r = snap.requests.find(r => r.id === p.id); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny') feature(r.feature).repos.push(repo(r.repo, p.mode)) },
+    StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },
+    StartMCP: () => { snap.mcp = { running: true, owner: 'this app', port: 7777 } },
+  }
+
+  // Servers: gl.company.com is logged in, others once their login ran.
+  const loggedIn = { 'gl.company.com': 'gitlab' }
+  const login = p => {
+    const host = p.host.replace(/^https?:\/\//, '').split('/')[0]
+    const type = p.type || loggedIn[host] || (host === 'github.com' ? 'github' : '')
+    const tool = { gitlab: 'glab', github: 'gh' }[type] || ''
+    const state = loggedIn[host] ? 'ok' : type ? 'login' : 'unknown'
+    return { host, type, tool, state, user: state === 'ok' ? 'me' : '', detail: '', command: state === 'login' ? `${tool} auth login --hostname ${host}` : '' }
+  }
+  window.mockLogin = loggedIn
 
   const listeners = {}
   window.runtime = {
@@ -86,20 +138,24 @@
     '\x1b[32m⏺\x1b[0m \x1b[1mUpdate\x1b[0m(api/login.go)\r\n  ⎿  Updated api/login.go with 3 additions and 1 removal\r\n\r\n' +
     '\x1b[7m[main] 0:claude* 1:bash                                       "feature/login" 10:14\x1b[0m'
   window.go = { main: { App: {
-    Call: async (host, method) => {
-      if (host === 'gpu') throw 'gpu: ssh: connect to host gpu.example.com port 22: Connection refused'
-      if (method === 'Snapshot') return JSON.stringify(host === 'box' ? remoteSnap : snap)
+    Call: async (method, params) => {
+      if (actions[method]) actions[method](JSON.parse(params || '{}'))
+      if (method === 'ServerLogin') return JSON.stringify(login(JSON.parse(params)))
+      if (method === 'ContextRepos') {
+        const c = snap.contexts.find(c => c.name === JSON.parse(params).name)
+        const failed = c.settings.servers.map(login).filter(s => s.state !== 'ok')
+        return JSON.stringify({ ...results.ContextRepos, failed })
+      }
       return JSON.stringify(method in results ? results[method] : {})
     },
-    Hosts: async () => [
-      { name: 'local', home: '/Users/me/.jalalarm', local: true, connected: true },
-      { name: 'box', ssh: 'me@box.example.com', local: false, connected: true },
-      { name: 'gpu', ssh: 'me@gpu.example.com', local: false, connected: false, error: 'gpu: ssh: connect to host gpu.example.com port 22: Connection refused' },
-    ],
     OpenTerminal: async (id) => { setTimeout(() => emit('term:' + id, btoa(unescape(encodeURIComponent(screen)))), 50) },
+    OpenServerTerminal: async (id, host, type, action) => {
+      setTimeout(() => emit('term:' + id, btoa(`$ ${type === 'github' ? 'gh' : 'glab'} auth login --hostname ${host}\r\n? Token: ****\r\nLogged in as me\r\n`)), 50)
+      setTimeout(() => { loggedIn[host] = type; emit('term-exit:' + id, 0) }, window.mockLoginMs || 2500)
+    },
     WriteTerminal: async () => {}, ResizeTerminal: async () => {}, CloseTerminal: async () => {},
-    OpenExternal: async () => {}, SaveHost: async () => {}, RemoveHost: async () => {}, Reconnect: async () => {},
-    PickFolder: async () => '/Users/me/My Code/tool',
+    OpenExternal: async () => {},
+    PickFolders: async () => ['/Users/me/My Code/tool', '/Users/me/My Code/site'],
     Home: async () => snap.home, Version: async () => snap.version,
   } } }
 })()

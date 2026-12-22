@@ -1,29 +1,29 @@
 // Mirrors of the JSON the jm service returns (pkg/jm/service.go).
 
-export interface HostView {
-  name: string
-  ssh?: string
-  jm?: string
-  home?: string
-  local: boolean
-  connected: boolean
-  error?: string
-}
-
 export interface ContextItem { type: string; address: string }
 export interface RuleSpec { mode?: string; repos: string[] | null }
 
+// Server is a Git server a context offers repos from; type is gitlab or github.
+export interface Server { host: string; type: string; group: string }
+export interface ServerStatus {
+  host: string
+  type: string
+  tool: string // glab or gh
+  state: 'ok' | 'login' | 'missing' | 'error' | 'unknown'
+  user: string
+  detail: string
+  command: string
+}
+
 export interface Context {
   name: string
-  docs: string
-  remote: string
+  docs: string[] | null
+  servers: Server[] | null
   local: string[] | null
   local_roots: string[] | null
-  default_repos: string[] | null
   auto_approve: RuleSpec[] | null
   policy: string
   ssh_key: string
-  notify: string
   memory: string
   cpus: number
 }
@@ -52,17 +52,14 @@ export interface SessionInfo {
   wins: WindowInfo[] | null
 }
 
-// source is the repo's full path; name its folder in features.
+// source is the repo's full path; name the folder of the feature's clone.
 export interface RepoView { name: string; mode: string; source: string; pr?: string }
 export interface PortMap { host: number; sandbox: number }
 
 export interface WorkspaceView {
   name: string
   contexts: string[] | null
-  repos: RepoView[] | null
-  auto_approve: RuleSpec[] | null
-  memory: string
-  cpus: number
+  auto_approve: RuleSpec[] | null // only from files; there is no form for it
   features: FeatureView[] | null
   created: string
 }
@@ -75,7 +72,6 @@ export interface FeatureView {
   state: string
   agent: string
   repos: RepoView[] | null
-  missing: string[] | null // workspace repos without a clone here
   sessions: SessionInfo[] | null
   ports: PortMap[] | null
   pending: number
@@ -121,15 +117,16 @@ export interface RepoStatus {
   error?: string
 }
 
-export interface SyncResult { cloned: string[] | null; synced: string[] | null }
 export interface PushResult { repo: string; source: string; target: string; commit: string; pr?: string; note?: string; error?: string }
 export interface CatalogRepo { full_name: string; source: string; description?: string; archived?: boolean }
 
+// Selection is the page shown.
 export type Selection =
-  | { kind: 'host'; host: string }
-  | { kind: 'ctx'; host: string; name: string }
-  | { kind: 'ws'; host: string; name: string }
-  | { kind: 'feature'; host: string; name: string }
-  | { kind: 'session'; host: string; feature: string; name: string }
-  | { kind: 'approvals' }
-  | { kind: 'none' }
+  | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'settings' }
+  | { kind: 'ws' | 'ctx' | 'ctx-edit'; name: string }
+  | { kind: 'feature'; name: string }
+  | { kind: 'feature-new'; ws: string }
+  | { kind: 'push'; feature: string; repos: string[] }
+  | { kind: 'diff' | 'session-new' | 'repo-add'; feature: string }
+  | { kind: 'session'; feature: string; name: string }
+  | { kind: 'window-new'; feature: string; session: string }

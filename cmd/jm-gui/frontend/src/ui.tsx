@@ -8,17 +8,20 @@ interface Notices {
   notify: (text: string, error?: boolean) => void
   // run does fn, shows its error, and calls after() (a refresh) either way.
   run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>
+  list: Notice[]
+  dismiss: (id: number) => void
 }
-const NoticeCtx = createContext<Notices>({ notify: () => {}, run: async () => false })
+const NoticeCtx = createContext<Notices>({ notify: () => {}, run: async () => false, list: [], dismiss: () => {} })
 export const useNotices = () => useContext(NoticeCtx)
 
 export function NoticeProvider({ children, after }: { children: ReactNode; after: () => void }) {
   const [list, setList] = useState<Notice[]>([])
   const next = useRef(1)
+  const dismiss = useCallback((id: number) => setList(l => l.filter(n => n.id !== id)), [])
   const notify = useCallback((text: string, error = false) => {
     const id = next.current++
     setList(l => [...l, { id, text, error }])
-    setTimeout(() => setList(l => l.filter(n => n.id !== id)), error ? 12000 : 4000)
+    setTimeout(() => dismiss(id), error ? 12000 : 4000)
   }, [])
   const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
     try {
@@ -33,16 +36,25 @@ export function NoticeProvider({ children, after }: { children: ReactNode; after
     }
   }, [notify, after])
   return (
-    <NoticeCtx.Provider value={{ notify, run }}>
+    <NoticeCtx.Provider value={{ notify, run, list, dismiss }}>
       {children}
       <ConfirmDialog />
-      <div className="notices">
-        {list.map(n => (
-          <div key={n.id} className={'notice' + (n.error ? ' error' : '')}
-            onClick={() => setList(l => l.filter(x => x.id !== n.id))}>{n.text}</div>
-        ))}
-      </div>
     </NoticeCtx.Provider>
+  )
+}
+
+// NoticeList shows results and errors as lines at the top of the page.
+export function NoticeList() {
+  const { list, dismiss } = useNotices()
+  if (!list.length) return null
+  return (
+    <div className="notices" role="status">
+      {list.map(n => (
+        <div key={n.id} className={'notice' + (n.error ? ' error' : '')}>
+          <span>{n.text}</span><button className="x" title="Dismiss" onClick={() => dismiss(n.id)}>×</button>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -58,7 +70,8 @@ export function Btn(props: {
 }) {
   const [busy, setBusy] = useState(false)
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  // Set on mount too: in development React mounts everything twice.
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   return (
     <button
       className={`btn ${props.kind ?? 'plain'}${props.small ? ' small' : ''}`}
@@ -73,9 +86,20 @@ export function Btn(props: {
   )
 }
 
-// ---- modal dialogs
+// ---- pages with a form
 
-export function Modal(props: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function FormPage(props: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="pane scroll">
+      <div className="pane-head"><div><h2>{props.title}</h2>{props.intro ? <div className="sub">{props.intro}</div> : null}</div></div>
+      <div className="form">{props.children}</div>
+    </div>
+  )
+}
+
+// ---- yes/no questions, the only popup
+
+function Modal(props: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') props.onClose() }
     window.addEventListener('keydown', k)
@@ -83,7 +107,7 @@ export function Modal(props: { title: string; onClose: () => void; children: Rea
   }, [props.onClose])
   return (
     <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) props.onClose() }}>
-      <div className={'modal' + (props.wide ? ' wide' : '')}>
+      <div className="modal">
         <div className="modal-head">
           <span>{props.title}</span>
           <button className="x" onClick={props.onClose}>×</button>
@@ -114,8 +138,8 @@ export function confirmAction(text: string, action: string): Promise<boolean> {
   return new Promise(answer => { ask ? ask({ text, action, answer }) : answer(false) })
 }
 
-// ConfirmDialog shows confirmAction's question; the app renders one.
-export function ConfirmDialog() {
+// ConfirmDialog shows confirmAction's question; NoticeProvider renders one.
+function ConfirmDialog() {
   const [q, setQ] = useState<Question | null>(null)
   const current = useRef<Question | null>(null)
   const done = useCallback((yes: boolean) => {

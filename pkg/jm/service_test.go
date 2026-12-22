@@ -51,14 +51,14 @@ func TestServiceOverRPC(t *testing.T) {
 	}
 
 	var name string
-	if err := c.Call(ctx, "CreateWorkspace", CreateWorkspaceParams{Name: "gui", Contexts: []string{"org"}, Repos: []string{"api"}}, nil); err == nil ||
+	call("CreateWorkspace", CreateWorkspaceParams{Name: "gui", Contexts: []string{"org"}}, &name)
+	if err := c.Call(ctx, "CreateFeature", CreateFeatureParams{WS: "gui", Name: "gui/1", Repos: []string{"api"}}, nil); err == nil ||
 		!strings.Contains(err.Error(), "did you mean github.com/acme/api?") {
 		t.Errorf("short repo name: %v", err)
 	}
-	call("CreateWorkspace", CreateWorkspaceParams{Name: "gui", Contexts: []string{"org"}, Repos: []string{"github.com/acme/api"}}, &name)
-	call("CreateFeature", CreateFeatureParams{WS: "gui", Name: "gui/1"}, &name)
+	call("CreateFeature", CreateFeatureParams{WS: "gui", Name: "gui/1", Repos: []string{"github.com/acme/api"}}, &name)
 	call("Link", LinkParams{WS: "gui", Context: "loc"}, nil)
-	call("AddRepo", AddRepoParams{WS: "gui", Ref: local}, &name)
+	call("AddRepo", AddRepoParams{Feature: "gui/1", Ref: local}, &name)
 	if name != "web" {
 		t.Errorf("added %q", name)
 	}
@@ -69,17 +69,16 @@ func TestServiceOverRPC(t *testing.T) {
 		t.Fatalf("snapshot: %+v", snap)
 	}
 	ws := snap.Workspaces[0]
-	if ws.Name != "gui" || len(ws.Repos) != 2 || ws.Repos[0].Source != "github.com/acme/api" || strings.Join(ws.Contexts, ",") != "org,loc" {
+	if ws.Name != "gui" || strings.Join(ws.Contexts, ",") != "org,loc" {
 		t.Errorf("workspace view: %+v", ws)
 	}
-	// The repo added later is not in the feature until it is synced.
 	ft := ws.Features[0]
-	if ft.Name != "gui/1" || ft.Workspace != "gui" || ft.State != StateRunning || len(ft.Repos) != 1 || strings.Join(ft.Missing, ",") != local {
+	if ft.Name != "gui/1" || ft.Workspace != "gui" || ft.State != StateRunning || len(ft.Repos) != 2 || ft.Repos[1].Source != local {
 		t.Errorf("feature view: %+v", ft)
 	}
-	var synced SyncResult
+	var synced []string
 	call("Sync", SyncParams{Feature: "gui/1"}, &synced)
-	if strings.Join(synced.Cloned, ",") != local || strings.Join(synced.Synced, ",") != "github.com/acme/api" {
+	if strings.Join(synced, ",") != "github.com/acme/api,"+local {
 		t.Errorf("sync: %+v", synced)
 	}
 	if snap.Contexts[0].Name != "loc" || snap.Contexts[0].Items[0] != (ContextItem{"local", snap.Contexts[0].Settings.Local[0]}) {

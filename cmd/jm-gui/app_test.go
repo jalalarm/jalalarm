@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -89,75 +88,33 @@ func TestTerminals(t *testing.T) {
 	}
 }
 
-func TestLocalAndRemoteCalls(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds jm")
-	}
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "jm"), "./cmd/jm")
-	build.Dir = "../.." // the repo's own module
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	fake := filepath.Join(bin, "fake-ssh")
-	os.WriteFile(fake, []byte("#!/bin/sh\nfor a; do last=$a; done\nexec sh -c \"$last\"\n"), 0o755)
-	t.Setenv("JM_SSH", fake)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("SHELL", "/bin/sh")
-	t.Setenv("JALALARM_HOME", "")
-
-	local := filepath.Join(t.TempDir(), "local")
-	remote := filepath.Join(t.TempDir(), "remote")
-	a, err := NewApp(local)
+func TestCalls(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	a, err := NewApp(home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.shutdown()
-	if err := a.SaveHost(jm.Host{Name: Local, SSH: "x"}); err == nil {
-		t.Error(`host "local" accepted`)
-	}
-	if err := a.SaveHost(jm.Host{Name: "box", SSH: "me@box", Home: remote, JM: filepath.Join(bin, "jm")}); err != nil {
+	ctxJSON, _ := json.Marshal(jm.SaveContextParams{Create: true, Context: &jm.Context{Name: "org", Servers: []jm.Server{{Host: "github.com", Group: "acme"}}}})
+	if _, err := a.Call("SaveContext", string(ctxJSON)); err != nil {
 		t.Fatal(err)
 	}
-	a.SaveHost(jm.Host{Name: "broken", SSH: "me@x", JM: "/nonexistent/jm"})
-
-	ctxJSON, _ := json.Marshal(jm.SaveContextParams{Create: true, Context: &jm.Context{Name: "org", Remote: "github:acme"}})
-	if _, err := a.Call("box", "SaveContext", string(ctxJSON)); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(home, "contexts", "org.yaml")); err != nil {
+		t.Error("context not saved in the home")
 	}
-	res, err := a.Call("box", "Version", "")
-	if err != nil || res != `"`+jm.Version+`"` {
-		t.Errorf("remote version %s %v", res, err)
+	if res, err := a.Call("Version", ""); err != nil || res != `"`+jm.Version+`"` {
+		t.Errorf("version %s %v", res, err)
 	}
-	if _, err := os.Stat(filepath.Join(remote, "contexts", "org.yaml")); err != nil {
-		t.Error("context not on the remote home")
+	for _, bad := range [][3]string{{"gl.company.com", "gitlab", "rm -rf"}, {"--help", "gitlab", "login"}, {"gl.company.com", "", "login"}} {
+		if err := a.OpenServerTerminal("t-9", bad[0], bad[1], bad[2], 80, 24); err == nil {
+			t.Errorf("opened a terminal for %v", bad)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(local, "contexts", "org.yaml")); err == nil {
-		t.Error("context on the local home")
-	}
-	if _, err := a.Call("broken", "Version", ""); err == nil {
-		t.Error("broken host answered")
-	}
-	hs, _ := a.Hosts()
-	if len(hs) != 3 || hs[0].Name != Local || !hs[1].Connected || hs[1].Name != "box" || hs[2].Error == "" {
-		t.Errorf("hosts: %+v", hs)
-	}
-	if _, err := a.Call(Local, "Nope", ""); err == nil {
+	if _, err := a.Call("Nope", ""); err == nil {
 		t.Error("unknown call")
 	}
-	// Remote attach goes through ssh with a terminal.
-	argv, err := a.attachCommand(Session{Host: "box", Feature: "w", Session: "main", Window: "2"})
-	if err != nil || argv[0] != fake || argv[1] != "-t" || !strings.Contains(argv[len(argv)-1], "attach main -f w --window 2") {
-		t.Errorf("remote attach: %q %v", argv, err)
-	}
-	if _, err := a.attachCommand(Session{Host: "ghost", Feature: "w", Session: "m"}); err == nil {
-		t.Error("unknown host")
-	}
-	if err := a.RemoveHost("box"); err != nil {
-		t.Fatal(err)
-	}
-	if hs, _ := a.Hosts(); len(hs) != 2 {
-		t.Errorf("after remove: %+v", hs)
+	if _, err := a.attachCommand(Session{Feature: "ghost", Session: "main"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("attach to a missing feature: %v", err)
 	}
 }
 

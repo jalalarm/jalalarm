@@ -1,4 +1,4 @@
-.PHONY: build install install-global test e2e vet gui gui-dev gui-test
+.PHONY: build install install-global test e2e vet gui gui-dev gui-preview gui-test
 
 # jm --version shows the commit it was built from (with -dirty for uncommitted changes).
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
@@ -53,6 +53,10 @@ gui:
 
 gui-dev:
 	cd cmd/jm-gui && wails dev $(GUI_TAGS)
+
+# The page in a browser with sample data, at http://127.0.0.1:5199
+gui-preview:
+	cd cmd/jm-gui/frontend && npm install --no-audit --no-fund && npm run preview:mock
 
 gui-test:
 	cd cmd/jm-gui && go vet . && go test ./...

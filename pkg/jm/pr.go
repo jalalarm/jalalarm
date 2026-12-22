@@ -69,15 +69,16 @@ func (m *Manager) createPR(ctx context.Context, ft *Feature, e *RepoEntry, body 
 	if base == "" {
 		base = "main"
 	}
-	switch e.Source.Provider {
+	repo := prRepo(e.Source)
+	switch m.provider(ctx, e.Source) {
 	case "github":
-		if url, err := m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "view", ft.Name, "--repo", e.Source.FullName, "--json", "url", "--jq", ".url"}}); err == nil && url != "" {
+		if url, err := m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "view", ft.Name, "--repo", repo, "--json", "url", "--jq", ".url"}}); err == nil && url != "" {
 			return url, nil
 		}
-		return m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "create", "--repo", e.Source.FullName,
+		return m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "create", "--repo", repo,
 			"--head", ft.Name, "--base", base, "--title", ft.Name, "--body", body}})
 	case "gitlab":
-		out, err := m.R.Output(ctx, Cmd{Name: "glab", Dir: m.Home.Dir, Args: []string{"mr", "create", "-R", e.Source.FullName,
+		out, err := m.R.Output(ctx, Cmd{Name: "glab", Dir: m.Home.Dir, Args: []string{"mr", "create", "-R", repo,
 			"--source-branch", ft.Name, "--target-branch", base, "--title", ft.Name, "--description", body, "--yes"}})
 		if err != nil {
 			return "", err
@@ -88,16 +89,37 @@ func (m *Manager) createPR(ctx context.Context, ft *Feature, e *RepoEntry, body 
 }
 
 func (m *Manager) editPR(ctx context.Context, e *RepoEntry, body string) error {
-	switch e.Source.Provider {
+	switch m.provider(ctx, e.Source) {
 	case "github":
 		_, err := m.R.Output(ctx, Cmd{Name: "gh", Dir: m.Home.Dir, Args: []string{"pr", "edit", e.PR, "--body", body}})
 		return err
 	case "gitlab":
 		id := pathBase(strings.TrimRight(e.PR, "/"))
-		_, err := m.R.Output(ctx, Cmd{Name: "glab", Dir: m.Home.Dir, Args: []string{"mr", "update", id, "-R", e.Source.FullName, "--description", body}})
+		_, err := m.R.Output(ctx, Cmd{Name: "glab", Dir: m.Home.Dir, Args: []string{"mr", "update", id, "-R", prRepo(e.Source), "--description", body}})
 		return err
 	}
 	return nil
+}
+
+// provider is the type of a source's server; for one no context names, it is
+// the tool that is logged in there.
+func (m *Manager) provider(ctx context.Context, s RepoSource) string {
+	if s.Provider != "" {
+		return s.Provider
+	}
+	return m.ServerLogin(ctx, s.Host, "", false).Type
+}
+
+// prRepo names a repo for gh and glab, with its server unless that is their
+// default.
+func prRepo(s RepoSource) string {
+	switch {
+	case s.Host == "github.com" || s.Host == "gitlab.com":
+		return s.FullName
+	case s.Provider == "github":
+		return s.Host + "/" + s.FullName
+	}
+	return "https://" + s.Host + "/" + s.FullName // both tools take this
 }
 
 func lastURL(s string) string {

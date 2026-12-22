@@ -2,7 +2,6 @@ package jm
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,8 +44,9 @@ func (m *Manager) mirrorDir(s RepoSource) string {
 	return m.Home.Path("mirrors", s.Host, s.FullName+".git")
 }
 
-// gitEnv is the environment for host git talking to a source.
-func (m *Manager) gitEnv(s RepoSource) []string {
+// gitEnv is the environment for host git talking to a source. A context's ssh
+// key comes first, then the gh or glab login of the server.
+func (m *Manager) gitEnv(ctx context.Context, s RepoSource) []string {
 	env := []string{"GIT_TERMINAL_PROMPT=0"}
 	if s.Kind == "local" {
 		env = append(env, "GIT_ALLOW_PROTOCOL=file")
@@ -56,9 +56,10 @@ func (m *Manager) gitEnv(s RepoSource) []string {
 	if s.Context != "" {
 		if c, err := m.Home.LoadContext(s.Context); err == nil && c.SSHKey != "" {
 			env = append(env, "GIT_SSH_COMMAND=ssh -i '"+strings.ReplaceAll(c.SSHKey, "'", "")+"' -o IdentitiesOnly=yes")
+			return env
 		}
 	}
-	return env
+	return append(env, m.loginEnv(ctx, s)...)
 }
 
 func (m *Manager) git(ctx context.Context, env []string, args ...string) (string, error) {
@@ -74,7 +75,7 @@ func (m *Manager) EnsureMirror(ctx context.Context, s RepoSource, refresh bool) 
 	}
 	defer unlock()
 	stamp := filepath.Join(dir, "jm-fetched")
-	env := m.gitEnv(s)
+	env := m.gitEnv(ctx, s)
 	if !fileExists(dir) {
 		m.logf("mirroring %s ...", s.URL)
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
@@ -102,8 +103,21 @@ type AddOpts struct {
 	Refs RefOptions // for AddRepo
 }
 
-// AddRepo clones one more repo into a feature, beyond those of its
-// workspace: an approved request of its agent.
+// AddFullRepo clones one more repo into a feature, given by its full path.
+func (m *Manager) AddFullRepo(ctx context.Context, ft *Feature, ref string, o AddOpts) (*RepoEntry, error) {
+	ctxs, err := m.Contexts(ft)
+	if err != nil {
+		return nil, err
+	}
+	src, err := ResolveFull(ref, ctxs)
+	if err != nil {
+		return nil, err
+	}
+	return m.addClone(ctx, ft, src, o.As, o.Mode)
+}
+
+// AddRepo clones one more repo into a feature: an approved request of its
+// agent, which may name repos in fewer ways (o.Refs).
 func (m *Manager) AddRepo(ctx context.Context, ft *Feature, ref string, o AddOpts) (*RepoEntry, error) {
 	ctxs, err := m.Contexts(ft)
 	if err != nil {
@@ -117,7 +131,8 @@ func (m *Manager) AddRepo(ctx context.Context, ft *Feature, ref string, o AddOpt
 }
 
 // addClone clones a repo into the feature on branch <feature>, or a
-// read-only shallow reference into _ref/. It is idempotent.
+// read-only shallow reference into _ref/. It is idempotent. Without a name
+// the folder is the repo's own, numbered when another repo has it.
 func (m *Manager) addClone(ctx context.Context, ft *Feature, src RepoSource, name, mode string) (*RepoEntry, error) {
 	if mode == "" {
 		mode = "write"
@@ -125,13 +140,6 @@ func (m *Manager) addClone(ctx context.Context, ft *Feature, src RepoSource, nam
 	if mode != "write" && mode != "read" {
 		return nil, fmt.Errorf("mode must be write or read")
 	}
-	if name == "" {
-		name = src.DefaultName()
-	}
-	if err := validRepoFolder(name); err != nil {
-		return nil, err
-	}
-
 	unlock, err := m.Home.Lock("feature:" + ft.Slug)
 	if err != nil {
 		return nil, err
@@ -140,6 +148,22 @@ func (m *Manager) addClone(ctx context.Context, ft *Feature, src RepoSource, nam
 	// Reload under the lock: jm mcp may add repos concurrently.
 	if fresh, err := m.LoadFeature(ft.Name); err == nil {
 		*ft = *fresh
+	}
+	if ft.Repos == nil {
+		ft.Repos = map[string]*RepoEntry{}
+	}
+	if name == "" {
+		name = src.DefaultName()
+		if e := ft.bySource(src.String()); e != nil {
+			name = e.Name
+		}
+		base := name
+		for i := 2; ft.Repos[name] != nil && ft.Repos[name].Source.String() != src.String(); i++ {
+			name = fmt.Sprintf("%s-%d", base, i)
+		}
+	}
+	if err := validName("repo", name); err != nil || name == "_ref" || name == HomeDirName {
+		return nil, fmt.Errorf("invalid repo folder name %q (use --as)", name)
 	}
 	if e, ok := ft.Repos[name]; ok {
 		if e.Source.String() == src.String() && (e.Mode == mode || e.Mode == "write") {
@@ -384,31 +408,24 @@ true`
 	return []string{"sh", "-c", script, "sh", m.sandboxPath(ft, e), e.Name, base, c}
 }
 
-// Sync clones the workspace repos a feature misses, then brings the latest
-// upstream commits into its write repos. With names (folders) only those
-// are synced and nothing is cloned.
-func (m *Manager) Sync(ctx context.Context, ft *Feature, names []string) (SyncResult, error) {
-	var res SyncResult
-	var cloneErr error
+// Sync brings the latest upstream commits into a feature's write repos, or
+// only those named by folder. It returns the full paths of the synced ones.
+func (m *Manager) Sync(ctx context.Context, ft *Feature, names []string) ([]string, error) {
 	if len(names) == 0 {
 		for _, n := range sortedRepoNames(ft) {
 			if ft.Repos[n].Mode == "write" {
 				names = append(names, n)
 			}
 		}
-		var added []*RepoEntry
-		added, cloneErr = m.CloneMissing(ctx, ft)
-		for _, e := range added {
-			res.Cloned = append(res.Cloned, e.Source.String())
-		}
 	}
+	var synced []string
 	for _, n := range names {
 		if err := m.SyncRepo(ctx, ft, n); err != nil {
-			return res, errors.Join(cloneErr, fmt.Errorf("%s: %w", n, err))
+			return synced, fmt.Errorf("%s: %w", n, err)
 		}
-		res.Synced = append(res.Synced, ft.Repos[n].Source.String())
+		synced = append(synced, ft.Repos[n].Source.String())
 	}
-	return res, cloneErr
+	return synced, nil
 }
 
 // SyncRepo refreshes the source and fetches it into the clone's origin/*.
@@ -423,7 +440,7 @@ func (m *Manager) SyncRepo(ctx context.Context, ft *Feature, name string) error 
 		return fmt.Errorf("%s is a read-only reference; remove and add it again to refresh", name)
 	}
 	from := e.Source.Path
-	env := m.gitEnv(e.Source)
+	env := m.gitEnv(ctx, e.Source)
 	if e.Source.Kind == "remote" {
 		var err error
 		if from, err = m.EnsureMirror(ctx, e.Source, true); err != nil {
@@ -552,7 +569,7 @@ func (m *Manager) pushOne(ctx context.Context, ft *Feature, e *RepoEntry, o Push
 		res.Note = "already pushed"
 		return res
 	}
-	target, penv := e.Source.URL, m.gitEnv(e.Source)
+	target, penv := e.Source.URL, m.gitEnv(ctx, e.Source)
 	if e.Source.Kind == "local" {
 		target = e.Source.Path
 		if o.Upstream {

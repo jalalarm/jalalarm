@@ -140,7 +140,7 @@ func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, rea
 	if err != nil {
 		return nil, err
 	}
-	src, err := ResolveRef(ref, ctxs, AgentRefs)
+	src, err := m.ResolveRequest(ctx, ref, ctxs)
 	if err != nil {
 		return nil, err
 	}
@@ -173,27 +173,6 @@ func (m *Manager) SubmitRequest(ctx context.Context, ft *Feature, ref, mode, rea
 	return r, m.saveRequest(r)
 }
 
-// DecideForWorkspace approves a request and also adds the repo to the
-// feature's workspace, so new features clone it too.
-func (m *Manager) DecideForWorkspace(ctx context.Context, r *Request, mode string) error {
-	if err := m.Decide(ctx, r, mode); err != nil || r.Status != ReqApproved {
-		return err
-	}
-	ft, err := m.LoadFeature(r.Feature)
-	if err != nil {
-		return err
-	}
-	e := ft.bySource(r.Repo)
-	if e == nil {
-		return fmt.Errorf("%s was not added to %s", r.Repo, ft.Name)
-	}
-	_, err = m.updateWorkspace(ft.Workspace, func(ws *Workspace) error { return ws.add(e.Source, "", mode) })
-	if err != nil {
-		return fmt.Errorf("added to feature %s, but not to workspace %s: %w", ft.Name, ft.Workspace, err)
-	}
-	return nil
-}
-
 // Decide approves (mode write|read) or denies (mode "") a request. The repo
 // is added to the requesting feature only.
 func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
@@ -201,10 +180,14 @@ func (m *Manager) Decide(ctx context.Context, r *Request, mode string) error {
 	if mode == "" {
 		r.Status = ReqDenied
 	} else {
+		ref := r.Repo // exactly the repo the user saw
+		if strings.HasPrefix(ref, "/") {
+			ref = r.Ref // agents' refs are never paths: a local repo goes by its name
+		}
 		ft, err := m.LoadFeature(r.Feature)
 		if err != nil {
 			r.Status, r.Error = ReqFailed, err.Error()
-		} else if e, err := m.AddRepo(ctx, ft, r.Ref, AddOpts{Mode: mode, Refs: AgentRefs}); err != nil {
+		} else if e, err := m.AddRepo(ctx, ft, ref, AddOpts{Mode: mode, Refs: AgentRefs}); err != nil {
 			r.Status, r.Error = ReqFailed, err.Error()
 		} else {
 			r.Status, r.Mode, r.Path = ReqApproved, mode, filepath.Join(m.FeatureDir(ft.Slug), e.Rel())

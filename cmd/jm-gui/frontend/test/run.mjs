@@ -1,5 +1,5 @@
 // Renders the built page in jsdom with a stand-in for the Go side
-// (mock.js: sample hosts, workspaces, sessions, a pending request) and walks
+// (mock.js: sample workspaces, sessions, a pending request) and walks
 // every view, clicking the main actions and checking the jm calls they make.
 // Run with npm test (builds first).
 import { JSDOM, VirtualConsole } from 'jsdom'
@@ -11,7 +11,7 @@ const mockJS = fs.readFileSync(new URL('mock.js', here), 'utf8')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 let failed = 0
 
-async function open(sel) {
+async function open(sel, change) {
   const errors = []
   const vc = new VirtualConsole()
   vc.on('jsdomError', e => { if (!/Not implemented|Could not parse CSS/.test(String(e.message))) errors.push('jsdom: ' + e.message) })
@@ -29,8 +29,13 @@ async function open(sel) {
   w.addEventListener('unhandledrejection', e => errors.push('rejection: ' + e.reason))
   w.eval(mockJS)
   const calls = []
-  const real = w.go.main.App.Call
-  w.go.main.App.Call = (host, method, params) => { calls.push({ host, method, params: JSON.parse(params || '{}') }); return real(host, method, params) }
+  const plain = w.go.main.App.Call
+  // change overrides parts of the sample snapshot.
+  const real = async (method, params) => {
+    const res = await plain(method, params)
+    return method === 'Snapshot' && change ? JSON.stringify({ ...JSON.parse(res), ...change }) : res
+  }
+  w.go.main.App.Call = (method, params) => { calls.push({ method, params: JSON.parse(params || '{}') }); return real(method, params) }
   w.eval(appJS)
   await sleep(600)
   const d = w.document
@@ -58,8 +63,8 @@ async function open(sel) {
   return { w, d, errors, calls, text, click, answer, type, close: () => w.close() }
 }
 
-async function check(name, sel, fn) {
-  const p = await open(sel)
+async function check(name, sel, fn, change) {
+  const p = await open(sel, change)
   try {
     await fn(p)
     if (p.errors.length) throw new Error(p.errors.join('\n'))
@@ -75,80 +80,114 @@ async function check(name, sel, fn) {
 const expect = (cond, msg) => { if (!cond) throw new Error(msg) }
 const has = (s, sub) => expect(s.includes(sub), `missing "${sub}" in: ${s.slice(0, 400)}`)
 
-await check('sidebar shows hosts, workspaces, features, sessions, contexts', { kind: 'host', host: 'local' }, async p => {
+await check('left menu: workspaces first, then contexts, requests, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
-  for (const s of ['This machine', 'box', 'gpu', 'shop', 'feature/login', 'fix/billing', 'main', 'review', 'org', 'perf/cache', 'Requests', '+ Remote host']) has(side, s)
-  has(p.text('.side-error') + p.text('.sidebar'), 'Connection refused')
+  let at = -1
+  for (const s of ['Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Requests', 'Settings']) {
+    const i = side.indexOf(s, at + 1)
+    expect(i > at, `"${s}" missing or out of order in: ${side}`)
+    at = i
+  }
+  expect(!/this machine|remote/i.test(side), 'hosts in the menu: ' + side)
+  has(p.text('.heading.selected'), 'Workspaces')
 })
 
-await check('this machine: tool server, token, activity', { kind: 'host', host: 'local' }, async p => {
+// Every page: its breadcrumb, the lit menu entry, and no popup.
+const login = { feature: 'feature/login' }
+for (const [sel, crumbs, menu] of [
+  [{ kind: 'workspaces' }, 'Workspaces', 'Workspaces'],
+  [{ kind: 'ws-new' }, 'Workspaces/New workspace', 'Workspaces'],
+  [{ kind: 'ws', name: 'shop' }, 'Workspaces/shop', 'shop'],
+  [{ kind: 'feature-new', ws: 'shop' }, 'Workspaces/shop/New feature', 'shop'],
+  [{ kind: 'feature', name: 'feature/login' }, 'Workspaces/shop/feature/login', 'feature/login'],
+  [{ kind: 'repo-add', ...login }, 'Workspaces/shop/feature/login/Add repos', 'feature/login'],
+  [{ kind: 'push', ...login, repos: [] }, 'Workspaces/shop/feature/login/Push', 'feature/login'],
+  [{ kind: 'diff', ...login }, 'Workspaces/shop/feature/login/Diff', 'feature/login'],
+  [{ kind: 'session-new', ...login }, 'Workspaces/shop/feature/login/New session', 'feature/login'],
+  [{ kind: 'session', ...login, name: 'main' }, 'Workspaces/shop/feature/login/main', 'main'],
+  [{ kind: 'window-new', ...login, session: 'main' }, 'Workspaces/shop/feature/login/main/New window', 'main'],
+  [{ kind: 'contexts' }, 'Contexts', 'Contexts'],
+  [{ kind: 'ctx-new' }, 'Contexts/New context', 'Contexts'],
+  [{ kind: 'ctx', name: 'org' }, 'Contexts/org', 'org'],
+  [{ kind: 'ctx-edit', name: 'org' }, 'Contexts/org/Edit', 'org'],
+  [{ kind: 'approvals' }, 'Requests', 'Requests'],
+  [{ kind: 'settings' }, 'Settings', 'Settings'],
+]) {
+  await check(`page ${crumbs}`, sel, async p => {
+    expect(p.text('.crumbs') === crumbs, `breadcrumb "${p.text('.crumbs')}"`)
+    has(p.text('.sidebar .selected'), menu)
+    expect(p.d.querySelectorAll('.sidebar .selected').length === 1, 'more than one lit menu entry')
+    expect(p.d.querySelector('.main h2'), 'no title: ' + p.text('.main'))
+    expect(!p.d.querySelector('.modal'), 'a popup')
+  })
+}
+
+await check('breadcrumb leads back', { kind: 'diff', ...login }, async p => {
+  has(p.text('.main'), '+func Login(user string) error {')
+  expect(p.d.querySelectorAll('.diff .add').length === 3 && p.d.querySelectorAll('.diff .del').length === 1, 'diff colouring')
+  const crumb = async label => {
+    [...p.d.querySelectorAll('.crumb-link')].find(b => b.textContent === label).dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+    await sleep(100)
+  }
+  await crumb('feature/login')
+  has(p.text('.main h2'), 'feature/login')
+  await crumb('shop')
+  has(p.text('.main h2'), 'shop')
+  await crumb('Workspaces')
+  has(p.text('.main h2'), 'Workspaces')
+})
+
+await check('no workspaces yet', { kind: 'workspaces' }, async p => {
+  has(p.text('.main'), 'No workspaces yet')
+  await p.click('New workspace')
+  has(p.text('.crumbs'), 'New workspace')
+}, { workspaces: [], contexts: null, requests: null })
+
+await check('settings: tool server, token, activity', { kind: 'settings' }, async p => {
   const m = p.text('.main')
-  for (const s of ['This machine', 'Served by this app on port 7777', 'claude setup-token is stored', 'cloned api']) has(m, s)
+  for (const s of ['Settings', '/Users/me/.jalalarm', 'Served by this app on port 7777', 'claude setup-token is stored', 'cloned api']) has(m, s)
   await p.click('Stop')
   expect(p.calls.some(c => c.method === 'StopMCP'), 'Stop did not call StopMCP')
-})
-
-await check('remote host pane', { kind: 'host', host: 'box' }, async p => {
-  const m = p.text('.main')
-  for (const s of ['ssh me@box.example.com', 'jm mcp (pid 4121)', '/srv/jalalarm', 'Reconnect']) has(m, s)
-  expect(p.calls.some(c => c.host === 'box' && c.method === 'Snapshot'), 'no snapshot of box')
-})
-
-await check('unreachable host shows the ssh error', { kind: 'host', host: 'gpu' }, async p => {
-  has(p.text('.main'), 'Connection refused')
 })
 
 await check('requests: answer with Write', { kind: 'approvals' }, async p => {
   const m = p.text('.main')
   for (const s of ['payments', 'feature/login', 'login needs the payments session API', 'Read-only', 'Deny']) has(m, s)
-  const box = p.d.querySelector('.request input[type=checkbox]')
-  box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
   await p.click('Write')
   const c = p.calls.find(c => c.method === 'Decide')
-  expect(c && c.params.mode === 'write' && c.params.to_workspace === true && c.params.slug === 'feature-login', 'Decide call: ' + JSON.stringify(c))
+  expect(c && c.params.mode === 'write' && c.params.slug === 'feature-login', 'Decide call: ' + JSON.stringify(c))
 })
 
-await check('feature: repos, status, diff, push', { kind: 'feature', host: 'local', name: 'feature/login' }, async p => {
+await check('feature: repos, status, diff, push', { kind: 'feature', name: 'feature/login' }, async p => {
   await new Promise(r => setTimeout(r, 300))
   const m = p.text('.main')
-  for (const s of ['feature/login', 'jm-139031-feature-login running', 'api', 'web', 'lib-auth', 'github.com/acme/api', 'Waiting for you', 'payments', 'claude, bash', '2/2 running', 'closed', 'localhost:3000', 'shop', 'not cloned here', 'github.com/acme/docs']) has(m, s)
+  for (const s of ['feature/login', 'jm-139031-feature-login running', 'api', 'web', 'lib-auth', 'github.com/acme/api', 'Waiting for you', 'payments', 'claude, bash', '2/2 running', 'closed', 'localhost:3000']) has(m, s)
   expect(p.calls.some(c => c.method === 'RepoStatus'), 'no RepoStatus call')
   const rows = [...p.d.querySelectorAll('tbody tr')].map(r => r.textContent)
   expect(rows.some(r => r.includes('api') && r.includes('feature/login') && r.includes('no')), 'api status row: ' + rows.join(' / '))
-  await p.click('Diff')
-  has(p.text('.modal'), '+func Login(user string) error {')
-  expect(p.d.querySelectorAll('.diff .add').length === 3 && p.d.querySelectorAll('.diff .del').length === 1, 'diff colouring')
-  p.d.querySelector('.modal .x').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
-  await new Promise(r => setTimeout(r, 200))
-  expect(!p.d.querySelector('.modal'), 'diff dialog did not close')
   await p.click('Push')
-  has(p.text('.modal'), 'Push 2 repos')
-  has(p.text('.modal'), 'github.com/acme/api')
-  const box = [...p.d.querySelectorAll('.modal input[type=checkbox]')][0]
-  box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
-  await new Promise(r => setTimeout(r, 50))
-  const pushBtn = [...p.d.querySelectorAll('.modal button')].find(b => b.textContent.trim() === 'Push')
-  pushBtn.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
-  await new Promise(r => setTimeout(r, 300))
+  has(p.text('.main'), 'Push 2 repos')
+  has(p.text('.main'), 'github.com/acme/api')
+  p.d.querySelector('.form input[type=checkbox]').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+  await p.click('Push')
   const c = p.calls.find(c => c.method === 'Push')
   expect(c && c.params.pr === true && c.params.repos.join() === 'api,web', 'Push call: ' + JSON.stringify(c))
-  const res = p.text('.results')
+  const res = [...p.d.querySelectorAll('.results')].pop().textContent
   for (const s of ['github.com/acme/api: 4f1c2d9e8 → github.com/acme/api feature/login', 'pull/42', '/Users/me/code/web: 2 uncommitted changes']) has(res, s)
 })
 
-await check('feature: new session dialog', { kind: 'feature', host: 'local', name: 'feature/login' }, async p => {
+await check('feature: new session page', { kind: 'feature', name: 'feature/login' }, async p => {
   await p.click('New session')
-  const inputs = [...p.d.querySelectorAll('.modal input')]
+  const inputs = [...p.d.querySelectorAll('.form input')]
   expect(inputs[0].value === 'main-2', 'default session name ' + inputs[0].value)
   await p.type(inputs[1], 'claude --model opus')
-  const start = [...p.d.querySelectorAll('.modal button')].find(b => b.textContent.trim() === 'Start')
-  start.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
-  await new Promise(r => setTimeout(r, 300))
+  await p.click('Start')
   const c = p.calls.find(c => c.method === 'Run')
   expect(c && c.params.session === 'main-2' && c.params.argv.join(' ') === 'claude --model opus', 'Run call: ' + JSON.stringify(c))
+  has(p.text('.crumbs'), 'feature/login/main-2')
 })
 
-await check('running session: tabs and terminal', { kind: 'session', host: 'local', feature: 'feature/login', name: 'main' }, async p => {
+await check('running session: tabs and terminal', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
   const tabs = [...p.d.querySelectorAll('.tab-name')].map(t => t.textContent)
   expect(tabs.join('|') === '0claude|1bash', 'tabs ' + tabs.join('|'))
   expect(p.d.querySelector('.terminal .xterm'), 'no xterm in the terminal view')
@@ -158,7 +197,7 @@ await check('running session: tabs and terminal', { kind: 'session', host: 'loca
   for (const s of ['New window', 'Open in Terminal', 'Delete']) has(p.text('.pane-head'), s)
 })
 
-await check('close a window from its tab', { kind: 'session', host: 'local', feature: 'feature/login', name: 'main' }, async p => {
+await check('close a window from its tab', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
   await p.click('Close bash')
   has(p.text('.modal'), 'Close bash? Its program is stopped.')
   await p.answer('Cancel')
@@ -171,17 +210,17 @@ await check('close a window from its tab', { kind: 'session', host: 'local', fea
   expect(!p.calls.some(c => c.method === 'SelectWindow'), 'closing also switched windows')
 })
 
-await check('delete a session', { kind: 'session', host: 'local', feature: 'feature/login', name: 'main' }, async p => {
+await check('delete a session', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
   await p.click('Delete')
   await p.answer('Delete')
   const c = p.calls.find(c => c.method === 'DeleteSession')
   expect(c && c.params.session === 'main', 'DeleteSession ' + JSON.stringify(c))
 })
 
-await check('delete a feature with unpushed work asks twice', { kind: 'feature', host: 'local', name: 'feature/login' }, async p => {
+await check('delete a feature with unpushed work asks twice', { kind: 'feature', name: 'feature/login' }, async p => {
   const call = p.w.go.main.App.Call
-  p.w.go.main.App.Call = async (host, method, params) => {
-    const res = await call(host, method, params)
+  p.w.go.main.App.Call = async (method, params) => {
+    const res = await call(method, params)
     if (method === 'DeleteFeature' && !JSON.parse(params).force) throw 'api has unpushed work'
     return res
   }
@@ -192,13 +231,13 @@ await check('delete a feature with unpushed work asks twice', { kind: 'feature',
   expect(forced.join() === 'false,true', 'DeleteFeature force ' + forced)
 })
 
-await check('remove a clone', { kind: 'feature', host: 'local', name: 'feature/login' }, async p => {
+await check('remove a clone', { kind: 'feature', name: 'feature/login' }, async p => {
   await p.click('remove')
   await p.answer('Remove')
   expect(p.calls.some(c => c.method === 'DeleteClone'), 'no DeleteClone call')
 })
 
-await check('closed session: resume', { kind: 'session', host: 'local', feature: 'feature/login', name: 'review' }, async p => {
+await check('closed session: resume', { kind: 'session', feature: 'feature/login', name: 'review' }, async p => {
   has(p.text('.main'), 'This session is closed')
   expect(!p.d.querySelector('.terminal'), 'terminal shown for a closed session')
   await p.click('Resume')
@@ -206,82 +245,165 @@ await check('closed session: resume', { kind: 'session', host: 'local', feature:
   expect(c && c.params.session === 'review', 'Resume ' + JSON.stringify(c))
 })
 
-await check('context: items, editor, offered repos', { kind: 'ctx', host: 'local', name: 'org' }, async p => {
+await check('context: items, editor, offered repos', { kind: 'ctx', name: 'org' }, async p => {
   const m = p.text('.main')
-  for (const s of ['github:acme', '/Users/me/code/web', 'local-root', 'Never push to main.']) has(m, s)
+  for (const s of ['gl.company.com', 'logged in as me', '/Users/me/code/web', 'Local folder with multiple repos', '/Users/me/work', 'Docs folders', '/Users/me/handbook', 'Other settings', 'auto-approve']) has(m, s)
   await p.click('List repos')
   has(p.text('.main'), 'github.com/acme/billing')
   await p.click('add')
   const add = p.calls.find(c => c.method === 'AddRepo')
-  expect(add && add.params.ws === 'shop' && add.params.ref === '/Users/me/code/web', 'AddRepo ' + JSON.stringify(add))
+  expect(add && add.params.feature === 'feature/login' && add.params.ref === '/Users/me/code/web', 'AddRepo ' + JSON.stringify(add))
   await p.click('Edit')
-  const area = [...p.d.querySelectorAll('textarea')].find(t => t.value.startsWith('read:'))
-  expect(area && area.value === 'read: *', 'auto-approve text ' + area?.value)
+  for (const s of ['Auto-approve', 'Memory', 'CPUs', 'Notify', 'SSH', 'Policy']) expect(!p.text('.form').includes(s), s + ' in the context form')
   await p.click('Save')
+  has(p.text('.crumbs'), 'Contexts/org')
   const c = p.calls.find(c => c.method === 'SaveContext')
-  expect(c && c.params.context.remote === 'github:acme' && c.params.context.auto_approve[0].mode === 'read', 'SaveContext ' + JSON.stringify(c))
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"gl.company.com","type":"gitlab","group":""}]' && c.params.context.auto_approve[0].mode === 'read', 'SaveContext ' + JSON.stringify(c))
 })
 
-await check('new workspace dialog: repos by full path', { kind: 'host', host: 'local' }, async p => {
-  await p.click('New workspace')
-  await p.type(p.d.querySelector('.modal input'), 'pay')
-  await p.click('Choose folder…')
-  await p.click('Choose folder…')
-  const area = p.d.querySelector('.modal textarea')
-  expect(area.value === '/Users/me/My Code/tool', 'repos text ' + area.value)
-  await p.answer('Create')
-  const c = p.calls.find(c => c.method === 'CreateWorkspace')
-  expect(c && c.params.name === 'pay' && c.params.contexts.join() === 'org' && JSON.stringify(c.params.repos) === '["/Users/me/My Code/tool"]', 'CreateWorkspace ' + JSON.stringify(c))
-  expect(!p.calls.some(c => c.method === 'CreateFeature' || c.method === 'Run'), 'a feature was started')
+await check('new context page: lists of items', { kind: 'ctx-new' }, async p => {
+  const labels = [...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join()
+  expect(labels === 'Name,Servers,Local repos,Local folder with multiple repos,Docs folders', 'fields: ' + labels)
+  expect(!p.d.querySelector('.form textarea'), 'a text area')
+  await p.type(p.d.querySelector('.form input'), 'team')
+  const box = label => p.d.querySelector(`input[aria-label="Add to ${label}"]`)
+  await p.click('Choose folders for Docs folders')
+  await p.click('Choose folders for Docs folders') // the same ones again
+  await p.click('Remove /Users/me/My Code/tool')
+  await p.type(box('Docs folders'), '~/more docs')
+  box('Docs folders').dispatchEvent(new p.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await sleep(50)
+  await p.type(box('Local folder with multiple repos'), '~/code') // typed, not added: saved all the same
+  await p.click('Create')
+  const c = p.calls.find(c => c.method === 'SaveContext')
+  expect(c && c.params.create && c.params.context.name === 'team' && c.params.context.docs.join() === '/Users/me/My Code/site,~/more docs' &&
+    c.params.context.local_roots.join() === '~/code', 'SaveContext ' + JSON.stringify(c))
+  has(p.text('.crumbs'), 'Contexts/team')
 })
 
-await check('new feature dialog creates it and starts main', { kind: 'ws', host: 'local', name: 'shop' }, async p => {
+const until = async (what, cond) => {
+  for (let i = 0; i < 60; i++) { if (cond()) return; await sleep(50) }
+  throw new Error('timed out: ' + what)
+}
+
+await check('new context: add a server and log in', { kind: 'ctx-new' }, async p => {
+  p.w.mockLoginMs = 400
+  await p.type(p.d.querySelector('.form input'), 'corp')
+  await p.click('+ Add server')
+  await p.type(p.d.querySelector('input[aria-label=Server]'), 'https://github.corp.com/team')
+  await until('type asked for', () => p.text('.login-line').includes('choose GitLab or GitHub'))
+  const type = p.d.querySelector('select[aria-label=Type]')
+  Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(type, 'github')
+  type.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  await until('login state', () => p.text('.login-line').includes('not logged in'))
+  await p.click('Log in')
+  expect(p.d.querySelector('.login-term .terminal'), 'no terminal')
+  await until('logged in', () => p.text('.login-line').includes('logged in as me'))
+  await until('terminal gone', () => !p.d.querySelector('.login-term'))
+  await p.click('+ Add server') // left empty: not saved
+  await p.click('Create')
+  const c = p.calls.find(c => c.method === 'SaveContext')
+  expect(c && JSON.stringify(c.params.context.servers) === '[{"host":"https://github.corp.com/team","type":"github","group":""}]', 'SaveContext ' + JSON.stringify(c))
+})
+
+await check('known server fills in its type; a row can be removed', { kind: 'ctx-new' }, async p => {
+  await p.click('+ Add server')
+  await p.type(p.d.querySelector('input[aria-label=Server]'), 'gl.company.com')
+  await until('type found', () => p.d.querySelector('select[aria-label=Type]').value === 'gitlab')
+  await until('logged in', () => p.text('.login-line').includes('logged in as me'))
+  await p.click('Remove server gl.company.com')
+  expect(!p.d.querySelector('.server'), 'row still there')
+})
+
+await check('new feature: a server without login can be fixed in place', { kind: 'ws', name: 'shop' }, async p => {
+  p.w.mockLoginMs = 200
+  delete p.w.mockLogin['gl.company.com']
   await p.click('New feature')
-  for (const s of ['New feature in shop', 'github.com/acme/api', '/Users/me/code/web', 'github.com/acme/docs (read-only)']) has(p.text('.modal'), s)
-  await p.type(p.d.querySelector('.modal input'), 'feature/new')
-  await p.answer('Create')
-  await new Promise(r => setTimeout(r, 200))
+  await until('problem shown', () => p.text('.server.failed').includes('not logged in'))
+  has(p.text('.repo-table'), '/Users/me/code/web')
+  const before = p.calls.filter(c => c.method === 'ContextRepos').length
+  await p.click('Log in')
+  await until('problem gone', () => !p.d.querySelector('.server.failed'))
+  expect(p.calls.filter(c => c.method === 'ContextRepos').length > before, 'list not loaded again')
+})
+
+await check('new workspace page: name, then context, nothing else', { kind: 'workspaces' }, async p => {
+  await p.click('New workspace')
+  expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Name,Context', 'fields: ' + p.text('.form'))
+  await p.type(p.d.querySelector('.form input'), 'pay')
+  await p.click('Create')
+  const c = p.calls.find(c => c.method === 'CreateWorkspace')
+  expect(c && JSON.stringify(c.params) === '{"name":"pay","contexts":["org"]}', 'CreateWorkspace ' + JSON.stringify(c))
+  expect(!p.calls.some(c => c.method === 'CreateFeature' || c.method === 'Run'), 'a feature was started')
+  has(p.text('.crumbs'), 'Workspaces/pay')
+})
+
+const tick = async (p, label) => {
+  const box = p.d.querySelector(`input[aria-label="${label}"]`)
+  if (!box) throw new Error(`no checkbox "${label}" in ${p.text('.repo-table')}`)
+  box.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+  await sleep(50)
+}
+const ticked = p => [...p.d.querySelectorAll('.repo-table input')].filter(b => b.checked).map(b => b.getAttribute('aria-label')).join()
+
+await check('new feature page: repo table with write and read', { kind: 'ws', name: 'shop' }, async p => {
+  await p.click('New feature')
+  for (const s of ['New feature in shop', 'WRITE', 'READ', 'github.com/acme/api', '/Users/me/code/web', 'Public API']) has(p.text('.main'), s)
+  for (const s of ['Agent', 'Memory', 'CPUs']) expect(!p.text('.form').includes(s), s + ' in the form')
+  await p.type(p.d.querySelector('.form input'), 'feature/new')
+  expect(ticked(p) === '', 'ticked at first: ' + ticked(p))
+  await tick(p, 'Write github.com/acme/api')
+  await tick(p, 'Write /Users/me/code/web')
+  await tick(p, 'Read /Users/me/code/web') // moves it from write to read
+  await tick(p, 'Write github.com/acme/billing')
+  await tick(p, 'Write github.com/acme/billing') // and off again
+  await p.click('Choose folders…')
+  expect(ticked(p) === 'Write /Users/me/My Code/tool,Write /Users/me/My Code/site,Read /Users/me/code/web,Write github.com/acme/api', 'ticked: ' + ticked(p))
+  await p.click('Create')
+  await sleep(200)
   const cf = p.calls.find(c => c.method === 'CreateFeature')
   const run = p.calls.find(c => c.method === 'Run')
-  expect(cf && cf.params.ws === 'shop' && cf.params.name === 'feature/new', 'CreateFeature ' + JSON.stringify(cf))
+  expect(cf && cf.params.ws === 'shop' && cf.params.name === 'feature/new' && cf.params.repos.sort().join() === '/Users/me/My Code/site,/Users/me/My Code/tool,github.com/acme/api' &&
+    cf.params.read_repos.join() === '/Users/me/code/web', 'CreateFeature ' + JSON.stringify(cf))
   expect(run && run.params.feature === 'feature/new' && run.params.session === 'main' && run.params.argv[0] === 'claude', 'Run ' + JSON.stringify(run))
+  has(p.text('.crumbs'), 'shop/feature/new')
 })
 
-await check('workspace: features, repos, add and remove', { kind: 'ws', host: 'local', name: 'shop' }, async p => {
-  const m = p.text('.main')
-  for (const s of ['3 repos · 2 features', 'feature/login', 'fix/billing', '1 to sync', '/Users/me/code/web', 'github.com/acme/api', 'org']) has(m, s)
-  expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete').disabled, 'Delete enabled with features')
+await check('add repos to a feature', { kind: 'feature', name: 'feature/login' }, async p => {
   await p.click('Add repos')
-  await p.click('Choose folder…')
-  await p.answer('Add')
-  const a = p.calls.find(c => c.method === 'AddRepo')
-  expect(a && a.params.ws === 'shop' && a.params.ref === '/Users/me/My Code/tool', 'AddRepo ' + JSON.stringify(a))
-  await p.click('remove')
-  await p.answer('Remove')
-  const d = p.calls.find(c => c.method === 'DeleteRepo')
-  expect(d && d.params.ws === 'shop' && d.params.source === 'github.com/acme/api', 'DeleteRepo ' + JSON.stringify(d))
+  expect(!p.text('.repo-table').includes('github.com/acme/api'), 'lists a repo the feature has')
+  await tick(p, 'Read github.com/acme/billing')
+  await p.type(p.d.querySelector('.repo-path'), 'github.com/other/tool')
+  await p.click('Add')
+  await sleep(100)
+  const adds = p.calls.filter(c => c.method === 'AddRepo').map(c => `${c.params.feature} ${c.params.ref} ${c.params.read_only}`)
+  expect(adds.join() === 'feature/login github.com/acme/billing true,feature/login github.com/other/tool false', 'AddRepo ' + adds)
+  has(p.text('.main'), 'github.com/other/tool')
 })
 
-await check('delete an empty workspace', { kind: 'ws', host: 'local', name: 'empty' }, async p => {
+await check('workspace page: features and contexts, no repos', { kind: 'ws', name: 'shop' }, async p => {
+  const m = p.text('.main')
+  for (const s of ['2 features', 'feature/login', 'fix/billing', 'org']) has(m, s)
+  expect([...p.d.querySelectorAll('.main h3')].map(h => h.textContent).join() === 'Features,Contexts', 'sections')
+  expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete').disabled, 'Delete enabled with features')
+})
+
+await check('delete an empty workspace', { kind: 'ws', name: 'empty' }, async p => {
   await p.click('Delete')
   await p.answer('Delete')
   expect(p.calls.some(c => c.method === 'DeleteWorkspace' && c.params.name === 'empty'), 'no DeleteWorkspace call')
+  expect(p.text('.crumbs') === 'Workspaces', 'still on ' + p.text('.crumbs'))
 })
 
-await check('feature: sync clones missing repos', { kind: 'feature', host: 'local', name: 'feature/login' }, async p => {
+await check('feature: sync', { kind: 'feature', name: 'feature/login' }, async p => {
   await p.click('Sync')
   const c = p.calls.find(c => c.method === 'Sync')
   expect(c && c.params.feature === 'feature/login' && c.params.repos.length === 0, 'Sync ' + JSON.stringify(c))
-  has(p.text('.notices'), 'cloned github.com/acme/docs')
+  has(p.text('.notices'), 'synced github.com/acme/api')
 })
 
-await check('selection saved by an older version', { kind: 'session', host: 'local', ws: 'old', name: 'main' }, async p => {
-  has(p.text('.main'), 'This machine')
-})
-
-await check('add host dialog', { kind: 'host', host: 'local' }, async p => {
-  await p.click('+ Remote host')
-  has(p.text('.modal'), 'Add a remote host')
+await check('selection saved by a version with hosts', { kind: 'host', host: 'local' }, async p => {
+  has(p.text('.main h2'), 'Workspaces')
 })
 
 console.log(failed ? `${failed} failed` : 'all passed')

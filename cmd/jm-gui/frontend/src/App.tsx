@@ -1,164 +1,156 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Hosts } from '../wailsjs/go/main/App'
 import { api, errText } from './api'
 import { ApprovalsPane } from './Approvals'
-import { CreateFeature } from './CreateFeature'
+import { AddRepos, CreateFeature } from './CreateFeature'
 import { CreateWorkspace } from './CreateWorkspace'
+import { Breadcrumbs, crumbsOf, sameSel, savedSelection } from './nav'
 import { ContextForm, ContextPane, blankContext } from './panes/ContextPane'
-import { FeaturePane } from './panes/FeaturePane'
-import { HostDialog, HostPane } from './panes/HostPane'
-import { SessionPane } from './panes/SessionPane'
+import { DiffPane, FeaturePane, PushPane } from './panes/FeaturePane'
+import { ContextsPane, WorkspacesPane } from './panes/ListPanes'
+import { NewSession, NewWindow, SessionPane } from './panes/SessionPane'
+import { SettingsPane } from './panes/SettingsPane'
 import { WorkspacePane } from './panes/WorkspacePane'
-import { HostState, Sidebar } from './Sidebar'
-import type { HostView, Request, Selection } from './types'
-import { Empty, Modal, NoticeProvider } from './ui'
+import { Sidebar } from './Sidebar'
+import type { Selection, Snapshot } from './types'
+import { Empty, NoticeList, NoticeProvider } from './ui'
 
 const POLL_MS = 3000
 
-// savedSelection drops a session remembered by a version without features.
-function savedSelection(s: Selection): Selection {
-  return s.kind === 'session' && !s.feature ? { kind: 'host', host: s.host } : s
-}
-
 export default function App() {
-  const [hosts, setHosts] = useState<HostView[]>([{ name: 'local', local: true, connected: true }])
-  const [states, setStates] = useState<Record<string, HostState>>({})
+  const [snap, setSnap] = useState<Snapshot>()
+  const [error, setError] = useState('')
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('jm.open') ?? '{}') } catch { return {} }
   })
-  const [sel, setSel] = useState<Selection>(() => {
-    try { return savedSelection(JSON.parse(localStorage.getItem('jm.sel') ?? '')) } catch { return { kind: 'host', host: 'local' } }
-  })
-  const [dialog, setDialog] = useState<null | { kind: 'host' } | { kind: 'ws' | 'ctx'; host: string } | { kind: 'feature'; host: string; ws: string }>(null)
-  const inflight = useRef<Record<string, boolean>>({})
-  const openRef = useRef(open)
-  openRef.current = open
+  const [sel, select] = useState<Selection>(savedSelection)
 
   useEffect(() => { localStorage.setItem('jm.open', JSON.stringify(open)) }, [open])
   useEffect(() => { localStorage.setItem('jm.sel', JSON.stringify(sel)) }, [sel])
 
-  const loadHost = useCallback(async (name: string) => {
-    if (inflight.current[name]) return
-    inflight.current[name] = true
-    setStates(s => ({ ...s, [name]: { ...s[name], loading: true, error: s[name]?.error ?? '' } }))
-    try {
-      const snap = await api(name).snapshot()
-      setStates(s => ({ ...s, [name]: { snap, error: '', loading: false } }))
-    } catch (e) {
-      setStates(s => ({ ...s, [name]: { ...s[name], error: errText(e), loading: false } }))
-    } finally {
-      inflight.current[name] = false
-    }
+  // refresh loads the state, one load at a time.
+  const loading = useRef<Promise<void> | null>(null)
+  const refresh = useCallback((): Promise<void> => {
+    loading.current ??= (async () => {
+      try {
+        setSnap(await api.snapshot())
+        setError('')
+      } catch (e) {
+        setError(errText(e))
+      }
+    })().finally(() => { loading.current = null })
+    return loading.current
   }, [])
-
-  // refresh reloads the host list and every host that is open in the sidebar
-  // (or selected); remote hosts are only contacted when shown.
-  const selRef = useRef(sel)
-  selRef.current = sel
-  const refresh = useCallback(async () => {
-    let hs: HostView[] = []
-    try { hs = await Hosts() } catch { return }
-    setHosts(hs)
-    const s = selRef.current
-    const shown = new Set(hs.filter(h => openRef.current[h.name] ?? h.local).map(h => h.name))
-    if (s.kind !== 'approvals' && s.kind !== 'none') shown.add(s.host)
-    if (s.kind === 'approvals') hs.forEach(h => { if (h.local || h.connected) shown.add(h.name) })
-    shown.forEach(n => { if (hs.some(h => h.name === n)) loadHost(n) })
-  }, [loadHost])
-
   useEffect(() => {
     refresh()
     const t = setInterval(refresh, POLL_MS)
     return () => clearInterval(t)
   }, [refresh])
 
-  const toggle = (key: string) => {
-    setOpen(o => {
-      const host = hosts.find(h => h.name === key)
-      const cur = o[key] ?? (host ? host.local : true)
-      return { ...o, [key]: !cur }
-    })
-    setTimeout(refresh, 0)
+  // leave goes from this page to the next once the new state is loaded, unless
+  // the user went elsewhere meanwhile (creating a feature takes a minute).
+  const leave = async (next: Selection) => {
+    await loading.current
+    await refresh()
+    select(cur => sameSel(cur, sel) ? next : cur)
   }
-  const select = (s: Selection) => { setSel(s); setTimeout(refresh, 0) }
 
-  const allRequests: { host: string; r: Request }[] = []
-  for (const h of hosts) for (const r of states[h.name]?.snap?.requests ?? []) allRequests.push({ host: h.name, r })
-  const localMCP = states['local']?.snap?.mcp
-  const mcpNote = localMCP && !localMCP.running ? 'The agent tool server is not running on this machine: agents cannot ask for repos. Start it under This machine.' : ''
+  const workspaces = snap?.workspaces ?? []
+  const contexts = snap?.contexts ?? []
+  const requests = snap?.requests ?? []
+  // linked are the contexts of a workspace.
+  const linked = (ws: string) => contexts.filter(c => c.workspaces?.includes(ws))
+  const findFeature = (name: string) => workspaces.flatMap(w => w.features ?? []).find(f => f.name === name)
 
   useEffect(() => {
-    document.title = allRequests.length ? `jm (${allRequests.length})` : 'jm'
-  }, [allRequests.length])
+    document.title = requests.length ? `jm (${requests.length})` : 'jm'
+  }, [requests.length])
 
-  const pane = () => {
-    if (sel.kind === 'approvals') return <ApprovalsPane all={allRequests} after={refresh} mcpNote={mcpNote} />
-    if (sel.kind === 'none') return <Empty>Pick something on the left.</Empty>
-    const host = hosts.find(h => h.name === sel.host)
-    const st = states[sel.host]
-    if (!host) return <Empty>Host {sel.host} is gone.</Empty>
-    if (sel.kind === 'host') return <HostPane host={host} snap={st?.snap} error={st?.error ?? ''} refresh={refresh} onGone={() => select({ kind: 'host', host: 'local' })} />
-    const snap = st?.snap
-    if (!snap) return <Empty>{st?.error ? st.error : 'Loading…'}</Empty>
-    const back = () => select({ kind: 'host', host: sel.host })
-    if (sel.kind === 'ctx') {
-      const c = (snap.contexts ?? []).find(x => x.name === sel.name)
-      return c ? <ContextPane host={sel.host} ctx={c} workspaces={snap.workspaces ?? []} refresh={refresh} onGone={back} />
-        : <Empty>Context {sel.name} is gone.</Empty>
-    }
-    if (sel.kind === 'ws') {
-      const w = (snap.workspaces ?? []).find(x => x.name === sel.name)
-      return w ? <WorkspacePane host={sel.host} ws={w} contexts={snap.contexts ?? []} refresh={refresh} onGone={back}
-        newFeature={() => setDialog({ kind: 'feature', host: sel.host, ws: w.name })}
-        openFeature={n => select({ kind: 'feature', host: sel.host, name: n })} />
-        : <Empty>Workspace {sel.name} is gone.</Empty>
+  const page = () => {
+    if (!snap) return <Empty>{error || 'Loading…'}</Empty>
+    switch (sel.kind) {
+      case 'workspaces':
+        return <WorkspacesPane workspaces={workspaces} open={name => select({ kind: 'ws', name })} create={() => select({ kind: 'ws-new' })} />
+      case 'ws-new':
+        return <CreateWorkspace contexts={contexts} onCancel={() => select({ kind: 'workspaces' })} onDone={name => leave({ kind: 'ws', name })} />
+      case 'contexts':
+        return <ContextsPane contexts={contexts} open={name => select({ kind: 'ctx', name })} create={() => select({ kind: 'ctx-new' })} />
+      case 'ctx-new':
+        return <ContextForm initial={blankContext()} create onCancel={() => select({ kind: 'contexts' })} onSaved={name => leave({ kind: 'ctx', name })} />
+      case 'approvals':
+        return <ApprovalsPane requests={requests} after={refresh}
+          mcpNote={snap.mcp.running ? '' : 'The agent tool server is not running: agents cannot ask for repos. Start it in Settings.'} />
+      case 'settings':
+        return <SettingsPane snap={snap} />
+      case 'ctx':
+      case 'ctx-edit': {
+        const c = contexts.find(x => x.name === sel.name)
+        if (!c) return <Empty>Context {sel.name} is gone.</Empty>
+        const back: Selection = { kind: 'ctx', name: c.name }
+        return sel.kind === 'ctx'
+          ? <ContextPane ctx={c} workspaces={workspaces} refresh={refresh} edit={() => select({ kind: 'ctx-edit', name: c.name })} onGone={() => leave({ kind: 'contexts' })} />
+          : <ContextForm initial={c.settings} create={false} onCancel={() => select(back)} onSaved={() => leave(back)} />
+      }
+      case 'ws':
+      case 'feature-new': {
+        const name = sel.kind === 'feature-new' ? sel.ws : sel.name
+        const w = workspaces.find(x => x.name === name)
+        if (!w) return <Empty>Workspace {name} is gone.</Empty>
+        const back: Selection = { kind: 'ws', name }
+        if (sel.kind === 'feature-new') {
+          return <CreateFeature ws={name} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
+        }
+        return <WorkspacePane ws={w} contexts={contexts} onGone={() => leave({ kind: 'workspaces' })}
+          newFeature={() => select({ kind: 'feature-new', ws: name })}
+          openFeature={n => select({ kind: 'feature', name: n })} />
+      }
     }
     const name = sel.kind === 'feature' ? sel.name : sel.feature
-    const f = (snap.workspaces ?? []).flatMap(w => w.features ?? []).find(x => x.name === name)
+    const f = findFeature(name)
     if (!f) return <Empty>Feature {name} is gone.</Empty>
-    const openWorkspace = () => select({ kind: 'ws', host: sel.host, name: f.workspace })
-    if (sel.kind === 'feature') {
-      return <FeaturePane host={sel.host} feature={f} refresh={refresh} onGone={openWorkspace} openWorkspace={openWorkspace}
-        requests={(snap.requests ?? []).filter(r => r.feature === f.name)}
-        openSession={n => select({ kind: 'session', host: sel.host, feature: f.name, name: n })} />
+    const back: Selection = { kind: 'feature', name }
+    switch (sel.kind) {
+      case 'feature':
+        return <FeaturePane feature={f} refresh={refresh} requests={requests.filter(r => r.feature === name)}
+          addRepos={() => select({ kind: 'repo-add', feature: name })} newSession={() => select({ kind: 'session-new', feature: name })} openSession={n => select({ kind: 'session', feature: name, name: n })}
+          push={repos => select({ kind: 'push', feature: name, repos })} diff={() => select({ kind: 'diff', feature: name })}
+          onGone={() => leave({ kind: 'ws', name: f.workspace })} />
+      case 'repo-add':
+        return <AddRepos feature={name} have={(f.repos ?? []).map(r => r.source)} contexts={linked(f.workspace)}
+          onCancel={() => select(back)} onDone={() => leave(back)} />
+      case 'push':
+        return <PushPane feature={name} after={refresh} onCancel={() => select(back)}
+          repos={(f.repos ?? []).filter(r => r.mode === 'write' && (!sel.repos.length || sel.repos.includes(r.name)))} />
+      case 'diff':
+        return <DiffPane feature={name} />
+      case 'session-new':
+        return <NewSession feature={name} existing={(f.sessions ?? []).map(s => s.name)} onCancel={() => select(back)}
+          onDone={n => leave({ kind: 'session', feature: name, name: n })} />
+      case 'window-new': {
+        const session: Selection = { kind: 'session', feature: name, name: sel.session }
+        return <NewWindow feature={name} session={sel.session} onCancel={() => select(session)} onDone={() => leave(session)} />
+      }
+      case 'session':
+        return <SessionPane feature={f} name={sel.name} session={(f.sessions ?? []).find(s => s.name === sel.name)}
+          newWindow={() => select({ kind: 'window-new', feature: name, session: sel.name })} onGone={() => leave(back)} />
     }
-    return <SessionPane host={sel.host} feature={f} name={sel.name} session={(f.sessions ?? []).find(s => s.name === sel.name)}
-      onGone={() => select({ kind: 'feature', host: sel.host, name: f.name })} />
   }
 
   return (
     <NoticeProvider after={refresh}>
       <div className="app">
-        <Sidebar hosts={hosts} states={states} open={open} toggle={toggle} sel={sel} select={select}
-          pending={allRequests.length}
-          onAddHost={() => setDialog({ kind: 'host' })}
-          onNewWS={h => setDialog({ kind: 'ws', host: h })}
-          onNewFeature={(h, ws) => setDialog({ kind: 'feature', host: h, ws })}
-          onNewCtx={h => setDialog({ kind: 'ctx', host: h })} />
-        <main className="main">{pane()}</main>
+        <Sidebar snap={snap} open={open} toggle={key => setOpen(o => ({ ...o, [key]: !(o[key] ?? true) }))} sel={sel} select={select} />
+        <main className="main">
+          <Breadcrumbs crumbs={crumbsOf(sel, n => findFeature(n)?.workspace)} select={select} />
+          {snap && error ? <div className="banner error">{error}</div> : null}
+          <NoticeList />
+          <Page key={JSON.stringify(sel)}>{page()}</Page>
+        </main>
       </div>
-      {dialog?.kind === 'host' ? (
-        <HostDialog onClose={() => setDialog(null)} onDone={n => {
-          setDialog(null)
-          setOpen(o => ({ ...o, [n]: true }))
-          select({ kind: 'host', host: n })
-        }} />
-      ) : null}
-      {dialog?.kind === 'ws' && states[dialog.host]?.snap ? (
-        <CreateWorkspace host={dialog.host} snap={states[dialog.host]!.snap!} onClose={() => setDialog(null)}
-          onDone={n => { const h = dialog.host; setDialog(null); select({ kind: 'ws', host: h, name: n }) }} />
-      ) : null}
-      {dialog?.kind === 'feature' ? (
-        <CreateFeature host={dialog.host} ws={dialog.ws}
-          repos={states[dialog.host]?.snap?.workspaces?.find(w => w.name === dialog.ws)?.repos ?? []} onClose={() => setDialog(null)}
-          onDone={n => { const h = dialog.host; setDialog(null); select({ kind: 'feature', host: h, name: n }) }} />
-      ) : null}
-      {dialog?.kind === 'ctx' ? (
-        <Modal title="New context" wide onClose={() => setDialog(null)}>
-          <ContextForm initial={blankContext()} create host={dialog.host} onCancel={() => setDialog(null)}
-            onSaved={n => { const h = dialog.host; setDialog(null); select({ kind: 'ctx', host: h, name: n }) }} />
-        </Modal>
-      ) : null}
     </NoticeProvider>
   )
+}
+
+// Page is keyed by the selection, so every page starts fresh.
+function Page({ children }: { children: React.ReactNode }) {
+  return <>{children}</>
 }

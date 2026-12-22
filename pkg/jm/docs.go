@@ -28,12 +28,9 @@ func (m *Manager) WriteAgentDocs(ft *Feature) error {
 			fmt.Fprintf(&b, "- `%s/` — %s, branch `%s`\n", e.Rel(), e.Source, ft.Name)
 		}
 	}
-	ctxs, _ := m.Contexts(ft)
 	var docs []string
-	for _, c := range ctxs {
-		if c.Docs != "" {
-			docs = append(docs, fmt.Sprintf("- `%s/` — %s context documentation (read-only). Read it for conventions and background.", c.DocsMountPath(), c.Name))
-		}
+	for _, d := range m.docsMounts(ft) {
+		docs = append(docs, fmt.Sprintf("- `%s/` — %s context documentation (read-only). Read it for conventions and background.", d.Path, d.Context))
 	}
 	if len(docs) > 0 {
 		b.WriteString("\n## Documentation\n\n" + strings.Join(docs, "\n") + "\n")
@@ -57,4 +54,20 @@ func (m *Manager) WriteAgentDocs(ft *Feature) error {
 		}
 	}
 	return nil
+}
+
+// docsMounts are the docs folders a feature's sandbox has. An older jm did
+// not record them; it mounted the one folder of each context.
+func (m *Manager) docsMounts(ft *Feature) []DocsMount {
+	if ft.Docs != nil {
+		return ft.Docs
+	}
+	var out []DocsMount
+	ctxs, _ := m.Contexts(ft)
+	for _, c := range ctxs {
+		if len(c.Docs) == 1 {
+			out = append(out, c.DocsMounts()...)
+		}
+	}
+	return out
 }

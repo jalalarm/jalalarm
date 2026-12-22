@@ -27,10 +27,9 @@ approval loop in this terminal. Keep it running in its own terminal tab.
 
 Agents call list_repos to see what their contexts offer and request_repo to
 ask for a repo. Requests that a context's auto-approve rules allow are
-cloned at once; for the others jm asks here: y (clone for writing, in that
-feature), a (the same, and add it to the workspace for new features), r
-(read-only reference), n (deny) or s (decide later). Ctrl-C stops it.
-Only one jm mcp runs per home.`,
+cloned at once; for the others jm asks here: y (clone for writing), r
+(read-only reference), n (deny) or s (decide later). Ctrl-C stops it. Only
+one jm mcp runs per home.`,
 		Example: `  jm mcp
   jm mcp --port 7800`,
 		Args: needArgs(),
@@ -217,8 +216,8 @@ clone fast) and a cached list of each context's remote repos.`,
 	var older time.Duration
 	prune := &cobra.Command{
 		Use:   "prune",
-		Short: "Remove mirrors not used by any workspace or feature and not fetched recently",
-		Long: `Remove repo mirrors that no workspace or feature uses and that were not fetched for
+		Short: "Remove mirrors not used by any feature and not fetched recently",
+		Long: `Remove repo mirrors that no feature uses and that were not fetched for
 --older (default 30 days). They are re-created when needed.`,
 		Example: `  jm cache prune
   jm cache prune --older 24h`,

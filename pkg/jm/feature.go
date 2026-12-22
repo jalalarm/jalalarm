@@ -30,7 +30,10 @@ type Feature struct {
 	Memory    string                `yaml:"memory,omitempty"`
 	CPUs      int                   `yaml:"cpus,omitempty"`
 	Repos     map[string]*RepoEntry `yaml:"repos,omitempty"`
-	Created   time.Time             `yaml:"created"`
+	// Docs are the docs folders the sandbox mounts, fixed at its creation.
+	// Features of older versions have none recorded (nil), see docsMounts.
+	Docs    []DocsMount `yaml:"docs"`
+	Created time.Time   `yaml:"created"`
 }
 
 // bySource finds a feature's clone of a repo by the repo's full path.
@@ -68,6 +71,8 @@ type Manager struct {
 	Engine Engine
 	R      Runner
 	Out    io.Writer
+
+	logins statusCache
 }
 
 func (m *Manager) logf(format string, a ...any) {
@@ -170,6 +175,8 @@ func (m *Manager) BySandbox(sandbox string) (*Feature, error) {
 type NewOpts struct {
 	Name      string
 	Workspace string
+	Repos     []string // to work on, by full path (see ResolveFull)
+	ReadRepos []string // read-only references, by full path
 	Ports     []int
 	Memory    string // default: the workspace's, else its contexts'
 	CPUs      int
@@ -187,6 +194,39 @@ func (m *Manager) Contexts(ft *Feature) ([]*Context, error) {
 	return m.workspaceContexts(ws)
 }
 
+// newClone is a repo a new feature clones.
+type newClone struct {
+	src  RepoSource
+	mode string // write | read
+}
+
+// featureClones are the repos a new feature clones, each once: those given by
+// full path for writing, then the read-only references. Write wins when a repo
+// is in both lists.
+func featureClones(write, read []string, ctxs []*Context) ([]newClone, error) {
+	var out []newClone
+	seen := map[string]bool{}
+	add := func(src RepoSource, mode string) {
+		if !seen[src.String()] {
+			seen[src.String()] = true
+			out = append(out, newClone{src, mode})
+		}
+	}
+	for _, l := range []struct {
+		refs []string
+		mode string
+	}{{write, "write"}, {read, "read"}} {
+		for _, r := range l.refs {
+			src, err := ResolveFull(r, ctxs)
+			if err != nil {
+				return nil, err
+			}
+			add(src, l.mode)
+		}
+	}
+	return out, nil
+}
+
 // NewFeature creates a feature: folder, sandbox, a clone of each repo of its
 // workspace, CLAUDE.md, MCP.
 func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
@@ -202,19 +242,6 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 		}
 		return nil, fmt.Errorf("feature %q clashes with %q (same folder %s)", o.Name, other.Name, slug)
 	}
-	// Held until the feature is saved, so its workspace cannot be deleted meanwhile.
-	unlock, err := m.lockWorkspace(o.Workspace)
-	if err != nil {
-		return nil, err
-	}
-	locked := true
-	release := func() {
-		if locked {
-			locked = false
-			unlock()
-		}
-	}
-	defer release()
 	ws, err := m.LoadWorkspace(o.Workspace)
 	if err != nil {
 		return nil, err
@@ -223,15 +250,21 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Check local repos before creating anything, so a moved one fails fast.
-	for _, r := range ws.Repos {
-		if r.Source.Kind == "local" && !isGitDir(r.Source.Path) {
-			return nil, fmt.Errorf("%s is not a git repository; fix it, or remove it from the workspace (jm delete repo %s -w %s)", r.Source, r.Source, ws.Name)
-		}
+	clones, err := featureClones(o.Repos, o.ReadRepos, ctxs)
+	if err != nil {
+		return nil, err
 	}
 	if !o.AllowSSHAgent {
 		if err := m.Engine.CheckIsolation(ctx); err != nil {
 			return nil, err
+		}
+	}
+	// Reach every remote before creating anything, so a wrong repo fails fast.
+	for _, c := range clones {
+		if c.src.Kind == "remote" {
+			if _, err := m.EnsureMirror(ctx, c.src, false); err != nil {
+				return nil, fmt.Errorf("%s: %w", c.src, err)
+			}
 		}
 	}
 	ft := &Feature{
@@ -261,6 +294,15 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 	if ft.CPUs == 0 {
 		ft.CPUs = 4
 	}
+	ft.Docs = []DocsMount{}
+	for _, c := range ctxs {
+		for _, d := range c.DocsMounts() {
+			if !fileExists(d.Host) {
+				return nil, fmt.Errorf("context %s: docs folder %s does not exist", c.Name, d.Host)
+			}
+			ft.Docs = append(ft.Docs, d)
+		}
+	}
 	for _, p := range o.Ports {
 		hp, err := freePort()
 		if err != nil {
@@ -269,6 +311,22 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 		ft.Ports = append(ft.Ports, PortMap{Host: hp, Sandbox: p})
 	}
 
+	// Held until the feature is saved, so its workspace is not deleted meanwhile.
+	unlock, err := m.lockWorkspace(ws.Name)
+	if err != nil {
+		return nil, err
+	}
+	locked := true
+	release := func() {
+		if locked {
+			locked = false
+			unlock()
+		}
+	}
+	defer release()
+	if _, err := m.LoadWorkspace(ws.Name); err != nil {
+		return nil, err
+	}
 	dir := m.FeatureDir(slug)
 	for _, d := range []string{dir, filepath.Join(dir, "_ref"), filepath.Join(dir, HomeDirName, "requests"), m.feedDir(slug)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -287,22 +345,19 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 	}
 
 	mounts := []Mount{{Host: dir}, {Host: m.feedDir(slug), Target: FeedMount, ReadOnly: true}}
-	for _, c := range ctxs {
-		if c.Docs != "" {
-			if !fileExists(c.Docs) {
-				cleanup()
-				return nil, fmt.Errorf("context %s: docs folder %s does not exist", c.Name, c.Docs)
-			}
-			mounts = append(mounts, Mount{Host: c.Docs, Target: c.DocsMountPath(), ReadOnly: true})
-		}
+	for _, d := range ft.Docs {
+		mounts = append(mounts, Mount{Host: d.Host, Target: d.Path, ReadOnly: true})
 	}
 	m.logf("creating sandbox %s ...", ft.Sandbox)
 	if err := m.Engine.Create(ctx, SandboxSpec{Name: ft.Sandbox, Agent: ft.Agent, Mounts: mounts, Memory: ft.Memory, CPUs: ft.CPUs, Ports: ft.Ports}); err != nil {
 		cleanup()
 		return nil, err
 	}
-	if _, err := m.CloneMissing(ctx, ft); err != nil {
-		m.logf("warning: %v", err)
+	for _, c := range clones {
+		if _, err := m.addClone(ctx, ft, c.src, "", c.mode); err != nil {
+			cleanup()
+			return nil, fmt.Errorf("%s: %w", c.src, err)
+		}
 	}
 	if err := m.WriteAgentDocs(ft); err != nil {
 		m.logf("warning: CLAUDE.md: %v", err)

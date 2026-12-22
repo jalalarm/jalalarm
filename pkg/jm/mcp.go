@@ -246,11 +246,8 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 				e := ft.Repos[n]
 				out.Repos = append(out.Repos, repoInfo{Folder: e.Rel(), Source: e.Source.String(), Mode: e.Mode})
 			}
-			ctxs, _ := m.Contexts(ft)
-			for _, c := range ctxs {
-				if c.Docs != "" {
-					out.Docs = append(out.Docs, c.DocsMountPath())
-				}
+			for _, d := range m.docsMounts(ft) {
+				out.Docs = append(out.Docs, d.Path)
 			}
 			pend, _ := m.Requests(ft.Slug, ReqPending)
 			for _, p := range pend {
@@ -271,9 +268,13 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			}
 			have := map[string]bool{}
 			for _, e := range ft.Repos {
-				have[e.Source.FullName] = true
+				have[e.Source.String()] = true
 			}
 			out := listReposOut{}
+			servers := 0
+			for _, c := range ctxs {
+				servers += len(c.Servers)
+			}
 			for _, c := range ctxs {
 				for _, r := range SearchCatalog(c.LocalRepos(), in.Query) {
 					inWS := false
@@ -284,24 +285,27 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 				}
 			}
 			for _, c := range ctxs {
-				if c.Remote == "" {
-					continue
-				}
-				repos, err := m.Catalog(ctx, c, false)
-				if err != nil {
-					out.Note += fmt.Sprintf("context %s: catalog unavailable (%v). ", c.Name, firstLine(err.Error()))
-					continue
-				}
-				for _, r := range SearchCatalog(repos, in.Query) {
-					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InFeature: have[r.FullName]})
-					if len(out.Repos) >= 100 {
-						out.Note += "Showing the first 100 matches; refine the query. "
-						return nil, out, nil
+				for _, sv := range c.Servers {
+					repos, err := m.Catalog(ctx, sv, catalogTTL)
+					if err != nil {
+						out.Note += firstLine(m.catalogProblem(ctx, sv, err).Problem()) + ". "
+						continue
+					}
+					for _, r := range SearchCatalog(repos, in.Query) {
+						name := r.FullName
+						if servers > 1 {
+							name = r.Source // the same name can be on both
+						}
+						if len(out.Repos) >= 100 {
+							out.Note += "Showing the first 100 matches; refine the query. "
+							return nil, out, nil
+						}
+						out.Repos = append(out.Repos, catRepo{Name: name, Description: r.Description, InFeature: have[r.Source]})
 					}
 				}
 			}
 			if len(out.Repos) == 0 && out.Note == "" {
-				out.Note = fmt.Sprintf("No repos found. The workspace needs a context with a remote or local repos (the user can run `jm link ctx <context> -w %s`).", ft.Workspace)
+				out.Note = fmt.Sprintf("No repos found. The workspace needs a context with a server or local repos (the user can run `jm link ctx <context> -w %s`).", ft.Workspace)
 			}
 			return nil, out, nil
 		})
@@ -318,7 +322,6 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			}
 			if r.Status == ReqPending {
 				m.logf("\n[%s] request: %s (%s) — %q", ft.Name, r.Repo, r.Mode, r.Reason)
-				go m.Notify(context.Background(), ft, "jm: repo request", ft.Name+": "+r.Repo+" ("+r.Mode+")")
 				r = m.waitRequest(ctx, r, requestWait)
 			} else if r.Auto {
 				m.logf("[%s] auto-approved %s (%s)", ft.Name, r.Repo, r.Mode)
@@ -388,12 +391,11 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 		fmt.Fprintln(o.Out, "no terminal input: requests stay pending (auto-approve rules still apply)")
 	}
 	skipped := map[string]bool{}
-	notified := map[string]bool{}
 	var cur *Request
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		// Import file-based requests and notify new pending ones.
+		// Import file-based requests.
 		if all, err := m.Features(); err == nil {
 			for _, ft := range all {
 				for _, r := range m.ImportFileRequests(ctx, ft) {
@@ -404,16 +406,6 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			}
 		}
 		pend, _ := m.Requests("", ReqPending)
-		for _, p := range pend {
-			if !notified[p.ID] {
-				notified[p.ID] = true
-				if p.Via == "file" {
-					if ft, err := m.LoadFeature(p.Feature); err == nil {
-						go m.Notify(context.Background(), ft, "jm: repo request", p.Feature+": "+p.Repo+" ("+p.Mode+")")
-					}
-				}
-			}
-		}
 		if cur != nil {
 			if fresh, err := m.GetRequest(cur.Slug, cur.ID); err != nil || fresh.Status != ReqPending {
 				cur = nil // decided elsewhere
@@ -423,7 +415,7 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			for _, p := range pend {
 				if !skipped[p.ID] {
 					cur = p
-					fmt.Fprintf(o.Out, "\n[%s] %s (%s) — %q\n  [y]es write / [a]dd to the workspace too / [r]ead-only / [n]o / [s]kip ? ", p.Feature, p.Repo, p.Mode, p.Reason)
+					fmt.Fprintf(o.Out, "\n[%s] %s (%s) — %q\n  [y]es write / [r]ead-only / [n]o / [s]kip ? ", p.Feature, p.Repo, p.Mode, p.Reason)
 					break
 				}
 			}
@@ -448,8 +440,6 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			switch strings.ToLower(line) {
 			case "y", "yes", "w":
 				err = m.Decide(ctx, cur, "write")
-			case "a", "add":
-				err = m.DecideForWorkspace(ctx, cur, "write")
 			case "r", "read":
 				err = m.Decide(ctx, cur, "read")
 			case "n", "no":

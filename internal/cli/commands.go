@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -165,44 +166,34 @@ func (a *app) inScope() string {
 // ---------- create / set
 
 func (a *app) cmdCreate() *cobra.Command {
-	return group("create", "Create a workspace, a feature, a context or a remote host",
-		`Create a workspace (a set of repos), a feature in it (a sandbox plus a branch
-in a clone of each repo), a context (where agents can get more repos, docs,
-and which repos they may add without asking), or a remote host (a server
-that runs jm, over ssh).`,
-		`  jm create ws shop -r ~/code/api -r github.com/acme/web
-  jm create feature feature/1 -w shop
-  jm create ctx org --remote github:acme --local-root ~/code`,
-		a.createWS(), a.createFeature(), a.createCtx(), a.createHost())
+	return group("create", "Create a workspace, a feature or a context",
+		`Create a workspace (a group of features), a feature in it (a sandbox plus a
+branch in a clone of each of its repos), or a context (where agents can get
+more repos, and docs).`,
+		`  jm create ws shop -c org
+  jm create feature feature/1 -w shop -r ~/code/api -r github.com/acme/web
+  jm create ctx org --server gl.company.com --type gitlab --local-root ~/code`,
+		a.createWS(), a.createFeature(), a.createCtx())
 }
 
 func (a *app) cmdSet() *cobra.Command {
-	return group("set", "Change a context or a remote host",
-		`Change a context or a remote host. Only the flags you give change.`,
-		`  jm set ctx org --local ~/code/web
-  jm set host box --ssh me@new-box`,
-		a.setCtx(), a.setHost())
+	return group("set", "Change a context",
+		`Change a context. Only the flags you give change.`,
+		`  jm set ctx org --local ~/code/web`,
+		a.setCtx())
 }
 
 func (a *app) createWS() *cobra.Command {
-	var o jm.WorkspaceOpts
+	var contexts []string
 	c := &cobra.Command{
 		Use:     "ws <name>",
 		Aliases: wsAliases,
-		Short:   "Create a workspace: a set of repos that its features clone",
-		Long: `Create a workspace: a list of repos, plus the contexts and rules its
-features share. Nothing is cloned yet: each feature you create in it
-(jm create feature) gets its own clone of every repo.
-
-Repos are given by full path: a folder (/home/me/code/api or ~/code/api),
-github.com/owner/name, or a git URL. The contexts' default repos are added
-too. Change the list later with jm add repo and jm delete repo.`,
-		Example: `  # two local repos and one from GitHub
-  jm create ws shop -r ~/code/api -r ~/code/web -r github.com/acme/billing
-
-  # link context org, and let agents add acme/lib-* without asking
-  jm create ws shop -c org -r ~/code/api --auto-approve 'acme/lib-*'`,
-		Args: needArgs("workspace name"),
+		Short:   "Create a workspace: a group of features sharing contexts",
+		Long: `Create a workspace. It groups features and links the contexts that say
+where their agents can request repos from. Repos belong to features: give
+them with -r on jm create feature.`,
+		Example: `  jm create ws shop -c org`,
+		Args:    needArgs("workspace name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noScope(cmd); err != nil {
 				return err
@@ -211,22 +202,15 @@ too. Change the list later with jm add repo and jm delete repo.`,
 			if err != nil {
 				return err
 			}
-			o.Name = args[0]
-			ws, err := m.NewWorkspace(o)
+			ws, err := m.NewWorkspace(args[0], contexts)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("workspace %s created with %d repo(s)\n", ws.Name, len(ws.Repos))
-			fmt.Printf("next: jm create feature <branch> -w %s\n", ws.Name)
+			fmt.Printf("workspace %s created\nnext: jm create feature <branch> -w %s -r <repo>\n", ws.Name, ws.Name)
 			return nil
 		},
 	}
-	fl := c.Flags()
-	fl.StringArrayVarP(&o.Contexts, "context", "c", nil, "context to link (repeatable)")
-	fl.StringArrayVarP(&o.Repos, "repo", "r", nil, "repo by full path: folder, github.com/owner/name or git URL (repeatable)")
-	fl.StringArrayVar(&o.AutoApprove, "auto-approve", nil, "repos agents may add without asking: owner/repo globs, or folder names for local repos (repeatable)")
-	fl.StringVar(&o.Memory, "memory", "", "sandbox memory of its features (default 4g)")
-	fl.IntVar(&o.CPUs, "cpus", 0, "sandbox CPUs of its features (default 4)")
+	c.Flags().StringArrayVarP(&contexts, "context", "c", nil, "context to link (repeatable)")
 	return c
 }
 
@@ -235,17 +219,21 @@ func (a *app) createFeature() *cobra.Command {
 	c := &cobra.Command{
 		Use:     "feature <name> -w <ws>",
 		Aliases: featureAliases,
-		Short:   "Create a feature: a sandbox plus branch <name> in a clone of each workspace repo",
+		Short:   "Create a feature: a sandbox plus branch <name> in a clone of each repo",
 		Long: `Create a feature in a workspace: an sbx sandbox and a folder with a clone of
-each of the workspace's repos, on a branch named after the feature.
+each repo given with -r, on a branch named after the feature. Repos given
+with --read are read-only references under _ref/ instead.
+
+Repos are given by full path: a folder (/home/me/code/api or ~/code/api),
+github.com/owner/name, or a git URL. Add more later with jm add repo.
 
 The sandbox gets no ssh keys or git credentials. The agent can ask for more
 repos, which you approve in jm mcp. Feature names are unique in a home, so
 other commands need only -f <name>.`,
-		Example: `  jm create feature feature/1 -w shop
+		Example: `  jm create feature feature/1 -w shop -r ~/code/api -r github.com/acme/web
 
   # publish port 3000 of the sandbox, and use the codex image
-  jm create feature feature/1 -w shop -p 3000 --agent codex`,
+  jm create feature feature/1 -w shop -r ~/code/api -p 3000 --agent codex`,
 		Args: needArgs("feature name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.feature != "" {
@@ -272,9 +260,9 @@ other commands need only -f <name>.`,
 		},
 	}
 	fl := c.Flags()
+	fl.StringArrayVarP(&o.Repos, "repo", "r", nil, "repo to clone, by full path: folder, github.com/owner/name or git URL (repeatable)")
+	fl.StringArrayVar(&o.ReadRepos, "read", nil, "repo to clone as a read-only reference under _ref/, by full path (repeatable)")
 	fl.IntSliceVarP(&o.Ports, "publish", "p", nil, "sandbox port to publish on a free host port (repeatable)")
-	fl.StringVar(&o.Memory, "memory", "", "sandbox memory (default: the workspace's, else 4g)")
-	fl.IntVar(&o.CPUs, "cpus", 0, "sandbox CPUs (default: the workspace's, else 4)")
 	fl.StringVar(&o.Agent, "agent", "claude", "sbx agent image (claude, codex, shell, ...)")
 	fl.BoolVar(&o.AllowSSHAgent, "allow-ssh-agent", false, "allow sbx to forward your ssh-agent (not recommended)")
 	return c
@@ -282,90 +270,82 @@ other commands need only -f <name>.`,
 
 // ctxFlags are the settings of a context, shared by create ctx and set ctx.
 type ctxFlags struct {
-	docs, remote, policy, sshKey, notify, memory string
-	local, localRoots, defaultRepos, approve     []string
-	approveRead                                  []string
-	clearLocal                                   bool
-	cpus                                         int
+	policy, sshKey, serverType string
+	servers                    []string
+	clearServers               bool
+	docs                       []string
+	local, localRoots          []string
+	clearLocal                 bool
 }
 
 func (cf *ctxFlags) bind(fl *pflag.FlagSet) {
-	fl.StringVar(&cf.remote, "remote", "", "github:<owner> or gitlab:<group>[/<sub>]: where repo names are looked up")
+	fl.StringArrayVar(&cf.servers, "server", nil, "add a Git server, e.g. gl.company.com for every repo you are a member of, or gl.company.com/team for one group (repeatable)")
+	fl.StringVar(&cf.serverType, "type", "", "gitlab or github: what the --server is (default: whichever of glab and gh is logged in to it)")
+	fl.BoolVar(&cf.clearServers, "clear-servers", false, "remove all servers first")
 	fl.StringArrayVar(&cf.local, "local", nil, "add a local git repo, requested by folder name (repeatable)")
-	fl.StringArrayVar(&cf.localRoots, "local-root", nil, "add a folder whose git subfolders can be requested by name (repeatable)")
+	fl.StringArrayVar(&cf.localRoots, "local-root", nil, "add a local folder with multiple repos: each git repo directly inside is offered (repeatable)")
 	fl.BoolVar(&cf.clearLocal, "clear-local", false, "remove all local repos and roots first")
-	fl.StringVar(&cf.docs, "docs", "", "docs folder, mounted read-only at /ctx/<name> in new features")
-	fl.StringArrayVar(&cf.approve, "auto-approve", nil, "repos agents may add without asking: owner/repo globs or local folder names (repeatable; replaces the list)")
-	fl.StringArrayVar(&cf.approveRead, "auto-approve-read", nil, "repos agents may add read-only without asking (repeatable; replaces the list)")
-	fl.StringArrayVar(&cf.defaultRepos, "default-repo", nil, "repo added to every new workspace that links this context (repeatable)")
+	fl.StringArrayVar(&cf.docs, "docs", nil, "docs folder, mounted read-only under /ctx/<name> in new features (repeatable; replaces the list)")
 	fl.StringVar(&cf.sshKey, "ssh-key", "", "ssh key for host git on this context's repos")
-	fl.StringVar(&cf.notify, "notify", "", "webhook URL (ntfy, Slack) for repo requests")
 	fl.StringVar(&cf.policy, "policy", "", "sbx network policy name (informational)")
-	fl.StringVar(&cf.memory, "memory", "", "sandbox memory for new features")
-	fl.IntVar(&cf.cpus, "cpus", 0, "sandbox CPUs for new features")
 }
 
 // apply writes the flags that were given onto c; the others stay as they are.
-func (cf *ctxFlags) apply(c *jm.Context, f *pflag.FlagSet) error {
+func (cf *ctxFlags) apply(ctx context.Context, m *jm.Manager, c *jm.Context, f *pflag.FlagSet) error {
 	if f.Changed("docs") {
-		abs, err := filepath.Abs(expand(cf.docs))
+		c.Docs = nil
+		for _, d := range cf.docs {
+			if d != "" { // --docs "" empties the list
+				c.Docs = append(c.Docs, expand(d))
+			}
+		}
+	}
+	if cf.serverType != "" && cf.serverType != "gitlab" && cf.serverType != "github" {
+		return fmt.Errorf("--type must be gitlab or github, not %q", cf.serverType)
+	}
+	if cf.serverType != "" && len(cf.servers) == 0 {
+		return fmt.Errorf("--type goes with --server")
+	}
+	if cf.clearServers {
+		c.Servers = nil
+	}
+	for _, addr := range cf.servers {
+		s, err := jm.ParseServer(addr)
 		if err != nil {
 			return err
 		}
-		c.Docs = abs
-	}
-	if f.Changed("remote") {
-		c.Remote = cf.remote
+		if s.Type == "" {
+			s.Type = cf.serverType
+		}
+		if s.Type == "" {
+			s.Type = m.ServerLogin(ctx, s.Host, "", false).Type
+		}
+		if s.Type == "" {
+			return fmt.Errorf("is %s GitLab or GitHub? Add --type gitlab or --type github", s.Host)
+		}
+		c.Servers = append(c.Servers, s)
 	}
 	if cf.clearLocal {
 		c.Local, c.LocalRoots = nil, nil
 	}
 	c.Local = appendUnique(c.Local, cf.local...)
 	c.LocalRoots = appendUnique(c.LocalRoots, cf.localRoots...)
-	if f.Changed("default-repo") {
-		c.DefaultRepos = cf.defaultRepos
-	}
 	if f.Changed("policy") {
 		c.Policy = cf.policy
 	}
 	if f.Changed("ssh-key") {
 		c.SSHKey = expand(cf.sshKey)
 	}
-	if f.Changed("notify") {
-		c.Notify = cf.notify
-	}
-	if f.Changed("memory") {
-		c.Memory = cf.memory
-	}
-	if f.Changed("cpus") {
-		c.CPUs = cf.cpus
-	}
-	if f.Changed("auto-approve") || f.Changed("auto-approve-read") {
-		var rules []jm.RuleSpec
-		keep := func(mode string) {
-			for _, r := range c.AutoApprove {
-				if r.Mode == mode {
-					rules = append(rules, r)
-				}
-			}
-		}
-		if f.Changed("auto-approve") {
-			if len(cf.approve) > 0 {
-				rules = append(rules, jm.RuleSpec{Mode: "write", Repos: cf.approve})
-			}
-		} else {
-			keep("write")
-		}
-		if f.Changed("auto-approve-read") {
-			if len(cf.approveRead) > 0 {
-				rules = append(rules, jm.RuleSpec{Mode: "read", Repos: cf.approveRead})
-			}
-		} else {
-			keep("read")
-		}
-		c.AutoApprove = rules
-	}
 	return nil
+}
+
+// serverNotes says how to log in to the servers of a context that need it.
+func serverNotes(ctx context.Context, m *jm.Manager, c *jm.Context) {
+	for _, s := range c.Servers {
+		if p := m.ServerLogin(ctx, s.Host, s.Type, false).Problem(); p != "" {
+			fmt.Fprintln(os.Stderr, "note:", p)
+		}
+	}
 }
 
 func (a *app) createCtx() *cobra.Command {
@@ -373,20 +353,27 @@ func (a *app) createCtx() *cobra.Command {
 	c := &cobra.Command{
 		Use:     "ctx <name>",
 		Aliases: ctxAliases,
-		Short:   "Create a context: where repos come from, docs, auto-approve rules",
-		Long: `Create a context. A context says where repo names are looked up (a GitHub
-owner or GitLab group with --remote, local checkouts with --local and
---local-root), which docs folder agents see, and which repos agents may add
-without asking. Link it to workspaces with -c on jm create ws, or with
-jm link ctx. Change it later with jm set ctx.`,
-		Example: `  # repo names are looked up in the GitHub org acme
-  jm create ctx org --remote github:acme
+		Short:   "Create a context: where repos come from, and docs",
+		Long: `Create a context. A context says where repos come from: Git servers with
+--server, local checkouts with --local and --local-root. It also says which
+docs folders agents see. Link it to workspaces with -c on jm create ws, or
+with jm link ctx. Change it later with jm set ctx.
+
+jm stores no logins. For a GitLab server it uses glab, for a GitHub server gh:
+log in once with glab auth login --hostname <server>, or gh auth login
+--hostname <server>. jm then lists, clones, fetches and pushes repos and opens
+pull requests with that login. Without it, git clones over ssh.`,
+		Example: `  # every repo you are a member of on the company's GitLab
+  jm create ctx company --server gl.company.com --type gitlab
+
+  # only the repos of one group
+  jm create ctx team --server gl.company.com/team --type gitlab
 
   # local checkouts: one repo, and every git repo directly inside ~/work
   jm create ctx org --local ~/code/api --local-root ~/work
 
-  # read-only docs for agents; acme/lib-* added without asking, acme/* read-only
-  jm create ctx org --docs ~/acme-docs --auto-approve 'acme/lib-*' --auto-approve-read 'acme/*'`,
+  # read-only docs for agents
+  jm create ctx org --docs ~/acme-docs`,
 		Args: needArgs("context name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noScope(cmd); err != nil {
@@ -400,13 +387,14 @@ jm link ctx. Change it later with jm set ctx.`,
 				return fmt.Errorf("context %s exists; change it with jm set ctx %s ...", args[0], args[0])
 			}
 			ctx := &jm.Context{Name: args[0]}
-			if err := cf.apply(ctx, cmd.Flags()); err != nil {
+			if err := cf.apply(cmd.Context(), m, ctx, cmd.Flags()); err != nil {
 				return err
 			}
 			if err := m.Home.SaveContext(ctx); err != nil {
 				return err
 			}
 			fmt.Printf("context %s created; link it with jm create ws <name> -c %s, or jm link ctx %s -w <ws>\n", ctx.Name, ctx.Name, ctx.Name)
+			serverNotes(cmd.Context(), m, ctx)
 			return nil
 		},
 	}
@@ -420,26 +408,23 @@ func (a *app) setCtx() *cobra.Command {
 		Use:     "ctx <name>",
 		Aliases: ctxAliases,
 		Short:   "Change a context: only the flags given change (--local adds to the list)",
-		Long: `Change a context. Only the flags you give change. --local and --local-root
-add to their lists (--clear-local empties them first); --auto-approve and
---auto-approve-read replace their lists. Workspaces that link the context
-see the change at once, except a new --docs folder, which only new
+		Long: `Change a context. Only the flags you give change. --server, --local and
+--local-root add to their lists (--clear-servers and --clear-local empty them
+first). Workspaces that link
+the context see the change at once, except a new --docs folder, which only new
 features mount.`,
 		Example: `  # offer one more local repo
   jm set ctx org --local ~/code/web
 
   # replace the local repos with every git repo inside ~/code
-  jm set ctx org --clear-local --local-root ~/code
-
-  # get a phone notification for every repo request
-  jm set ctx org --notify https://ntfy.sh/my-topic`,
+  jm set ctx org --clear-local --local-root ~/code`,
 		Args: needArgs("context name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noScope(cmd); err != nil {
 				return err
 			}
 			if cmd.Flags().NFlag() == 0 {
-				return usagef(cmd, "nothing to change: give flags, e.g. --remote or --local")
+				return usagef(cmd, "nothing to change: give flags, e.g. --server or --local")
 			}
 			m, err := a.manager()
 			if err != nil {
@@ -449,13 +434,16 @@ features mount.`,
 			if err != nil {
 				return err
 			}
-			if err := cf.apply(ctx, cmd.Flags()); err != nil {
+			if err := cf.apply(cmd.Context(), m, ctx, cmd.Flags()); err != nil {
 				return err
 			}
 			if err := m.Home.SaveContext(ctx); err != nil {
 				return err
 			}
 			fmt.Println("context", ctx.Name, "updated")
+			if len(cf.servers) > 0 {
+				serverNotes(cmd.Context(), m, ctx)
+			}
 			return nil
 		},
 	}
@@ -466,7 +454,7 @@ features mount.`,
 // ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List workspaces, features, contexts, sessions, repos or hosts as a table",
+	return group("get", "List workspaces, features, contexts, sessions or repos as a table",
 		`List workspaces, features, contexts, sessions or repos as a table. -w limits
 features, sessions and repos to one workspace, -f limits sessions and repos
 to one feature.`,
@@ -474,7 +462,7 @@ to one feature.`,
   jm get feature -w shop
   jm get session
   jm get repo -f feature/1`,
-		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getHost())
+		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos())
 }
 
 // scopeFeatures returns the features a get works on: the one named by -f,
@@ -504,8 +492,8 @@ func (a *app) getWS() *cobra.Command {
 		Use:     "ws [name]",
 		Aliases: wsAliases,
 		Short:   "List workspaces",
-		Long: `List workspaces, or one by name, with the number of repos and features in
-each. Details: jm describe ws <name>.`,
+		Long: `List workspaces, or one by name, with the contexts and number of features
+of each. Details: jm describe ws <name>.`,
 		Example: `  jm get ws
   jm get ws shop`,
 		Args: optArgs(1),
@@ -527,13 +515,13 @@ each. Details: jm describe ws <name>.`,
 			} else if all, err = m.Workspaces(); err != nil {
 				return err
 			}
-			t := newTable("NAME", "CONTEXTS", "REPOS", "FEATURES", "AGE")
+			t := newTable("NAME", "CONTEXTS", "FEATURES", "AGE")
 			for _, ws := range all {
 				fts, err := m.WorkspaceFeatures(ws.Name)
 				if err != nil {
 					return err
 				}
-				t.add(ws.Name, strings.Join(ws.Contexts, ","), fmt.Sprint(len(ws.Repos)), fmt.Sprint(len(fts)), age(ws.Created))
+				t.add(ws.Name, strings.Join(ws.Contexts, ","), fmt.Sprint(len(fts)), age(ws.Created))
 			}
 			return t.print("No workspaces found.")
 		},
@@ -588,11 +576,11 @@ func (a *app) getCtx() *cobra.Command {
 	return &cobra.Command{
 		Use:     "ctx [name]",
 		Aliases: ctxAliases,
-		Short:   "List contexts, one row per remote, local repo, folder, rule and linked workspace",
+		Short:   "List contexts, one row per server, local repo, folder, rule and linked workspace",
 		Long: `List contexts, or one by name, with a row for each thing a context holds.
 
-TYPE is one of: remote, local, local-root, docs, auto-approve,
-auto-approve-read, default-repo, ssh-key, notify, policy, memory, cpus,
+TYPE is one of: server, local, local-root, docs, auto-approve,
+auto-approve-read, ssh-key, policy, memory, cpus,
 workspace (a workspace that links the context). The repos a context offers:
 jm describe ctx <name>.`,
 		Example: `  jm get ctx
@@ -684,19 +672,17 @@ stops, so it can be resumed with jm resume. jm delete session forgets it.`,
 
 func (a *app) getRepos() *cobra.Command {
 	return &cobra.Command{
-		Use:     "repo [-w <ws> | -f <feature>]",
+		Use:     "repo [-f <feature> | -w <ws>]",
 		Aliases: repoAliases,
-		Short:   "List repos of workspaces, or the clones of a feature with their git status",
-		Long: `List the repos of all workspaces, or of one with -w. With -f, list the clones
-of one feature with their git status.
+		Short:   "List the repos of features, with git status for one with -f",
+		Long: `List the repos of all features, or of those in one workspace with -w. With
+-f, list the repos of one feature with their git status.
 
 MODE is write (cloned on the feature's branch) or read (a read-only
-reference in _ref/). FOLDER is where features clone it. COMMITS is the
-number of commits since the branch started, UNCOMMITTED the number of
+reference in _ref/). FOLDER is the clone's folder in the feature. COMMITS is
+the number of commits since the branch started, UNCOMMITTED the number of
 changed files, PUSHED whether jm push sent the latest commit. Git columns
-need the sandbox running: for a stopped one they show <unknown>. BRANCH
-<not cloned> marks a repo added to the workspace after the feature was
-created: jm sync -f <feature> clones it.`,
+need the sandbox running: for a stopped one they show <unknown>.`,
 		Example: `  jm get repo -w shop
   jm get repo -f feature/1`,
 		Args: needArgs(),
@@ -705,39 +691,26 @@ created: jm sync -f <feature> clones it.`,
 			if err != nil {
 				return err
 			}
-			if a.feature != "" {
-				return a.getClones(cmd, m)
-			}
-			var all []*jm.Workspace
-			if a.ws != "" {
-				ws, err := m.LoadWorkspace(a.ws)
-				if err != nil {
-					return err
-				}
-				all = []*jm.Workspace{ws}
-			} else if all, err = m.Workspaces(); err != nil {
+			fts, err := a.scopeFeatures(m)
+			if err != nil {
 				return err
 			}
-			t := newTable("WORKSPACE", "REPO", "MODE", "FOLDER")
-			for _, ws := range all {
-				for _, r := range ws.Repos {
-					t.add(ws.Name, r.Source.String(), r.Mode, r.Folder)
-				}
+			if a.feature != "" {
+				return a.getClones(cmd, m, fts[0])
 			}
-			if a.ws != "" {
-				t.drop("WORKSPACE")
+			t := newTable("FEATURE", "REPO", "MODE", "FOLDER")
+			for _, ft := range fts {
+				for _, n := range sortedKeys(ft.Repos) {
+					e := ft.Repos[n]
+					t.add(ft.Name, e.Source.String(), e.Mode, e.Rel())
+				}
 			}
 			return t.print("No repos found" + a.inScope() + ".")
 		},
 	}
 }
 
-func (a *app) getClones(cmd *cobra.Command, m *jm.Manager) error {
-	fts, err := a.scopeFeatures(m)
-	if err != nil {
-		return err
-	}
-	ft := fts[0]
+func (a *app) getClones(cmd *cobra.Command, m *jm.Manager, ft *jm.Feature) error {
 	running := sandboxState(sandboxStates(cmd, m), ft) == jm.StateRunning
 	byName := map[string]jm.RepoStatus{}
 	if running {
@@ -765,11 +738,6 @@ func (a *app) getClones(cmd *cobra.Command, m *jm.Manager) error {
 		}
 		t.add(e.Source.String(), e.Mode, branch, commits, dirty, pushed, e.Rel())
 	}
-	if ws, err := m.LoadWorkspace(ft.Workspace); err == nil {
-		for _, r := range ws.MissingRepos(ft) {
-			t.add(r.Source.String(), r.Mode, "<not cloned>", "", "", "", "")
-		}
-	}
 	if err := t.print("No repos found" + a.inScope() + "."); err != nil {
 		return err
 	}
@@ -795,9 +763,8 @@ func (a *app) describeWS() *cobra.Command {
 	return &cobra.Command{
 		Use:     "ws <name>",
 		Aliases: wsAliases,
-		Short:   "Show a workspace: contexts, rules, repos and features",
-		Long: `Show a workspace: its linked contexts, auto-approve rules and sandbox sizes,
-and its repos and features as tables.`,
+		Short:   "Show a workspace: contexts and features",
+		Long:    `Show a workspace: its linked contexts, and its features as a table.`,
 		Example: `  jm describe ws shop`,
 		Args:    needArgs("workspace name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -820,27 +787,18 @@ and its repos and features as tables.`,
 			for _, r := range ws.AutoApprove {
 				rules = append(rules, r.Mode+": "+strings.Join(r.Repos, ","))
 			}
-			cpus := ""
-			if ws.CPUs > 0 {
-				cpus = fmt.Sprint(ws.CPUs)
+			fmt.Printf("Name:      %s\nContexts:  %s\nCreated:   %s (%s ago)\n",
+				ws.Name, orNone(strings.Join(ws.Contexts, ",")), ws.Created.Local().Format("2006-01-02 15:04"), age(ws.Created))
+			if len(rules) > 0 { // written by an older version or by hand
+				fmt.Printf("Added without asking: %s\n", strings.Join(rules, "; "))
 			}
-			fmt.Printf("Name:          %s\nContexts:      %s\nAuto-approve:  %s\nMemory:        %s\nCPUs:          %s\nCreated:       %s (%s ago)\n",
-				ws.Name, orNone(strings.Join(ws.Contexts, ",")), orNone(strings.Join(rules, "; ")), orNone(ws.Memory), orNone(cpus),
-				ws.Created.Local().Format("2006-01-02 15:04"), age(ws.Created))
-
-			fmt.Println("\nRepos:")
-			rt := newTable("REPO", "MODE", "FOLDER")
-			for _, r := range ws.Repos {
-				rt.add(r.Source.String(), r.Mode, r.Folder)
-			}
-			rt.print("<none>")
 
 			fmt.Println("\nFeatures:")
 			states := sandboxStates(cmd, m)
-			t := newTable("NAME", "SANDBOX", "SESSIONS", "AGE")
+			t := newTable("NAME", "SANDBOX", "REPOS", "SESSIONS", "AGE")
 			for _, ft := range fts {
 				state := sandboxState(states, ft)
-				t.add(ft.Name, state, sessionCount(cmd, m, ft, state), age(ft.Created))
+				t.add(ft.Name, state, fmt.Sprint(len(ft.Repos)), sessionCount(cmd, m, ft, state), age(ft.Created))
 			}
 			return t.print("<none>")
 		},
@@ -909,8 +867,8 @@ func (a *app) describeCtx() *cobra.Command {
 		Aliases: ctxAliases,
 		Short:   "Show a context: settings and every repo it offers",
 		Long: `Show a context: its settings, and every repo agents can request through it:
-the local repos and git folders in its local roots, then the repos of its
-remote (cached for an hour; --refresh reloads them from GitHub/GitLab).`,
+the local repos and git repos in its --local-root folders, then the repos of its
+servers (cached for an hour; --refresh reloads them).`,
 		Example: `  jm describe ctx org
   jm describe ctx org --refresh`,
 		Args: needArgs("context name"),
@@ -929,9 +887,9 @@ remote (cached for an hour; --refresh reloads them from GitHub/GitLab).`,
 			b, _ := yaml.Marshal(c)
 			fmt.Printf("Name: %s\nSettings:\n%s\n\nRepos it offers:\n", c.Name, indent(string(b)))
 			t := newTable("NAME", "SOURCE")
-			repos, err := m.Offered(cmd.Context(), c, refresh)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "warning: %s\n", firstLine(err))
+			repos, failed := m.Offered(cmd.Context(), c, refresh)
+			for _, st := range failed {
+				fmt.Fprintln(os.Stderr, "warning:", st.Problem())
 			}
 			for _, r := range repos {
 				t.add(r.FullName, r.Source)
@@ -939,21 +897,21 @@ remote (cached for an hour; --refresh reloads them from GitHub/GitLab).`,
 			return t.print("<none>")
 		},
 	}
-	c.Flags().BoolVar(&refresh, "refresh", false, "reload the repo list from GitHub/GitLab")
+	c.Flags().BoolVar(&refresh, "refresh", false, "reload the repo lists from the servers")
 	return c
 }
 
 // ---------- delete
 
 func (a *app) cmdDelete() *cobra.Command {
-	return group("delete", "Delete a workspace, feature, context, session, repo or host",
+	return group("delete", "Delete a workspace, feature, context, session or repo",
 		`Delete a workspace, a feature, a context, a session of a feature, or a repo.
 Deleting a feature or its clone refuses while there is unsaved work (use
 --force); deleting a workspace refuses while it has features.`,
 		`  jm delete session main -f feature/1
   jm delete feature feature/1
   jm delete ws shop`,
-		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteHost())
+		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo())
 }
 
 func (a *app) deleteWS() *cobra.Command {
@@ -961,8 +919,7 @@ func (a *app) deleteWS() *cobra.Command {
 		Use:     "ws <name>",
 		Aliases: wsAliases,
 		Short:   "Delete a workspace (refused while it has features)",
-		Long: `Delete a workspace: its list of repos and its settings. Your repos are not
-touched. Refused while it has features: delete those first with
+		Long: `Delete a workspace. Its contexts and your repos are not touched. Refused while it has features: delete those first with
 jm delete feature.`,
 		Example: `  jm delete ws shop`,
 		Args:    needArgs("workspace name"),
@@ -1073,49 +1030,16 @@ Ctrl-b d inside it.`,
 func (a *app) deleteRepo() *cobra.Command {
 	var force bool
 	c := &cobra.Command{
-		Use:     "repo <repo>... -w <ws> | -f <feature>",
+		Use:     "repo <repo>... -f <feature>",
 		Aliases: repoAliases,
-		Short:   "Remove repos from a workspace, or their clones from a feature",
-		Long: `Remove repos, given by full path as jm get repo shows them.
-
-With -w they leave the workspace: new features no longer clone them, and
-existing features keep the clones they have. With -f only that feature's
-clone is deleted, which is refused while it has uncommitted changes or
-unpushed commits (--force deletes anyway); jm sync brings back a repo that
-is still in the workspace.`,
-		Example: `  jm delete repo ~/code/web -w shop
-  jm delete repo github.com/acme/billing -f feature/1`,
-		Args: needArgs("repo..."),
+		Short:   "Delete repos from a feature",
+		Long: `Delete a feature's clones of repos, given by full path as jm get repo shows
+them. Refused while a clone has uncommitted changes or unpushed commits
+(--force deletes anyway). The source repos are not touched.`,
+		Example: `  jm delete repo ~/code/web github.com/acme/billing -f feature/1`,
+		Args:    needArgs("repo..."),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if (a.ws == "") == (a.feature == "") {
-				return usagef(cmd, "pass either -w <workspace> or -f <feature>")
-			}
-			m, err := a.manager()
-			if err != nil {
-				return err
-			}
-			if a.ws != "" {
-				ws, err := m.LoadWorkspace(a.ws)
-				if err != nil {
-					return err
-				}
-				have := map[string]string{}
-				for _, r := range ws.Repos {
-					have[r.Source.String()] = r.Folder
-				}
-				for _, arg := range args {
-					src, err := pickRepo(arg, have, "workspace "+ws.Name)
-					if err != nil {
-						return err
-					}
-					if err := m.RemoveWorkspaceRepo(ws.Name, src); err != nil {
-						return err
-					}
-					fmt.Printf("repo %s removed from workspace %s\n", src, ws.Name)
-				}
-				return nil
-			}
-			ft, err := m.LoadFeature(a.feature)
+			m, ft, err := a.loadFeature(cmd)
 			if err != nil {
 				return err
 			}
@@ -1128,12 +1052,12 @@ is still in the workspace.`,
 				if err := m.RemoveRepo(cmd.Context(), ft, n, force); err != nil {
 					return err
 				}
-				fmt.Printf("repo %s removed from feature %s\n", src, ft.Name)
+				fmt.Printf("repo %s deleted from feature %s\n", src, ft.Name)
 			}
 			return nil
 		},
 	}
-	c.Flags().BoolVar(&force, "force", false, "with -f: remove even with uncommitted or unpushed changes")
+	c.Flags().BoolVar(&force, "force", false, "delete even with uncommitted or unpushed changes")
 	return c
 }
 
@@ -1180,28 +1104,27 @@ func (a *app) cmdAdd() *cobra.Command {
 	var as string
 	var readOnly bool
 	add := &cobra.Command{
-		Use:     "repo <repo>... -w <ws>",
+		Use:     "repo <repo>... -f <feature>",
 		Aliases: repoAliases,
-		Short:   "Add repos to a workspace, by full path",
-		Long: `Add repos to a workspace. New features clone them; existing features get them
-with jm sync -f <feature>, so a running agent is not surprised.
+		Short:   "Clone more repos into a feature, by full path",
+		Long: `Clone more repos into a feature; a running agent sees them at once.
 
 A repo is given by its full path: a folder (/home/me/code/api or
-~/code/api), github.com/owner/name, or a git URL. Features clone it on a
-branch named after the feature (an existing remote branch of that name is
-checked out). With --ref they get a shallow read-only reference under _ref/
-instead; it is never pushed.`,
+~/code/api), github.com/owner/name, or a git URL. It is cloned on a branch
+named after the feature (an existing remote branch of that name is checked
+out). With --ref it is a shallow read-only reference under _ref/ instead,
+which is never pushed.`,
 		Example: `  # a local checkout and a GitHub repo
-  jm add repo ~/code/web github.com/acme/billing -w shop
+  jm add repo ~/code/web github.com/acme/billing -f feature/1
 
   # read-only reference in _ref/schemas
-  jm add repo github.com/acme/schemas --ref -w shop
+  jm add repo github.com/acme/schemas --ref -f feature/1
 
   # pick the folder name
-  jm add repo gitlab.com/other/api --as api-legacy -w shop`,
+  jm add repo gitlab.com/other/api --as api-legacy -f feature/1`,
 		Args: needArgs("repo..."),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			m, ws, err := a.loadWS(cmd)
+			m, ft, err := a.loadFeature(cmd)
 			if err != nil {
 				return err
 			}
@@ -1213,22 +1136,19 @@ instead; it is never pushed.`,
 				mode = "read"
 			}
 			for _, ref := range args {
-				r, err := m.AddWorkspaceRepo(ws.Name, ref, jm.AddOpts{As: as, Mode: mode})
+				r, err := m.AddFullRepo(cmd.Context(), ft, ref, jm.AddOpts{As: as, Mode: mode})
 				if err != nil {
 					return err
 				}
-				fmt.Printf("repo %s added to workspace %s (%s)\n", r.Source, ws.Name, r.Mode)
-			}
-			if fts, _ := m.WorkspaceFeatures(ws.Name); len(fts) > 0 {
-				fmt.Printf("existing features get them with jm sync -f <feature>\n")
+				fmt.Printf("repo %s added to feature %s (%s)\n", r.Source, ft.Name, r.Mode)
 			}
 			return nil
 		},
 	}
-	add.Flags().StringVar(&as, "as", "", "folder name in the features (default: the repo's own)")
+	add.Flags().StringVar(&as, "as", "", "folder name in the feature (default: the repo's own)")
 	add.Flags().BoolVar(&readOnly, "ref", false, "read-only shallow reference in _ref/ (never pushed)")
-	return group("add", "Add repos to a workspace",
-		`Add repos to a workspace.`, `  jm add repo ~/code/api -w shop`, add)
+	return group("add", "Add repos to a feature",
+		`Add repos to a feature.`, `  jm add repo ~/code/api -f feature/1`, add)
 }
 
 func (a *app) cmdLink() *cobra.Command {
@@ -1236,9 +1156,8 @@ func (a *app) cmdLink() *cobra.Command {
 		Use:     "ctx <name>... -w <ws>",
 		Aliases: ctxAliases,
 		Short:   "Link contexts to a workspace",
-		Long: `Link contexts to a workspace. Their remotes, local repos and auto-approve
-rules apply at once to all its features: agents can request the repos they
-offer. A docs folder is only mounted in features created afterwards (sbx
+		Long: `Link contexts to a workspace. Agents of all its features can at once
+request the repos they offer. A docs folder is only mounted in features created afterwards (sbx
 fixes mounts when it creates the sandbox).`,
 		Example: `  jm link ctx org -w shop`,
 		Args:    needArgs("context name..."),
@@ -1489,12 +1408,11 @@ each linking the others.`,
 func (a *app) cmdSync() *cobra.Command {
 	return &cobra.Command{
 		Use:   "sync -f <feature> [repo...]",
-		Short: "Clone new workspace repos into a feature and fetch the latest upstream commits",
-		Long: `Clone the workspace repos the feature does not have yet (added after it was
-created), then fetch the latest commits of each repo's source and hand them
-to the sandbox, where they appear as origin/* (the sandbox itself has no git credentials).
-Your branch is not changed: merge or rebase inside the sandbox. With repos
-given by full path, only those are fetched and nothing is cloned.`,
+		Short: "Bring the latest upstream commits into the feature's repos",
+		Long: `Fetch the latest commits of each repo's source and hand them to the sandbox,
+where they appear as origin/* (the sandbox itself has no git credentials).
+Your branch is not changed: merge or rebase inside the sandbox. Repos are
+given by full path; without any, all are fetched.`,
 		Example: `  jm sync -f feature/1
   jm sync -f feature/1 github.com/acme/api`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1506,11 +1424,8 @@ given by full path, only those are fetched and nothing is cloned.`,
 			if err != nil {
 				return err
 			}
-			res, err := m.Sync(cmd.Context(), ft, names)
-			for _, r := range res.Cloned {
-				fmt.Println("cloned", r)
-			}
-			for _, r := range res.Synced {
+			synced, err := m.Sync(cmd.Context(), ft, names)
+			for _, r := range synced {
 				fmt.Println("synced", r)
 			}
 			return err

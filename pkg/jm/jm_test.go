@@ -14,6 +14,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
+
+	"github.com/jalalarm/jalalarm/internal/testutil"
 )
 
 // fakeEngine runs "sandbox" commands directly on the host. Mounts keep the
@@ -97,6 +99,7 @@ func run(t *testing.T, dir string, args ...string) string {
 func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	t.Helper()
 	t.Setenv("JALALARM_HOME", "")
+	testutil.NoLogins(t)
 	h, err := ResolveHome(filepath.Join(t.TempDir(), "home"), "")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +113,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 type featureOpts struct {
 	Name     string
 	Contexts []string
-	Repos    []string // of the workspace
+	Repos    []string
 	Ports    []int
 }
 
@@ -118,11 +121,11 @@ type featureOpts struct {
 func newFeature(ctx context.Context, m *Manager, o featureOpts) (*Feature, error) {
 	ws := badNameChars.ReplaceAllString(o.Name, "-")
 	if _, err := m.LoadWorkspace(ws); err != nil {
-		if _, err := m.NewWorkspace(WorkspaceOpts{Name: ws, Contexts: o.Contexts, Repos: o.Repos}); err != nil {
+		if _, err := m.NewWorkspace(ws, o.Contexts); err != nil {
 			return nil, err
 		}
 	}
-	return m.NewFeature(ctx, NewOpts{Name: o.Name, Workspace: ws, Ports: o.Ports})
+	return m.NewFeature(ctx, NewOpts{Name: o.Name, Workspace: ws, Repos: o.Repos, Ports: o.Ports})
 }
 
 func makeSourceRepo(t *testing.T, name string) string {
@@ -137,7 +140,7 @@ func makeSourceRepo(t *testing.T, name string) string {
 }
 
 func TestResolveRef(t *testing.T) {
-	ctxs := []*Context{{Name: "org", Remote: "github:acme"}}
+	ctxs := []*Context{{Name: "org", Servers: []Server{{Host: "github.com", Type: "github", Group: "acme"}}}}
 	src := makeSourceRepo(t, "api")
 	cases := []struct {
 		ref, wantURL, wantName string
@@ -352,7 +355,7 @@ func TestFeatureLifecycle(t *testing.T) {
 func TestRequests(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)
-	if err := m.Home.SaveContext(&Context{Name: "org", Remote: "github:acme", AutoApprove: []RuleSpec{{Mode: "read", Repos: []string{"acme/docs-*"}}}}); err != nil {
+	if err := m.Home.SaveContext(&Context{Name: "org", Servers: []Server{{Host: "github.com", Type: "github", Group: "acme"}}, AutoApprove: []RuleSpec{{Mode: "read", Repos: []string{"acme/docs-*"}}}}); err != nil {
 		t.Fatal(err)
 	}
 	w, err := newFeature(ctx, m, featureOpts{Name: "f1", Contexts: []string{"org"}})
@@ -417,7 +420,7 @@ func (h headerRT) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestMCPServer(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)
-	m.Home.SaveContext(&Context{Name: "org", Remote: "github:acme"})
+	m.Home.SaveContext(&Context{Name: "org", Servers: []Server{{Host: "github.com", Type: "github", Group: "acme"}}})
 	w, err := newFeature(ctx, m, featureOpts{Name: "f1", Contexts: []string{"org"}})
 	if err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,20 +15,33 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Context bundles docs, a repo source and approval rules, e.g. "org".
+// Context bundles docs, where repos come from and approval rules, e.g. "org".
 type Context struct {
-	Name         string     `yaml:"-" json:"name"`
-	Docs         string     `yaml:"docs,omitempty" json:"docs"`               // host folder, mounted read-only at /ctx/<name>
-	Remote       string     `yaml:"remote,omitempty" json:"remote"`           // e.g. github:acme or gitlab:acme/platform
-	Local        []string   `yaml:"local,omitempty" json:"local"`             // local git repos, requested by folder name
-	LocalRoots   []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose direct git subfolders can be requested
-	DefaultRepos []string   `yaml:"default_repos,omitempty" json:"default_repos"`
-	AutoApprove  []RuleSpec `yaml:"auto_approve,omitempty" json:"auto_approve"`
-	Policy       string     `yaml:"policy,omitempty" json:"policy"`
-	SSHKey       string     `yaml:"ssh_key,omitempty" json:"ssh_key"` // used for git on the host for repos of this context
-	Notify       string     `yaml:"notify,omitempty" json:"notify"`   // optional webhook URL (ntfy, Slack) for requests
-	Memory       string     `yaml:"memory,omitempty" json:"memory"`
-	CPUs         int        `yaml:"cpus,omitempty" json:"cpus"`
+	Name        string     `yaml:"-" json:"name"`
+	Docs        PathList   `yaml:"docs,omitempty" json:"docs"`               // host folders, mounted read-only under /ctx/<name>
+	Servers     []Server   `yaml:"servers,omitempty" json:"servers"`         // Git servers it offers repos from
+	Local       []string   `yaml:"local,omitempty" json:"local"`             // local git repos, requested by folder name
+	LocalRoots  []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose direct git subfolders can be requested
+	AutoApprove []RuleSpec `yaml:"auto_approve,omitempty" json:"auto_approve"`
+	Policy      string     `yaml:"policy,omitempty" json:"policy"`
+	SSHKey      string     `yaml:"ssh_key,omitempty" json:"ssh_key"` // used for git on the host for repos of this context
+	Memory      string     `yaml:"memory,omitempty" json:"memory"`
+	CPUs        int        `yaml:"cpus,omitempty" json:"cpus"`
+}
+
+// PathList is a list of paths. In YAML a single path may stand alone, as
+// jm wrote it when a context had one docs folder.
+type PathList []string
+
+func (l *PathList) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*l = nil
+		if n.Value != "" {
+			*l = PathList{n.Value}
+		}
+		return nil
+	}
+	return n.Decode((*[]string)(l))
 }
 
 // RuleSpec is one auto-approve rule. In YAML it is either a glob string
@@ -103,7 +117,21 @@ func (h *Home) LoadContext(name string) (*Context, error) {
 		return nil, err
 	}
 	c.Name = name
-	c.Docs = expandTilde(c.Docs)
+	// Older versions had one remote on a public server.
+	var old struct {
+		Remote string `yaml:"remote"`
+	}
+	if err := readYAML(h.contextPath(name), &old); err == nil && old.Remote != "" && len(c.Servers) == 0 {
+		prov, group, _ := strings.Cut(old.Remote, ":")
+		s, err := Server{Host: providers[prov], Type: prov, Group: group}.check()
+		if err != nil {
+			return nil, fmt.Errorf("context %s: remote %q: %w", name, old.Remote, err)
+		}
+		c.Servers = []Server{s}
+	}
+	for i := range c.Docs {
+		c.Docs[i] = expandTilde(c.Docs[i])
+	}
 	c.SSHKey = expandTilde(c.SSHKey)
 	for i := range c.Local {
 		c.Local[i] = expandTilde(c.Local[i])
@@ -118,11 +146,17 @@ func (h *Home) SaveContext(c *Context) error {
 	if err := validName("context", c.Name); err != nil {
 		return err
 	}
-	if c.Remote != "" {
-		if _, _, err := parseRemote(c.Remote); err != nil {
+	var servers []Server
+	for _, s := range c.Servers {
+		s, err := s.check()
+		if err != nil {
 			return err
 		}
+		if !slices.Contains(servers, s) {
+			servers = append(servers, s)
+		}
 	}
+	c.Servers = servers
 	names := map[string]string{}
 	for i, p := range c.Local {
 		abs, err := h.checkLocalPath(p)
@@ -149,7 +183,17 @@ func (h *Home) SaveContext(c *Context) error {
 		}
 		c.LocalRoots[i] = abs
 	}
-	c.Local, c.LocalRoots = dedupe(c.Local), dedupe(c.LocalRoots)
+	for i, p := range c.Docs {
+		abs, err := filepath.Abs(expandTilde(p))
+		if err != nil {
+			return err
+		}
+		if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+			return fmt.Errorf("docs folder %s is not a folder", abs)
+		}
+		c.Docs[i] = abs
+	}
+	c.Local, c.LocalRoots, c.Docs = dedupe(c.Local), dedupe(c.LocalRoots), dedupe(c.Docs)
 	return writeYAML(h.contextPath(c.Name), c)
 }
 
@@ -266,8 +310,36 @@ func (h *Home) SelectContexts(names []string) ([]*Context, error) {
 	return out, nil
 }
 
-// DocsMountPath is where a context's docs appear inside the sandbox.
-func (c *Context) DocsMountPath() string { return filepath.Join("/ctx", c.Name) }
+// DocsMount is a docs folder of a context and where a sandbox sees it.
+type DocsMount struct {
+	Context string `yaml:"context"`
+	Host    string `yaml:"host"`
+	Path    string `yaml:"path"`
+}
+
+// DocsMounts are where a new sandbox mounts the context's docs: one folder at
+// /ctx/<name>, several at /ctx/<name>/<folder>, numbered when names repeat.
+func (c *Context) DocsMounts() []DocsMount {
+	root := path.Join("/ctx", c.Name)
+	if len(c.Docs) == 1 {
+		return []DocsMount{{c.Name, c.Docs[0], root}}
+	}
+	var out []DocsMount
+	taken := map[string]bool{}
+	for _, d := range c.Docs {
+		base := strings.Trim(badNameChars.ReplaceAllString(filepath.Base(d), "-"), ".-")
+		if base == "" {
+			base = "docs"
+		}
+		name := base
+		for i := 2; taken[name]; i++ {
+			name = fmt.Sprintf("%s-%d", base, i)
+		}
+		taken[name] = true
+		out = append(out, DocsMount{c.Name, d, path.Join(root, name)})
+	}
+	return out
+}
 
 // ContextItem is one thing a context holds, as jm get ctx lists it.
 type ContextItem struct {
@@ -275,8 +347,8 @@ type ContextItem struct {
 	Address string `json:"address"`
 }
 
-// Items lists what a context holds: remote, local repos and roots, docs,
-// auto-approve rules, default repos, settings, then the given workspaces
+// Items lists what a context holds: servers, local repos and roots, docs,
+// auto-approve rules, settings, then the given workspaces
 // that link it.
 func (c *Context) Items(workspaces []string) []ContextItem {
 	var out []ContextItem
@@ -287,10 +359,12 @@ func (c *Context) Items(workspaces []string) []ContextItem {
 			}
 		}
 	}
-	add("remote", c.Remote)
+	for _, s := range c.Servers {
+		add("server", s.String())
+	}
 	add("local", c.Local...)
 	add("local-root", c.LocalRoots...)
-	add("docs", c.Docs)
+	add("docs", c.Docs...)
 	for _, r := range c.AutoApprove {
 		typ := "auto-approve"
 		if r.Mode == "read" {
@@ -298,9 +372,7 @@ func (c *Context) Items(workspaces []string) []ContextItem {
 		}
 		add(typ, r.Repos...)
 	}
-	add("default-repo", c.DefaultRepos...)
 	add("ssh-key", c.SSHKey)
-	add("notify", c.Notify)
 	add("policy", c.Policy)
 	add("memory", c.Memory)
 	if c.CPUs > 0 {

@@ -1,12 +1,9 @@
 package cli
 
 import (
-	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -27,26 +24,6 @@ func runJM(t *testing.T, args ...string) (string, int) {
 	return string(b), code
 }
 
-func TestExtractHost(t *testing.T) {
-	cases := []struct {
-		in   []string
-		host string
-		rest []string
-		ok   bool
-	}{
-		{[]string{"--host", "me@srv", "ls"}, "me@srv", []string{"ls"}, true},
-		{[]string{"new", "f/1", "--host=me@srv", "-c", "org"}, "me@srv", []string{"new", "f/1", "-c", "org"}, true},
-		{[]string{"run", "f", "s", "--", "tool", "--host", "x"}, "", nil, false},
-		{[]string{"ls"}, "", nil, false},
-	}
-	for _, c := range cases {
-		h, rest, ok := extractHost(c.in)
-		if ok != c.ok || h != c.host || ok && !reflect.DeepEqual(rest, c.rest) {
-			t.Errorf("%v: got %q %v %v", c.in, h, rest, ok)
-		}
-	}
-}
-
 func TestShellQuote(t *testing.T) {
 	cases := map[string]string{
 		"feature/123":    "feature/123",
@@ -65,16 +42,19 @@ func TestShellQuote(t *testing.T) {
 
 func TestContextCommands(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "h")
-	docs := t.TempDir()
+	docs, docs2 := t.TempDir(), t.TempDir()
 	t.Setenv("JALALARM_HOME", home)
 
-	out, code := runJM(t, "create", "ctx", "org", "--docs", docs, "--remote", "github:acme",
-		"--auto-approve", "acme/lib-*", "--auto-approve-read", "acme/*")
+	out, code := runJM(t, "create", "ctx", "org", "--docs", docs, "--docs", docs2, "--server", "github.com/acme")
+	// Rules can only be written in the file for now; they are kept and shown.
+	fh, _ := os.OpenFile(filepath.Join(home, "contexts", "org.yaml"), os.O_APPEND|os.O_WRONLY, 0)
+	fh.WriteString("auto_approve:\n  - acme/x\n  - mode: read\n    repos: [acme/*]\n")
+	fh.Close()
 	if code != 0 {
 		t.Fatalf("create ctx: %s", out)
 	}
 	out, _ = runJM(t, "describe", "ctx", "org")
-	for _, s := range []string{"remote: github:acme", "acme/lib-*", "mode: read", "docs: " + docs} {
+	for _, s := range []string{"host: github.com", "group: acme", "acme/x", "mode: read", "- " + docs, "- " + docs2} {
 		if !strings.Contains(out, s) {
 			t.Errorf("get ctx missing %q:\n%s", s, out)
 		}
@@ -82,34 +62,32 @@ func TestContextCommands(t *testing.T) {
 	if out, code := runJM(t, "create", "ctx", "org"); code == 0 || !strings.Contains(out, "jm set ctx") {
 		t.Errorf("create of existing context: %s", out)
 	}
-	// set changes only what is given; replacing write rules keeps read rules.
-	runJM(t, "set", "context", "org", "--notify", "https://ntfy.sh/x", "--auto-approve", "acme/x")
+	// set changes only what is given; the rules stay.
+	runJM(t, "set", "context", "org", "--policy", "be nice")
 	out, _ = runJM(t, "describe", "contexts", "org")
-	for _, s := range []string{"remote: github:acme", "notify: https://ntfy.sh/x", "acme/x", "mode: read"} {
+	for _, s := range []string{"host: github.com", "group: acme", "policy: be nice", "- " + docs2, "acme/x", "mode: read"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("set lost %q:\n%s", s, out)
 		}
 	}
-	if strings.Contains(out, "acme/lib-*") {
-		t.Errorf("old write rule kept:\n%s", out)
-	}
 	if out, code := runJM(t, "set", "ctx", "org"); code == 0 || !strings.Contains(out, "nothing to change") {
 		t.Errorf("set without flags: %s", out)
 	}
-	if out, code := runJM(t, "set", "ctx", "nope", "--remote", "github:a"); code == 0 || !strings.Contains(out, "not found") {
+	if out, code := runJM(t, "set", "ctx", "nope", "--server", "github.com/a"); code == 0 || !strings.Contains(out, "not found") {
 		t.Errorf("set of missing context: %s", out)
 	}
-	if out, code := runJM(t, "create", "ctx", "bad", "--remote", "bitbucket:x"); code == 0 {
+	if out, code := runJM(t, "create", "ctx", "bad", "--server", "not a host"); code == 0 {
 		t.Errorf("invalid remote accepted: %s", out)
 	}
 	out, _ = runJM(t, "get", "ctx")
 	for _, want := range [][]string{
 		{"CONTEXT", "TYPE", "ADDRESS"},
-		{"org", "remote", "github:acme"},
+		{"org", "server", "github.com/acme"},
 		{"org", "docs", docs},
 		{"org", "auto-approve", "acme/x"},
 		{"org", "auto-approve-read", "acme/*"},
-		{"org", "notify", "https://ntfy.sh/x"},
+		{"org", "docs", docs2},
+		{"org", "policy", "be nice"},
 	} {
 		if !strings.Contains(out, strings.Join(want, "  ")) && !hasRow(out, want) {
 			t.Errorf("get ctx: no row %v in\n%s", want, out)
@@ -148,7 +126,7 @@ func TestInitAndArgs(t *testing.T) {
 		{[]string{"link", "ctx", "org"}, "error: missing workspace: pass -w"},
 		{[]string{"link", "ctx", "org", "-f", "x"}, "does not take -f; name the workspace with -w"},
 		{[]string{"delete", "session"}, "error: missing session name"},
-		{[]string{"delete", "repo", "/x"}, "error: pass either -w <workspace> or -f <feature>"},
+		{[]string{"delete", "repo", "/x"}, "error: missing feature: pass -f"},
 		{[]string{"create", "ws"}, "error: missing workspace name"},
 		{[]string{"create", "ws", "a", "b"}, `error: unexpected argument "b"`},
 		{[]string{"create", "feature"}, "error: missing feature name"},
@@ -156,13 +134,27 @@ func TestInitAndArgs(t *testing.T) {
 		{[]string{"create", "feature", "x", "-w", "ghost"}, "not found"},
 		{[]string{"get"}, "error: missing type: use one of ws, feature, ctx, session, repo"},
 		{[]string{"get", "pods"}, `error: unknown type "pods"`},
+		{[]string{"get", "host"}, `error: unknown type "host"`},
+		{[]string{"--host", "box", "get", "ws"}, "unknown flag: --host"},
 		{[]string{"auth"}, "error: missing command"},
 		{[]string{"get", "ws", "--bogus"}, "unknown flag: --bogus"},
 		{[]string{"get", "session", "-f", "ghost"}, "not found"},
 		{[]string{"get", "session", "-w", "ghost"}, "not found"},
 		{[]string{"get", "repo", "-w", "ghost"}, "not found"},
 		{[]string{"get", "repo", "-f", "ghost"}, "not found"},
-		{[]string{"add", "repo", "/x", "-w", "ghost"}, "not found"},
+		{[]string{"add", "repo", "/x", "-f", "ghost"}, "not found"},
+		{[]string{"add", "repo", "/x", "-w", "x"}, "does not take -w; name the feature with -f"},
+		{[]string{"create", "ws", "x", "-r", "/x"}, "unknown shorthand flag: 'r'"},
+		{[]string{"create", "ws", "x", "--memory", "8g"}, "unknown flag: --memory"},
+		{[]string{"create", "feature", "x", "-w", "x", "--cpus", "2"}, "unknown flag: --cpus"},
+		{[]string{"create", "ctx", "x", "--auto-approve", "y"}, "unknown flag: --auto-approve"},
+		{[]string{"create", "ctx", "x", "--notify", "https://x"}, "unknown flag: --notify"},
+		{[]string{"create", "ctx", "x", "--remote", "github:a"}, "unknown flag: --remote"},
+		{[]string{"create", "ctx", "x", "--server", "gl.example.com"}, "GitLab or GitHub? Add --type"},
+		{[]string{"create", "ctx", "x", "--server", "gl.example.com", "--type", "svn"}, "--type must be"},
+		{[]string{"create", "ctx", "x", "--type", "gitlab"}, "--type goes with --server"},
+		{[]string{"create", "ctx", "x", "--default-repo", "/x"}, "unknown flag: --default-repo"},
+		{[]string{"create", "ctx", "x", "--docs", "/nonexistent"}, "is not a folder"},
 		{[]string{"get", "ws", "-w", "x"}, "does not take -w"},
 		{[]string{"create", "ws", "x", "-w", "y"}, "does not take -w"},
 		{[]string{"delete", "ws", "ghost"}, "not found"},
@@ -227,13 +219,13 @@ func hasRow(table string, cells []string) bool {
 	return false
 }
 
-// TestWorkspaceCommands: repos of a workspace are given and shown by full path.
+// TestWorkspaceCommands: a workspace has contexts; repos are a feature's.
 func TestWorkspaceCommands(t *testing.T) {
-	t.Setenv("JALALARM_HOME", filepath.Join(t.TempDir(), "h"))
+	home := filepath.Join(t.TempDir(), "h")
+	t.Setenv("JALALARM_HOME", home)
 	base, _ := filepath.EvalSymlinks(t.TempDir())
-	api, web := filepath.Join(base, "api"), filepath.Join(base, "web")
+	api := filepath.Join(base, "api")
 	os.MkdirAll(filepath.Join(api, ".git"), 0o755)
-	os.MkdirAll(filepath.Join(web, ".git"), 0o755)
 	ok := func(args ...string) string {
 		t.Helper()
 		out, code := runJM(t, args...)
@@ -248,35 +240,32 @@ func TestWorkspaceCommands(t *testing.T) {
 			t.Errorf("jm %v: %d %s", args, code, out)
 		}
 	}
-	ok("create", "ctx", "org", "--remote", "github:acme", "--local-root", base)
-	fails("did you mean "+api+"?", "create", "ws", "shop", "-c", "org", "-r", "api")
-	ok("create", "ws", "shop", "-c", "org", "-r", api)
-	ok("add", "repo", "github.com/acme/lib", "-w", "shop", "--ref")
-	ok("add", "repo", web, "-w", "shop", "--as", "ui")
-	fails("not a full repo path", "add", "repo", "web", "-w", "shop")
-	out := ok("get", "repo")
-	for _, row := range [][]string{
-		{"WORKSPACE", "REPO", "MODE", "FOLDER"}, {"shop", api, "write", "api"},
-		{"shop", "github.com/acme/lib", "read", "lib"}, {"shop", web, "write", "ui"},
-	} {
-		if !hasRow(out, row) {
-			t.Errorf("get repo: no row %v in\n%s", row, out)
-		}
-	}
-	if out := ok("get", "ws"); !strings.Contains(strings.Join(strings.Fields(out), " "), "shop org 3 0") {
+	ok("create", "ctx", "org", "--server", "github.com/acme", "--local-root", base)
+	ok("create", "ws", "shop", "-c", "org")
+	if out := ok("get", "ws"); !hasRow(out, []string{"NAME", "CONTEXTS", "FEATURES", "AGE"}) || !strings.Contains(strings.Join(strings.Fields(out), " "), "shop org 0") {
 		t.Errorf("get ws:\n%s", out)
 	}
-	if out := ok("describe", "ws", "shop"); !hasRow(out, []string{web, "write", "ui"}) || !strings.Contains(out, "Features:") {
+	if out := ok("describe", "ws", "shop"); !strings.Contains(out, "Features:") || strings.Contains(out, "Repos:") {
 		t.Errorf("describe ws:\n%s", out)
 	}
 	if out := ok("get", "ctx", "org"); !hasRow(out, []string{"org", "workspace", "shop"}) {
 		t.Errorf("get ctx:\n%s", out)
 	}
-	fails("did you mean "+web+"?", "delete", "repo", "ui", "-w", "shop")
-	ok("delete", "repo", web, "github:acme/lib", "-w", "shop")
-	if out := ok("get", "repo", "-w", "shop"); strings.Contains(out, "WORKSPACE") || strings.Contains(out, web) || strings.Contains(out, "acme/lib") || !hasRow(out, []string{api, "write", "api"}) {
+	fails("did you mean "+api+"?", "create", "feature", "f/1", "-w", "shop", "-r", "api")
+	fails("did you mean "+api+"?", "create", "feature", "f/1", "-w", "shop", "--read", "api")
+
+	os.WriteFile(filepath.Join(home, "ws-meta", "f-1.yaml"), []byte("name: f/1\nslug: f-1\nworkspace: shop\nsandbox: jm-test-none\nrepos:\n  ui: {name: ui, mode: read, source: {kind: local, path: "+api+"}}\n"), 0o600)
+	if out := ok("get", "repo", "-w", "shop"); !hasRow(out, []string{"FEATURE", "REPO", "MODE", "FOLDER"}) || !hasRow(out, []string{"f/1", api, "read", "_ref/ui"}) {
+		t.Errorf("get repo:\n%s", out)
+	}
+	fails("not a full repo path", "add", "repo", "api", "-f", "f/1")
+	fails("did you mean "+api+"?", "delete", "repo", "ui", "-f", "f/1")
+	ok("delete", "repo", api, "-f", "f/1")
+	if out := ok("get", "repo"); !strings.Contains(out, "No repos found.") {
 		t.Errorf("after delete:\n%s", out)
 	}
+	fails("still has features", "delete", "ws", "shop")
+	os.Remove(filepath.Join(home, "ws-meta", "f-1.yaml"))
 	fails("used by shop", "delete", "ctx", "org")
 	ok("unlink", "ctx", "org", "-w", "shop")
 	ok("delete", "ws", "shop")
@@ -330,117 +319,5 @@ func TestHelp(t *testing.T) {
 	walk(newRoot(&app{}))
 	if leaves != listed {
 		t.Errorf("root help lists %d commands, jm has %d", listed, leaves)
-	}
-}
-
-func TestHostCommands(t *testing.T) {
-	t.Setenv("JALALARM_HOME", filepath.Join(t.TempDir(), "h"))
-	if out, code := runJM(t, "create", "host", "box", "--ssh", "me@box", "--home-dir", "/srv/jm"); code != 0 {
-		t.Fatal(out)
-	}
-	for args, want := range map[string]string{
-		"create host box --ssh x":    "exists",
-		"create host other":          "error: missing --ssh",
-		"create host bad --ssh -oX":  "invalid ssh destination",
-		"set host box":               "nothing to change",
-		"set host ghost --ssh x":     "not found",
-		"delete host ghost":          "not found",
-		"create host":                "error: missing host name",
-		"get host box -w ws":         "does not take -w",
-		"create host z --ssh a;b":    "invalid ssh destination",
-		"get host ghost":             "not found",
-		"delete host":                "error: missing host name",
-		"create host y --ssh a --jm": "flag needs an argument",
-	} {
-		if out, code := runJM(t, strings.Fields(args)...); code == 0 || !strings.Contains(out, want) {
-			t.Errorf("jm %s: %d %s", args, code, out)
-		}
-	}
-	runJM(t, "set", "host", "box", "--jm", "/opt/jm")
-	// The ssh stand-in fails, so the host shows as unreachable with the reason.
-	t.Setenv("JM_SSH", "false")
-	out, _ := runJM(t, "get", "host")
-	if !hasRow(out, []string{"NAME", "SSH", "JM", "HOME", "VERSION"}) || !hasRow(out, []string{"box", "me@box", "/opt/jm", "/srv/jm", "<unreachable>"}) {
-		t.Errorf("get host:\n%s", out)
-	}
-	if out, code := runJM(t, "delete", "host", "box"); code != 0 {
-		t.Fatal(out)
-	}
-	if out, _ := runJM(t, "get", "host"); !strings.Contains(out, "No hosts found.") {
-		t.Errorf("after delete: %s", out)
-	}
-}
-
-// TestRemoteHost runs jm "on a remote host" through a stand-in ssh that
-// executes the remote command locally with a freshly built jm, so the whole
-// path is real: saved host, ssh command line, login shell, jm api.
-func TestRemoteHost(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds jm")
-	}
-	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "jm"), "github.com/jalalarm/jalalarm/cmd/jm")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	// ssh [-t|-o BatchMode=yes] -- dest 'remote command': run the command with sh.
-	// By path: a login shell may put an installed jm first on PATH.
-	jmBin := filepath.Join(bin, "jm")
-	fake := filepath.Join(bin, "fake-ssh")
-	os.WriteFile(fake, []byte("#!/bin/sh\nfor a; do last=$a; done\nexec sh -c \"$last\"\n"), 0o755)
-	t.Setenv("JM_SSH", fake)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("SHELL", "/bin/sh")
-
-	local := filepath.Join(t.TempDir(), "local")
-	remote := filepath.Join(t.TempDir(), "remote")
-	t.Setenv("JALALARM_HOME", local)
-	if out, code := runJM(t, "create", "host", "box", "--ssh", "me@box", "--home-dir", remote, "--jm", jmBin); code != 0 {
-		t.Fatal(out)
-	}
-	// CLI over the host: the context is created in the remote home only.
-	if out, code := runJM(t, "--host", "box", "create", "ctx", "org", "--remote", "github:acme"); code != 0 {
-		t.Fatalf("remote create: %s", out)
-	}
-	if _, err := os.Stat(filepath.Join(remote, "contexts", "org.yaml")); err != nil {
-		t.Errorf("context not created on the remote home: %v", err)
-	}
-	if out, _ := runJM(t, "get", "ctx"); !strings.Contains(out, "No contexts found.") {
-		t.Errorf("context leaked into the local home: %s", out)
-	}
-	if out, _ := runJM(t, "get", "host"); !hasRow(out, []string{"box", "me@box", jmBin, remote, jm.Version}) {
-		t.Errorf("get host:\n%s", out)
-	}
-
-	// The GUI's path: jm api over ssh.
-	h, _ := (&jm.Home{Dir: local}).LookupHost("box")
-	ctx := context.Background()
-	rh, err := jm.Connect(ctx, h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rh.Close()
-	var snap jm.Snapshot
-	if err := rh.Call(ctx, "Snapshot", jm.Empty{}, &snap); err != nil {
-		t.Fatal(err)
-	}
-	if snap.Home != remote || len(snap.Contexts) != 1 || snap.Contexts[0].Name != "org" {
-		t.Errorf("remote snapshot: %+v", snap)
-	}
-	if err := rh.Call(ctx, "DeleteContext", jm.NameParams{Name: "org"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := rh.Call(ctx, "DeleteContext", jm.NameParams{Name: "org"}, nil); err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Errorf("second delete: %v", err)
-	}
-	rh.Close()
-	if err := rh.Call(ctx, "Version", jm.Empty{}, nil); err == nil {
-		t.Error("call after close")
-	}
-
-	// A host whose jm is missing fails with the reason.
-	bad := &jm.Host{Name: "bad", SSH: "me@bad", JM: "/nonexistent/jm"}
-	if _, err := jm.Connect(ctx, bad); err == nil || !strings.Contains(err.Error(), "bad:") {
-		t.Errorf("connect to a broken host: %v", err)
 	}
 }

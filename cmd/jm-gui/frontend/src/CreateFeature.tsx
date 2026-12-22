@@ -1,54 +1,65 @@
 import { useState } from 'react'
 import { api } from './api'
-import type { RepoView } from './types'
-import { Btn, Field, Modal, useNotices } from './ui'
+import { Picks, RepoPicker, withDraft } from './RepoPicker'
+import type { ContextView } from './types'
+import { Btn, Field, FormPage, useNotices } from './ui'
 
-export function CreateFeature(props: { host: string; ws: string; repos: RepoView[]; onClose: () => void; onDone: (name: string) => void }) {
+const picked = (p: Picks, mode: 'write' | 'read') => Object.keys(p).filter(s => p[s] === mode)
+
+export function CreateFeature(props: { ws: string; contexts: ContextView[]; onCancel: () => void; onDone: (name: string) => void }) {
   const [name, setName] = useState('')
+  const [repos, setRepos] = useState<Picks>({})
+  const [draft, setDraft] = useState('')
+  const all = withDraft(repos, draft)
   const [ports, setPorts] = useState('')
-  const [memory, setMemory] = useState('')
-  const [cpus, setCpus] = useState('')
-  const [agent, setAgent] = useState('claude')
-  const [startCmd, setStartCmd] = useState(true)
+  const [start, setStart] = useState(true)
   const { run } = useNotices()
   return (
-    <Modal title={`New feature in ${props.ws}`} onClose={props.onClose}>
-      <p className="dim">A sandbox plus a clone of each repo of the workspace, on a branch named after the feature. Creating it takes a minute.</p>
+    <FormPage title={`New feature in ${props.ws}`} intro="A sandbox with its own clones of the repos you pick. Creating it takes a minute.">
       <Field label="Name" hint="Also the git branch">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="feature/login" />
       </Field>
-      <div className="field">
-        <span className="label">Repos to clone</span>
-        {props.repos.length ? props.repos.map(r => <div key={r.source} className="mono">{r.source}{r.mode === 'read' ? ' (read-only)' : ''}</div>)
-          : <span className="dim">None yet: add repos to the workspace first, or sync them in later.</span>}
-      </div>
-      <div className="grid3">
-        <Field label="Agent">
-          <select value={agent} onChange={e => setAgent(e.target.value)}>
-            <option value="claude">claude</option><option value="codex">codex</option><option value="shell">shell</option>
-          </select>
-        </Field>
-        <Field label="Memory"><input value={memory} onChange={e => setMemory(e.target.value)} placeholder="workspace default" /></Field>
-        <Field label="CPUs"><input value={cpus} onChange={e => setCpus(e.target.value)} placeholder="workspace default" /></Field>
-      </div>
-      <Field label="Ports" hint="Sandbox ports to reach from the host, e.g. 3000 8080">
+      <RepoPicker contexts={props.contexts} value={repos} onChange={setRepos} draft={draft} setDraft={setDraft} />
+      <Field label="Ports" hint="Sandbox ports to open on this computer, e.g. 3000 8080">
         <input value={ports} onChange={e => setPorts(e.target.value)} />
       </Field>
-      <label className="check"><input type="checkbox" checked={startCmd} onChange={e => setStartCmd(e.target.checked)} /> Start a session “main” with the agent</label>
-      <div className="modal-actions">
-        <Btn onClick={props.onClose}>Cancel</Btn>
+      <label className="check"><input type="checkbox" checked={start} onChange={e => setStart(e.target.checked)} /> Start a session “main” with claude</label>
+      <div className="form-actions">
         <Btn kind="primary" disabled={!name.trim()} onClick={async () => {
-          const h = api(props.host)
           const n = name.trim()
-          const created = await run(() => h.createFeature({
-            ws: props.ws, name: n, ports: ports.split(/[,\s]+/).map(Number).filter(Boolean),
-            memory: memory.trim(), cpus: parseInt(cpus) || 0, agent, allow_ssh_agent: false,
+          const created = await run(() => api.createFeature({
+            ws: props.ws, name: n, repos: picked(all, 'write'), read_repos: picked(all, 'read'),
+            ports: ports.split(/[,\s]+/).map(Number).filter(Boolean), agent: 'claude', allow_ssh_agent: false,
           }), `feature ${n} created`)
           if (!created) return
-          if (startCmd) await run(() => h.run(n, 'main', [agent === 'shell' ? 'bash' : agent]))
+          if (start) await run(() => api.run(n, 'main', ['claude']))
           props.onDone(n)
         }}>Create</Btn>
+        <Btn onClick={props.onCancel}>Cancel</Btn>
       </div>
-    </Modal>
+    </FormPage>
+  )
+}
+
+// AddRepos clones more repos into an existing feature.
+export function AddRepos(props: { feature: string; have: string[]; contexts: ContextView[]; onCancel: () => void; onDone: () => void }) {
+  const [repos, setRepos] = useState<Picks>({})
+  const [draft, setDraft] = useState('')
+  const all = withDraft(repos, draft)
+  const { run } = useNotices()
+  const list = Object.keys(all)
+  return (
+    <FormPage title={`Add repos to ${props.feature}`} intro="They are cloned into the feature's folder; a running agent sees them at once.">
+      <RepoPicker contexts={props.contexts} have={props.have} value={repos} onChange={setRepos} draft={draft} setDraft={setDraft} />
+      <div className="form-actions">
+        <Btn kind="primary" disabled={!list.length} onClick={async () => {
+          const ok = await run(async () => {
+            for (const r of list) await api.addRepo(props.feature, r, '', all[r] === 'read')
+          }, list.length === 1 ? 'repo added' : `${list.length} repos added`)
+          if (ok) props.onDone()
+        }}>Add</Btn>
+        <Btn onClick={props.onCancel}>Cancel</Btn>
+      </div>
+    </FormPage>
   )
 }

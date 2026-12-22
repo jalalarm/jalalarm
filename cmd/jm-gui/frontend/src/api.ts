@@ -1,57 +1,51 @@
 import * as App from '../wailsjs/go/main/App'
 import type {
-  CatalogRepo, Context, MCPStatus, PushResult, RepoStatus, Request, Snapshot, SyncResult,
+  CatalogRepo, Context, MCPStatus, PushResult, RepoStatus, Request, ServerStatus, Snapshot,
 } from './types'
 
-// call runs one jm service call on a host ("local" or a saved host name).
-async function call<T>(host: string, method: string, params: object = {}): Promise<T> {
-  const res = await App.Call(host, method, JSON.stringify(params))
+// call runs one jm service call.
+async function call<T>(method: string, params: object = {}): Promise<T> {
+  const res = await App.Call(method, JSON.stringify(params))
   return (res ? JSON.parse(res) : null) as T
 }
 
-// api is one host's jm: the same calls locally and over ssh.
-export function api(host: string) {
-  return {
-    snapshot: () => call<Snapshot>(host, 'Snapshot'),
-    createWorkspace: (p: {
-      name: string; contexts: string[]; repos: string[]; auto_approve: string[]; memory: string; cpus: number
-    }) => call<string>(host, 'CreateWorkspace', p),
-    deleteWorkspace: (name: string) => call(host, 'DeleteWorkspace', { name }),
-    createFeature: (p: {
-      ws: string; name: string; ports: number[]; memory: string; cpus: number; agent: string; allow_ssh_agent: boolean
-    }) => call<string>(host, 'CreateFeature', p),
-    deleteFeature: (name: string, force: boolean) => call(host, 'DeleteFeature', { name, force }),
-    saveContext: (context: Context, create: boolean) => call(host, 'SaveContext', { context, create }),
-    deleteContext: (name: string) => call(host, 'DeleteContext', { name }),
-    contextRepos: (name: string, refresh: boolean) => call<CatalogRepo[] | null>(host, 'ContextRepos', { name, refresh }),
-    link: (ws: string, context: string) => call(host, 'Link', { ws, context }),
-    unlink: (ws: string, context: string) => call(host, 'Unlink', { ws, context }),
-    addRepo: (ws: string, ref: string, as: string, read_only: boolean) => call<string>(host, 'AddRepo', { ws, ref, as, read_only }),
-    deleteRepo: (ws: string, source: string) => call(host, 'DeleteRepo', { ws, source }),
-    deleteClone: (feature: string, name: string, force: boolean) => call(host, 'DeleteClone', { feature, name, force }),
-    repoStatus: (feature: string) => call<RepoStatus[] | null>(host, 'RepoStatus', { feature }),
-    diff: (feature: string) => call<string>(host, 'Diff', { feature }),
-    push: (p: { feature: string; repos: string[]; pr: boolean; upstream: boolean; force: boolean; force_push: boolean }) =>
-      call<PushResult[] | null>(host, 'Push', p),
-    sync: (feature: string, repos: string[]) => call<SyncResult>(host, 'Sync', { feature, repos }),
-    run: (feature: string, session: string, argv: string[], dir = '') => call(host, 'Run', { feature, session, argv, dir }),
-    resume: (feature: string, session: string) => call(host, 'Resume', { feature, session }),
-    deleteSession: (feature: string, session: string) => call(host, 'DeleteSession', { feature, session }),
-    closeWindow: (feature: string, session: string, name: string, index: number) => call(host, 'CloseWindow', { feature, session, name, index }),
-    selectWindow: (feature: string, session: string, window: string) => call(host, 'SelectWindow', { feature, session, window }),
-    decide: (slug: string, id: string, mode: 'write' | 'read' | 'deny', to_workspace = false) =>
-      call<Request>(host, 'Decide', { slug, id, mode, to_workspace }),
-    setClaudeToken: (token: string) => call(host, 'SetClaudeToken', { token }),
-    removeClaudeToken: () => call(host, 'RemoveClaudeToken'),
-    startMCP: (port = 0) => call<MCPStatus>(host, 'StartMCP', { port }),
-    stopMCP: () => call(host, 'StopMCP'),
-  }
+// api is every jm call the app makes.
+export const api = {
+  snapshot: () => call<Snapshot>('Snapshot'),
+  createWorkspace: (name: string, contexts: string[]) => call<string>('CreateWorkspace', { name, contexts }),
+  deleteWorkspace: (name: string) => call('DeleteWorkspace', { name }),
+  createFeature: (p: {
+    ws: string; name: string; repos: string[]; read_repos: string[]; ports: number[]; agent: string; allow_ssh_agent: boolean
+  }) => call<string>('CreateFeature', p),
+  deleteFeature: (name: string, force: boolean) => call('DeleteFeature', { name, force }),
+  saveContext: (context: Context, create: boolean) => call('SaveContext', { context, create }),
+  deleteContext: (name: string) => call('DeleteContext', { name }),
+  contextRepos: (name: string, refresh: boolean) => call<{ repos: CatalogRepo[] | null; failed: ServerStatus[] | null }>('ContextRepos', { name, refresh }),
+  serverLogin: (host: string, type: string, refresh: boolean) => call<ServerStatus>('ServerLogin', { host, type, refresh }),
+  link: (ws: string, context: string) => call('Link', { ws, context }),
+  unlink: (ws: string, context: string) => call('Unlink', { ws, context }),
+  addRepo: (feature: string, ref: string, as: string, read_only: boolean) => call<string>('AddRepo', { feature, ref, as, read_only }),
+  deleteClone: (feature: string, name: string, force: boolean) => call('DeleteClone', { feature, name, force }),
+  repoStatus: (feature: string) => call<RepoStatus[] | null>('RepoStatus', { feature }),
+  diff: (feature: string) => call<string>('Diff', { feature }),
+  push: (p: { feature: string; repos: string[]; pr: boolean; upstream: boolean; force: boolean; force_push: boolean }) =>
+    call<PushResult[] | null>('Push', p),
+  sync: (feature: string, repos: string[]) => call<string[] | null>('Sync', { feature, repos }),
+  run: (feature: string, session: string, argv: string[], dir = '') => call('Run', { feature, session, argv, dir }),
+  resume: (feature: string, session: string) => call('Resume', { feature, session }),
+  deleteSession: (feature: string, session: string) => call('DeleteSession', { feature, session }),
+  closeWindow: (feature: string, session: string, name: string, index: number) => call('CloseWindow', { feature, session, name, index }),
+  selectWindow: (feature: string, session: string, window: string) => call('SelectWindow', { feature, session, window }),
+  decide: (slug: string, id: string, mode: 'write' | 'read' | 'deny') =>
+    call<Request>('Decide', { slug, id, mode }),
+  setClaudeToken: (token: string) => call('SetClaudeToken', { token }),
+  removeClaudeToken: () => call('RemoveClaudeToken'),
+  startMCP: (port = 0) => call<MCPStatus>('StartMCP', { port }),
+  stopMCP: () => call('StopMCP'),
 }
 
-export type HostAPI = ReturnType<typeof api>
-
-// pickFolder opens the system's folder dialog on this machine ("" if cancelled).
-export const pickFolder = (title: string) => App.PickFolder(title)
+// pickFolders opens the system's folder dialog (empty if cancelled).
+export const pickFolders = async (title: string) => (await App.PickFolders(title)) ?? []
 
 // splitArgs splits a command line like a shell: spaces separate, quotes group.
 export function splitArgs(line: string): string[] {
@@ -97,5 +91,3 @@ export function age(iso: string): string {
   if (s < 48 * 3600) return `${Math.floor(s / 3600)}h`
   return `${Math.floor(s / 86400)}d`
 }
-
-export const lines = (s: string) => s.split('\n').map(l => l.trim()).filter(Boolean)

@@ -1,6 +1,7 @@
 package jm
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -41,19 +42,11 @@ var (
 	providers = map[string]string{"github": "github.com", "gitlab": "gitlab.com"}
 )
 
-// remoteSpec is a context remote: a provider plus an owner/group prefix.
-type remoteSpec struct {
-	provider, host, prefix string
-}
+// errNotOffered marks a well-formed name that no context offers.
+var errNotOffered = errors.New("not offered")
 
-// parseRemote parses "github:acme", "gitlab:acme/platform".
-func parseRemote(r string) (remoteSpec, string, error) {
-	prov, prefix, ok := strings.Cut(r, ":")
-	host, known := providers[prov]
-	if !ok || !known || !repoPath.MatchString(prefix) || hasDotDot(prefix) {
-		return remoteSpec{}, "", fmt.Errorf("invalid remote %q: use github:<owner> or gitlab:<group>[/<subgroup>]", r)
-	}
-	return remoteSpec{provider: prov, host: host, prefix: prefix}, prefix, nil
+func notOffered(name string) error {
+	return fmt.Errorf("repo %q is %w by any context of this workspace; list_repos shows what is. The user can add a server or repo to a context (`jm set ctx <context> --server <address>`, `--local <path>` or `--local-root <dir>`), link another context (`jm link ctx <context> -w <workspace>`) or add the repo (`jm add repo <repo> -f <feature>`)", name, errNotOffered)
 }
 
 // RefOptions limits which reference forms are accepted. Requests from an
@@ -63,7 +56,7 @@ type RefOptions struct {
 	AllowURL   bool
 }
 
-// CLIRefs accepts every form; AgentRefs accepts only names under a context remote.
+// CLIRefs accepts every form; AgentRefs accepts only names under a context's servers.
 var (
 	CLIRefs   = RefOptions{AllowLocal: true, AllowURL: true}
 	AgentRefs = RefOptions{}
@@ -71,7 +64,7 @@ var (
 
 // ResolveRef turns a user or agent reference into a RepoSource.
 // Forms: local path, git URL, github:o/r, gitlab:g/s/r, o/r or bare name
-// (through a context remote).
+// (through the servers of a context).
 func ResolveRef(ref string, contexts []*Context, opt RefOptions) (RepoSource, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
@@ -141,37 +134,45 @@ func ResolveFull(ref string, contexts []*Context) (RepoSource, error) {
 	if err != nil {
 		return RepoSource{}, err
 	}
-	src.Context = contextOf(src, contexts)
+	c, s := contextOf(src, contexts)
+	src.Context = c
+	if s.Type != "" {
+		src.Provider = s.Type
+	}
 	return src, nil
 }
 
-// contextOf is the first context that offers a repo; host git uses its ssh key.
-func contextOf(src RepoSource, contexts []*Context) string {
+// contextOf is the first context that offers a repo, whose settings host git
+// uses, and the server it is on.
+func contextOf(src RepoSource, contexts []*Context) (string, Server) {
 	for _, c := range contexts {
 		if src.Kind == "local" {
 			if c.localPath(filepath.Base(src.Path)) == src.Path {
-				return c.Name
+				return c.Name, Server{}
 			}
 			continue
 		}
-		if rs, _, err := parseRemote(c.Remote); err == nil && rs.host == src.Host && strings.HasPrefix(src.FullName, rs.prefix+"/") {
-			return c.Name
+		for _, s := range c.Servers {
+			if s.Host == src.Host && s.has(src.FullName) {
+				return c.Name, s
+			}
 		}
 	}
-	return ""
+	return "", Server{}
 }
 
 func anyRemote(cs []*Context) bool {
 	for _, c := range cs {
-		if c.Remote != "" || len(c.Local) > 0 || len(c.LocalRoots) > 0 {
+		if len(c.Servers) > 0 || len(c.Local) > 0 || len(c.LocalRoots) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// resolveName resolves "api" or "acme/api" through context remotes.
-// strict requires the result to be under the context prefix.
+// resolveName resolves "api", "acme/api" or "github.com/acme/api" through the
+// servers of contexts, without asking them. strict requires the result to be
+// one a context offers.
 func resolveName(name string, contexts []*Context, wantProvider string, strict bool) (RepoSource, error) {
 	name = strings.TrimSuffix(strings.Trim(name, "/"), ".git")
 	if !repoPath.MatchString(name) || hasDotDot(name) {
@@ -186,30 +187,27 @@ func resolveName(name string, contexts []*Context, wantProvider string, strict b
 		}
 	}
 	for _, c := range contexts {
-		if c.Remote == "" {
-			continue
+		for _, s := range c.Servers {
+			if wantProvider != "" && s.Type != wantProvider {
+				continue
+			}
+			full, hosted := strings.CutPrefix(name, s.Host+"/")
+			switch {
+			case strings.Contains(full, "/") && s.has(full):
+			case hosted:
+				continue
+			case !strings.Contains(full, "/") && s.Group != "":
+				full = s.Group + "/" + full
+			case !strings.Contains(full, "/") || strict:
+				continue
+			}
+			return remoteSource(s.Type, s.Host, full, c.Name)
 		}
-		rs, _, err := parseRemote(c.Remote)
-		if err != nil {
-			return RepoSource{}, fmt.Errorf("context %s: %w", c.Name, err)
-		}
-		if wantProvider != "" && rs.provider != wantProvider {
-			continue
-		}
-		full := name
-		switch {
-		case strings.HasPrefix(name, rs.prefix+"/"):
-		case !strings.Contains(name, "/"):
-			full = rs.prefix + "/" + name
-		case strict:
-			continue
-		}
-		return remoteSource(rs.provider, rs.host, full, c.Name)
 	}
 	if strict {
-		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm link ctx <context> -w <workspace>` (a context made with `jm create ctx <context> --remote github:<owner>`, `--local <path>` or `--local-root <dir>`) or `jm add repo <repo> -w <workspace>`", name)
+		return RepoSource{}, notOffered(name)
 	}
-	return RepoSource{}, fmt.Errorf("cannot resolve %q: give a path, URL, github:owner/repo, or use a context with a remote", name)
+	return RepoSource{}, fmt.Errorf("cannot resolve %q: give a full path, a git URL, or host/owner/repo", name)
 }
 
 func remoteSource(prov, host, full, ctx string) (RepoSource, error) {
@@ -243,11 +241,9 @@ func resolveURL(ref string) (RepoSource, error) {
 	if host == "" || !repoPath.MatchString(p) || hasDotDot(p) {
 		return RepoSource{}, fmt.Errorf("invalid repo URL %q", ref)
 	}
-	prov := ""
-	switch {
-	case host == "github.com":
-		prov = "github"
-	case strings.Contains(host, "gitlab"):
+	host = strings.ToLower(host)
+	prov := publicType(host)
+	if prov == "" && strings.Contains(host, "gitlab") {
 		prov = "gitlab"
 	}
 	return RepoSource{Kind: "remote", URL: ref, Host: host, FullName: p, Provider: prov}, nil

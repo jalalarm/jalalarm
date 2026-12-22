@@ -1,53 +1,34 @@
 import { useState } from 'react'
 import { api } from './api'
-import { RepoInput, repoList } from './RepoInput'
-import type { Snapshot } from './types'
-import { Btn, Field, Modal, useNotices } from './ui'
+import type { ContextView } from './types'
+import { Btn, Field, FormPage, useNotices } from './ui'
 
-export function CreateWorkspace(props: { host: string; snap: Snapshot; onClose: () => void; onDone: (name: string) => void }) {
-  const ctxNames = (props.snap.contexts ?? []).map(c => c.name)
+export function CreateWorkspace(props: { contexts: ContextView[]; onCancel: () => void; onDone: (name: string) => void }) {
+  const names = props.contexts.map(c => c.name)
   const [name, setName] = useState('')
-  const [ctxs, setCtxs] = useState<string[]>(ctxNames.length === 1 ? ctxNames : [])
-  const [repos, setRepos] = useState('')
-  const [rules, setRules] = useState('')
-  const [memory, setMemory] = useState('')
-  const [cpus, setCpus] = useState('')
+  const [picked, setPicked] = useState<string[]>(names.length === 1 ? names : [])
   const { run } = useNotices()
   return (
-    <Modal title="New workspace" onClose={props.onClose}>
-      <p className="dim">A set of repos. Every feature you create in it gets its own sandbox and its own clone of each repo.</p>
+    <FormPage title="New workspace" intro="A group of features that share contexts.">
       <Field label="Name" hint="Letters, digits, . _ -">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="shop" />
       </Field>
-      <RepoInput host={props.host} label="Repos" value={repos} onChange={setRepos} />
-      <Field label="Contexts" hint="Where agents can request more repos from">
-        <div className="chips">
-          {ctxNames.map(c => (
-            <label key={c} className="check inline">
-              <input type="checkbox" checked={ctxs.includes(c)} onChange={e => setCtxs(x => e.target.checked ? [...x, c] : x.filter(y => y !== c))} />{c}
-            </label>
-          ))}
-          {!ctxNames.length ? <span className="dim">No contexts yet; they are optional.</span> : null}
-        </div>
-      </Field>
-      <div className="grid3">
-        <Field label="Auto-approve" hint="Repo globs agents may add">
-          <input value={rules} onChange={e => setRules(e.target.value)} placeholder="lib-*" />
-        </Field>
-        <Field label="Memory" hint="Per feature"><input value={memory} onChange={e => setMemory(e.target.value)} placeholder="4g" /></Field>
-        <Field label="CPUs" hint="Per feature"><input value={cpus} onChange={e => setCpus(e.target.value)} placeholder="4" /></Field>
+      <div className="field">
+        <span className="label">Context</span>
+        {names.map(c => (
+          <label key={c} className="check">
+            <input type="checkbox" checked={picked.includes(c)} onChange={e => setPicked(x => e.target.checked ? [...x, c] : x.filter(y => y !== c))} />{c}
+          </label>
+        ))}
+        <span className="hint">{names.length ? 'Its repos are offered when you create a feature, and agents can request them' : 'No contexts yet. They are optional; link one later.'}</span>
       </div>
-      <div className="modal-actions">
-        <Btn onClick={props.onClose}>Cancel</Btn>
+      <div className="form-actions">
         <Btn kind="primary" disabled={!name.trim()} onClick={async () => {
           const n = name.trim()
-          const ok = await run(() => api(props.host).createWorkspace({
-            name: n, contexts: ctxs, repos: repoList(repos), auto_approve: rules.split(/[,\s]+/).filter(Boolean),
-            memory: memory.trim(), cpus: parseInt(cpus) || 0,
-          }), `workspace ${n} created`)
-          if (ok) props.onDone(n)
+          if (await run(() => api.createWorkspace(n, picked), `workspace ${n} created`)) props.onDone(n)
         }}>Create</Btn>
+        <Btn onClick={props.onCancel}>Cancel</Btn>
       </div>
-    </Modal>
+    </FormPage>
   )
 }

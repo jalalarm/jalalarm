@@ -18,7 +18,7 @@ import (
 )
 
 // remoteSetup: a git server posing as github.com/acme with api and billing,
-// and a context "org" whose remote is github:acme.
+// and a context "org" with the server github.com/acme.
 func remoteSetup(t *testing.T) (*Manager, *fakeEngine, *testutil.GitServer) {
 	t.Helper()
 	m, fe := newTestManager(t)
@@ -27,7 +27,7 @@ func remoteSetup(t *testing.T) (*Manager, *fakeEngine, *testutil.GitServer) {
 	gs.AddRepo(t, "acme/api")
 	gs.AddRepo(t, "acme/billing")
 	gs.AddRepo(t, "acme/lib-auth")
-	if err := m.Home.SaveContext(&Context{Name: "org", Remote: "github:acme"}); err != nil {
+	if err := m.Home.SaveContext(&Context{Name: "org", Servers: []Server{{Host: "github.com", Type: "github", Group: "acme"}}}); err != nil {
 		t.Fatal(err)
 	}
 	return m, fe, gs
@@ -167,19 +167,19 @@ func TestCatalogCache(t *testing.T) {
 {"nameWithOwner":"acme/billing","description":"Invoices"},
 {"nameWithOwner":"acme/old","isArchived":true}]`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	c := &Context{Name: "org", Remote: "github:acme"}
+	s := Server{Host: "github.com", Type: "github", Group: "acme"}
 
-	repos, err := m.Catalog(ctx, c, false)
+	repos, err := m.Catalog(ctx, s, catalogTTL)
 	if err != nil || len(repos) != 3 {
 		t.Fatalf("catalog: %v %+v", err, repos)
 	}
-	if _, err := m.Catalog(ctx, c, false); err != nil {
+	if _, err := m.Catalog(ctx, s, catalogTTL); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(testutil.ReadLog(t, log)); n != 1 {
 		t.Errorf("gh called %d times, want 1 (cached)", n)
 	}
-	m.Catalog(ctx, c, true)
+	m.Catalog(ctx, s, 0)
 	if n := len(testutil.ReadLog(t, log)); n != 2 {
 		t.Errorf("refresh did not call gh")
 	}
@@ -693,12 +693,6 @@ func TestPruneCache(t *testing.T) {
 	m, _, _ := remoteSetup(t)
 	w, _ := newFeature(ctx, m, featureOpts{Name: "f", Contexts: []string{"org"}, Repos: []string{"github.com/acme/api", "github.com/acme/billing"}})
 	if err := m.RemoveRepo(ctx, w, "billing", true); err != nil {
-		t.Fatal(err)
-	}
-	if removed, _ := m.PruneCache(0); len(removed) != 0 {
-		t.Errorf("mirror of a workspace repo removed: %v", removed)
-	}
-	if err := m.RemoveWorkspaceRepo("f", "github.com/acme/billing"); err != nil {
 		t.Fatal(err)
 	}
 	removed, err := m.PruneCache(0)

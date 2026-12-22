@@ -1,0 +1,67 @@
+import type { Selection } from './types'
+
+export const sameSel = (a: Selection, b: Selection) => JSON.stringify(a) === JSON.stringify(b)
+
+const KINDS: Selection['kind'][] = ['workspaces', 'ws', 'ws-new', 'feature', 'feature-new', 'repo-add', 'push', 'diff',
+  'session', 'session-new', 'window-new', 'contexts', 'ctx', 'ctx-new', 'ctx-edit', 'approvals', 'settings']
+
+// savedSelection reads the page shown last. One saved by a version with
+// hosts has another shape and is dropped.
+export function savedSelection(): Selection {
+  try {
+    const s = JSON.parse(localStorage.getItem('jm.sel') ?? '')
+    if (KINDS.includes(s?.kind) && !('host' in s)) return s
+  } catch { /* none saved */ }
+  return { kind: 'workspaces' }
+}
+
+export interface Crumb { label: string; to: Selection }
+
+// crumbsOf is the path to a page; its last entry is the page itself.
+// workspaceOf names the workspace of a feature.
+export function crumbsOf(s: Selection, workspaceOf: (feature: string) => string | undefined): Crumb[] {
+  const all: Crumb = { label: 'Workspaces', to: { kind: 'workspaces' } }
+  const contexts: Crumb = { label: 'Contexts', to: { kind: 'contexts' } }
+  const ws = (name: string): Crumb[] => [all, { label: name, to: { kind: 'ws', name } }]
+  const feature = (name: string): Crumb[] => {
+    const w = workspaceOf(name)
+    return [...(w ? ws(w) : [all]), { label: name, to: { kind: 'feature', name } }]
+  }
+  const session = (f: string, name: string): Crumb[] => [...feature(f), { label: name, to: { kind: 'session', feature: f, name } }]
+  const ctx = (name: string): Crumb[] => [contexts, { label: name, to: { kind: 'ctx', name } }]
+  const here = (label: string): Crumb => ({ label, to: s })
+  switch (s.kind) {
+    case 'workspaces': return [all]
+    case 'ws-new': return [all, here('New workspace')]
+    case 'ws': return ws(s.name)
+    case 'feature-new': return [...ws(s.ws), here('New feature')]
+    case 'feature': return feature(s.name)
+    case 'repo-add': return [...feature(s.feature), here('Add repos')]
+    case 'push': return [...feature(s.feature), here('Push')]
+    case 'diff': return [...feature(s.feature), here('Diff')]
+    case 'session-new': return [...feature(s.feature), here('New session')]
+    case 'session': return session(s.feature, s.name)
+    case 'window-new': return [...session(s.feature, s.session), here('New window')]
+    case 'contexts': return [contexts]
+    case 'ctx-new': return [contexts, here('New context')]
+    case 'ctx': return ctx(s.name)
+    case 'ctx-edit': return [...ctx(s.name), here('Edit')]
+    case 'approvals': return [here('Requests')]
+    case 'settings': return [here('Settings')]
+  }
+}
+
+export function Breadcrumbs(props: { crumbs: Crumb[]; select: (s: Selection) => void }) {
+  const last = props.crumbs.length - 1
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      {props.crumbs.map((c, i) => (
+        <span key={i} className="crumb">
+          {i ? <span className="crumb-sep">/</span> : null}
+          {i === last ? <span aria-current="page">{c.label}</span>
+            : <button className="crumb-link" onClick={() => props.select(c.to)}>{c.label}</button>}
+        </span>
+      ))}
+    </nav>
+  )
+}
