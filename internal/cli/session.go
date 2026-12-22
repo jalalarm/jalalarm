@@ -16,72 +16,6 @@ import (
 	"golang.org/x/term"
 )
 
-func (a *app) cmdRun() *cobra.Command {
-	var o jm.RunOpts
-	c := &cobra.Command{
-		Use:   "run <ws> <session> -- <cmd...>",
-		Short: "Start a process in a session (a new tmux window) and attach",
-		Example: `  jm run feature/123 main -- claude
-  jm run feature/123 main -- codex
-  jm run feature/123 review -- claude --resume
-  jm run feature/123 bg -d -- claude -p "write tests"`,
-		Args: func(cmd *cobra.Command, args []string) error {
-			if cmd.ArgsLenAtDash() != 2 || len(args) < 3 {
-				return fmt.Errorf("usage: jm run <ws> <session> -- <cmd...>")
-			}
-			return nil
-		},
-		RunE: func(cmd *cobra.Command, args []string) error {
-			m, w, err := a.withWS(args[0])
-			if err != nil {
-				return err
-			}
-			return m.Run(cmd.Context(), w, args[1], args[2:], o)
-		},
-	}
-	c.Flags().BoolVarP(&o.Detach, "detach", "d", false, "start without attaching")
-	c.Flags().StringVar(&o.Dir, "dir", "", "start in this folder of the workspace (e.g. a repo)")
-	return c
-}
-
-func (a *app) cmdAttach() *cobra.Command {
-	return &cobra.Command{
-		Use:   "attach <ws> <session> [window]",
-		Short: "Attach to a session (detach with the tmux prefix + d)",
-		Args:  cobra.RangeArgs(2, 3),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			m, w, err := a.withWS(args[0])
-			if err != nil {
-				return err
-			}
-			if pend, _ := m.Requests(w.Slug, jm.ReqPending); len(pend) > 0 {
-				fmt.Fprintf(os.Stderr, "note: %d pending repo request(s); answer them in `jm mcp`\n", len(pend))
-				time.Sleep(time.Second)
-			}
-			win := ""
-			if len(args) == 3 {
-				win = args[2]
-			}
-			return m.Attach(cmd.Context(), w, args[1], win)
-		},
-	}
-}
-
-func (a *app) cmdTerminate() *cobra.Command {
-	return &cobra.Command{
-		Use:   "terminate <ws> <session>",
-		Short: "Stop a session and all its processes",
-		Args:  cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			m, w, err := a.withWS(args[0])
-			if err != nil {
-				return err
-			}
-			return m.Terminate(cmd.Context(), w, args[1])
-		},
-	}
-}
-
 func (a *app) cmdMCP() *cobra.Command {
 	var port int
 	var stdinAnswers bool
@@ -150,7 +84,7 @@ injects it, so it never enters the sandbox; it is billed per API use.`,
 			if err := m.SetClaudeToken(tok); err != nil {
 				return err
 			}
-			fmt.Fprintln(os.Stderr, "stored; `jm run <ws> <session> -- claude` will use it")
+			fmt.Fprintln(os.Stderr, "stored; `jm run -w <ws> -- claude` will use it")
 			return nil
 		},
 	}

@@ -403,3 +403,30 @@ func (m *Manager) DetachContext(w *Workspace, name string) error {
 	}
 	return m.WriteAgentDocs(w)
 }
+
+// RemoveContext deletes a context file; it refuses while a workspace uses it.
+func (m *Manager) RemoveContext(name string) error {
+	if _, err := m.Home.LoadContext(name); err != nil {
+		return err
+	}
+	all, err := m.List()
+	if err != nil {
+		return err
+	}
+	var users []string
+	for _, w := range all {
+		for _, c := range w.Contexts {
+			if c == name {
+				users = append(users, w.Name)
+			}
+		}
+	}
+	if len(users) > 0 {
+		return fmt.Errorf("context %s is used by %s; detach it first (jm detach -w <ws> -c %s)", name, strings.Join(users, ", "), name)
+	}
+	if cfg, err := m.Home.Config(); err == nil && cfg.DefaultContext == name {
+		cfg.DefaultContext = ""
+		_ = m.Home.SaveConfig(cfg)
+	}
+	return os.Remove(m.Home.contextPath(name))
+}

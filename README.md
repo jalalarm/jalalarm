@@ -8,44 +8,55 @@ go install ./cmd/jm          # or: go build -o ~/bin/jm ./cmd/jm
 sbx login                    # once
 jm auth claude               # paste the token from `claude setup-token`; jm run passes it to claude
 
-jm context add org --docs ~/acme-docs --remote github:acme --auto-approve 'acme/lib-*'
-jm context use org
+jm new -c org --docs ~/acme-docs --remote github:acme --local-root ~/code --auto-approve 'acme/lib-*'
+jm use -c org                                # new workspaces get context org
 
-jm new feature/123 -r api -r ~/code/web -r gitlab:acme/platform/infra
-jm run feature/123 main -- claude          # detach: tmux prefix + d
-jm attach feature/123 main
-jm mcp                                      # in another tab: agent tools + approval loop
-jm status feature/123
-jm push feature/123 --pr
-jm rm feature/123
+jm new -w feature/123 -r api -r ~/code/web -r gitlab:acme/platform/infra
+jm run -w feature/123 -- claude              # session main; detach: Ctrl-b d
+jm attach -w feature/123
+jm mcp                                       # in another tab: agent tools + approval loop
+jm status -w feature/123
+jm push -w feature/123 --pr
+jm rm -w feature/123
 ```
 
 ## Commands
 
+Every command is `jm <verb> <scope> [options]`. The scope flags say what the verb acts on:
+`-w` workspace, `-s` session (default `main`), `-c` context, `-r` repo. `-c` and `-r` can repeat.
+`jm use -w <ws>` (or `$JM_WS`) sets a default workspace, so `-w` can be left out.
+
 | Command | What it does |
 |---|---|
-| `jm init [dir]` | create a `.jalalarm/` home in a project folder |
-| `jm context ls/add/show/use` | contexts: docs folder (read-only in the sandbox), repo remote, auto-approve rules |
-| `jm new <ws> [-c ctx] [-r ref]... [-p port] [--auto-approve glob]` | create the workspace, its sandbox and branch `<ws>` in each repo |
-| `jm ls` / `jm rm <ws> [--force]` | list workspaces / delete one (refuses unsaved work) |
-| `jm repo add <ws> <ref>... [--as n] [--ref]` | clone more repos in; `--ref` adds a read-only reference under `_ref/` |
-| `jm repo rm/ls/sync` | remove a repo, list repos or search a context's catalog, refresh `origin/*` |
-| `jm run <ws> <session> -- <cmd>` | start a process as a new tmux window in a session |
-| `jm attach <ws> <session> [win]` / `jm terminate <ws> <session>` | reattach to a session / stop it |
-| `jm status <ws>` / `jm diff <ws>` | status and diff across all repos |
-| `jm push <ws> [--pr] [--upstream]` | push branch `<ws>` back to each repo's source, optionally open linked PRs |
+| `jm new -w <ws> [-c ctx] [-r repo]... [-p port] [--auto-approve glob]` | create a workspace: sandbox plus branch `<ws>` in each repo |
+| `jm new -c <ctx> [--remote] [--local] [--local-root] [--docs] [--auto-approve…]` | create or update a context (only the flags given change) |
+| `jm ls` | workspaces and contexts (`*` marks defaults) |
+| `jm ls -w <ws>` | one workspace: repos with status, sessions, pending requests |
+| `jm ls -c <ctx> [query]` | a context's settings and the repos it offers |
+| `jm add -w <ws> -r <repo>... [--ref] [--as name]` | add repos; `--ref` is a read-only reference under `_ref/` |
+| `jm add -w <ws> -c <ctx>` / `jm attach -w <ws> -c <ctx>` | attach a context to a workspace |
+| `jm run -w <ws> [-s session] [-d] [--dir repo] -- <cmd>` | start a process as a new tmux window of a session |
+| `jm attach -w <ws> [-s session] [--window n]` | attach to a session |
+| `jm rm -w <ws> -s <session>` | stop a session |
+| `jm rm -w <ws> -r <repo>` / `-c <ctx>` | remove a repo / detach a context (`detach -w -c` works too) |
+| `jm rm -w <ws> [--force]` | remove the workspace (refuses unsaved work) |
+| `jm rm -c <ctx>` | delete a context (refused while a workspace uses it) |
+| `jm status -w <ws>` / `jm diff -w <ws>` | status and diff across all repos |
+| `jm push -w <ws> [-r repo] [--pr] [--upstream]` | push branch `<ws>` back to each repo's source, all or nothing |
+| `jm sync -w <ws> [-r repo]` | refresh `origin/*` inside the sandbox |
+| `jm use [-w ws] [-c ctx] [--clear]` | set or show defaults |
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
 | `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
-| `jm cache prune` | remove unused mirrors |
-| `--home`, `--host user@server`, `-c` | global flags |
+| `jm init [dir]` / `jm cache prune` | create a `.jalalarm/` home in a folder / remove unused mirrors |
+| `--home`, `--host user@server` | global flags |
 
 Repo references can be a local path, any ssh/https git URL, `github:owner/repo`, `gitlab:group/sub/repo`, or a bare name resolved through a context.
 
 A context can offer local repos as well as a remote, and agents can request them by folder name:
 
 ```sh
-jm context add org --remote github:acme --local ~/code/api --local-root ~/work
-jm context attach test1 org            # for a workspace created without it
+jm new -c org --remote github:acme --local ~/code/api --local-root ~/work
+jm add -w test1 -c org                 # for a workspace created without it
 ```
 
 - **Name lookup order:** `--local` repos, then git folders directly inside each `--local-root`, then the remote.
@@ -57,7 +68,7 @@ jm context attach test1 org            # for a workspace created without it
 
 ```
 <home>/                     --home, $JALALARM_HOME, nearest .jalalarm/ (with home.yaml), or ~/.jalalarm
-  home.yaml                 default context
+  home.yaml                 default context and workspace
   contexts/<name>.yaml
   mirrors/<host>/<path>.git bare mirrors of remote repos (fetched with your host credentials)
   cache/catalog/<ctx>.json  repo list from gh/glab (1h)
@@ -89,5 +100,5 @@ The e2e test (`e2e/e2e_test.go`) runs this chain:
 3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
 4. a file-based request that a context rule auto-approves as a read-only reference
 5. commits in two repos inside the sandbox, then status/diff, then a push that is refused because one repo is dirty, then `push --pr` with linked PRs
-6. an upstream change → `jm repo sync`
-7. terminate → rm, and the sandbox and folder are gone
+6. an upstream change → `jm sync`
+7. `rm -w -s` (sessions) → `rm -w`, and the sandbox and folder are gone

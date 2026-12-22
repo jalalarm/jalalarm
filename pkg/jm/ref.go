@@ -156,7 +156,7 @@ func resolveName(name string, contexts []*Context, wantProvider string, strict b
 		return remoteSource(rs.provider, rs.host, full, c.Name)
 	}
 	if strict {
-		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm context attach <ws> <context>` (a context with --remote github:<owner>, --local <path> or --local-root <dir>) or `jm repo add <ws> <repo>`", name)
+		return RepoSource{}, fmt.Errorf("repo %q is not under any context remote of this workspace; ask the user to run `jm add -w <ws> -c <context>` (a context made with `jm new -c <context> --remote github:<owner>`, `--local <path>` or `--local-root <dir>`) or `jm add -w <ws> -r <repo>`", name)
 	}
 	return RepoSource{}, fmt.Errorf("cannot resolve %q: give a path, URL, github:owner/repo, or use a context with a remote", name)
 }

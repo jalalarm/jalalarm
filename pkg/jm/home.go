@@ -28,6 +28,7 @@ type Home struct {
 // HomeConfig is home.yaml.
 type HomeConfig struct {
 	DefaultContext string `yaml:"default_context,omitempty"`
+	DefaultWS      string `yaml:"default_ws,omitempty"`
 }
 
 // ResolveHome picks the home: flag, then JALALARM_HOME, then the nearest

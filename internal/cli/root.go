@@ -14,7 +14,10 @@ import (
 
 type app struct {
 	homeFlag string
+	ws       string
+	session  string
 	contexts []string
+	repos    []string
 	mgr      *jm.Manager
 }
 
@@ -32,8 +35,30 @@ func (a *app) manager() (*jm.Manager, error) {
 	return a.mgr, nil
 }
 
-// withWS loads the manager and a workspace.
-func (a *app) withWS(name string) (*jm.Manager, *jm.Workspace, error) {
+// wsName is -w, else $JM_WS, else the default set by `jm use -w`.
+func (a *app) wsName() (string, error) {
+	if a.ws != "" {
+		return a.ws, nil
+	}
+	if v := os.Getenv("JM_WS"); v != "" {
+		return v, nil
+	}
+	m, err := a.manager()
+	if err != nil {
+		return "", err
+	}
+	if cfg, err := m.Home.Config(); err == nil && cfg.DefaultWS != "" {
+		return cfg.DefaultWS, nil
+	}
+	return "", fmt.Errorf("no workspace: pass -w <name> (or set a default with jm use -w <name>)")
+}
+
+// loadWS loads the manager and the workspace in scope.
+func (a *app) loadWS() (*jm.Manager, *jm.Workspace, error) {
+	name, err := a.wsName()
+	if err != nil {
+		return nil, nil, err
+	}
 	m, err := a.manager()
 	if err != nil {
 		return nil, nil, err
@@ -41,6 +66,51 @@ func (a *app) withWS(name string) (*jm.Manager, *jm.Workspace, error) {
 	w, err := m.Load(name)
 	return m, w, err
 }
+
+// sessionName is -s, default "main".
+func (a *app) sessionName() string {
+	if a.session != "" {
+		return a.session
+	}
+	return "main"
+}
+
+// allow rejects scope flags a command does not use.
+func allow(cmd *cobra.Command, scopes ...string) error {
+	ok := map[string]bool{}
+	for _, s := range scopes {
+		ok[s] = true
+	}
+	for _, f := range []string{"ws", "session", "context", "repo"} {
+		if cmd.Flags().Changed(f) && !ok[f] {
+			return fmt.Errorf("jm %s does not take --%s", cmd.Name(), f)
+		}
+	}
+	return nil
+}
+
+const rootLong = `jm runs Claude/Codex agents in sandboxes (sbx) across many repos.
+
+Every command is: jm <verb> <scope> [options]. The scope flags say what the verb acts on:
+  -w workspace   -s session (default main)   -c context   -r repo
+
+  jm new -w feature/1 -c org -r api       create a workspace (branch feature/1 in each repo)
+  jm new -c org --remote github:acme      create or update a context
+  jm ls                                   workspaces and contexts
+  jm ls -w feature/1                      one workspace: repos, sessions, requests
+  jm ls -c org [query]                    a context and the repos it offers
+  jm add -w feature/1 -r web -r billing   add repos      (--ref for read-only)
+  jm add -w feature/1 -c org              attach a context (same as jm attach -w … -c …)
+  jm run -w feature/1 -s main -- claude   start a process in a session
+  jm attach -w feature/1 -s main          attach to a session (detach: Ctrl-b d)
+  jm rm -w feature/1 -s main              stop a session
+  jm rm -w feature/1 -r web               remove a repo
+  jm rm -w feature/1 -c org               detach a context
+  jm rm -w feature/1                      remove the workspace
+  jm rm -c org                            delete a context
+  jm status|diff|push|sync -w feature/1   work with the workspace's repos
+  jm use -w feature/1                     default workspace, so -w can be left out
+  jm mcp                                  agent tools + approval of repo requests`
 
 // Main runs jm and returns the exit code.
 func Main(args []string) int {
@@ -51,18 +121,23 @@ func Main(args []string) int {
 	root := &cobra.Command{
 		Use:           "jm",
 		Short:         "Run Claude/Codex agents in sandboxes across many repos",
+		Long:          rootLong,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       jm.Version,
 	}
-	root.PersistentFlags().StringVar(&a.homeFlag, "home", "", "jalalarm home (default: $JALALARM_HOME, nearest .jalalarm/, ~/.jalalarm)")
-	root.PersistentFlags().StringArrayVarP(&a.contexts, "context", "c", nil, "context name (repeatable; default: $JM_CONTEXT or the context set by jm context use)")
-	root.PersistentFlags().String("host", "", "run on a remote server over ssh (user@server)")
+	pf := root.PersistentFlags()
+	pf.StringVarP(&a.ws, "ws", "w", "", "workspace (default: $JM_WS or jm use -w)")
+	pf.StringVarP(&a.session, "session", "s", "", "session (default main)")
+	pf.StringArrayVarP(&a.contexts, "context", "c", nil, "context (repeatable)")
+	pf.StringArrayVarP(&a.repos, "repo", "r", nil, "repo: name, path, URL, github:o/r, gitlab:g/r (repeatable)")
+	pf.StringVar(&a.homeFlag, "home", "", "jalalarm home (default: $JALALARM_HOME, nearest .jalalarm/, ~/.jalalarm)")
+	pf.String("host", "", "run on a remote server over ssh (user@server)")
 
 	root.AddCommand(
-		a.cmdInit(), a.cmdContext(), a.cmdNew(), a.cmdLs(), a.cmdRm(), a.cmdRepo(),
-		a.cmdRun(), a.cmdAttach(), a.cmdTerminate(), a.cmdStatus(), a.cmdDiff(), a.cmdPush(),
-		a.cmdMCP(), a.cmdAuth(), a.cmdCache(),
+		a.cmdNew(), a.cmdLs(), a.cmdAdd(), a.cmdRm(), a.cmdAttach(), a.cmdDetach(),
+		a.cmdRun(), a.cmdStatus(), a.cmdDiff(), a.cmdPush(), a.cmdSync(), a.cmdUse(),
+		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(),
 	)
 	root.SetArgs(args)
 	if err := root.ExecuteContext(context.Background()); err != nil {

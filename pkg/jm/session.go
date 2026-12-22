@@ -49,7 +49,7 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 		return err
 	}
 	if len(argv) == 0 {
-		return fmt.Errorf("no command: jm run %s %s -- claude", w.Name, session)
+		return fmt.Errorf("no command: jm run -w %s -s %s -- claude", w.Name, session)
 	}
 	if err := m.ensureTmux(ctx, w); err != nil {
 		return err

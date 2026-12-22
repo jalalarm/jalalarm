@@ -97,7 +97,7 @@ func (h *Home) LoadContext(name string) (*Context, error) {
 	var c Context
 	if err := readYAML(h.contextPath(name), &c); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("context %q not found (jm context add %s ...)", name, name)
+			return nil, fmt.Errorf("context %q not found (jm new -c %s ...)", name, name)
 		}
 		return nil, err
 	}

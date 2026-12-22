@@ -94,7 +94,7 @@ func (m *Manager) EnsureMirror(ctx context.Context, s RepoSource, refresh bool) 
 	return dir, os.WriteFile(stamp, []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
 }
 
-// AddOpts are the options of jm repo add.
+// AddOpts are the options of jm add -r.
 type AddOpts struct {
 	As   string
 	Mode string // write (default) | read
