@@ -165,17 +165,17 @@ func TestFullChain(t *testing.T) {
 
 	home := filepath.Join(root, "home")
 	e := &env{t: t, home: home, gs: gs, ghLog: ghLog,
-		vars: append(gs.Env(), "JALALARM_HOME="+home, "JM_CONTEXT=", "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))}
+		vars: append(gs.Env(), "JALALARM_HOME="+home, "PATH="+ghBin+string(os.PathListSeparator)+os.Getenv("PATH"))}
 	docs := filepath.Join(root, "docs")
 	testutil.WriteFile(t, filepath.Join(docs, "STYLE.md"), "Use tabs.\n")
 
 	// --- context and workspace
-	e.jm("new", "-c", "org", "--docs", docs, "--remote", "github:acme", "--auto-approve-read", "acme/docs-*")
+	e.jm("create", "ctx", "org", "--docs", docs, "--remote", "github:acme", "--auto-approve-read", "acme/docs-*")
 	buf := make([]byte, 3)
 	rand.Read(buf)
 	ws := "e2e/" + hex.EncodeToString(buf)
 	slug := jm.Slug(ws)
-	out := e.jm("new", "-w", ws, "-c", "org", "-r", "api")
+	out := e.jm("create", "ws", ws, "-c", "org", "-r", "api")
 	mustContain(t, "jm new", out, "ready")
 
 	var meta jm.Workspace
@@ -208,9 +208,9 @@ func TestFullChain(t *testing.T) {
 	mustContain(t, "sandbox view", got, ws, "Use tabs.", "docs-ro", "feed-ro", "no-ssh-agent")
 
 	// --- sessions: two processes in one session
-	e.jm("run", "-w", ws, "-s", "agent", "-d", "--", "sleep", "600")
-	e.jm("run", "-w", ws, "-s", "agent", "-d", "--", "sleep", "601")
-	mustContain(t, "jm ls", e.jm("ls"), ws, "running", "agent(2)")
+	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "600")
+	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "601")
+	mustContain(t, "jm ls", e.jm("get", "ws"), ws, "running", "agent(2)")
 
 	// --- jm mcp with answers from a pipe
 	mcpOut := &syncBuf{}
@@ -268,9 +268,9 @@ func TestFullChain(t *testing.T) {
 	inside(t, sb, `set -e; cd "$1"
 for r in api billing; do (cd $r && echo "change for $r" > feature.txt && git add . && git commit -qm "feature in $r"); done
 echo wip > api/wip.txt`, wsDir)
-	mustContain(t, "status (dirty)", e.jm("status", "-w", ws), "api", "+1 commits", "1 uncommitted", "billing")
+	mustContain(t, "status (dirty)", e.jm("get", "repos", "-w", ws), "api", "+1 commits", "1 uncommitted", "billing")
 	mustContain(t, "push refused", e.jmFail("push", "-w", ws), "uncommitted")
-	mustContain(t, "rm refused", e.jmFail("rm", "-w", ws), "unsaved work")
+	mustContain(t, "rm refused", e.jmFail("delete", "ws", ws), "unsaved work")
 	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
 	mustContain(t, "diff", e.jm("diff", "-w", ws), "b/api/feature.txt", "b/billing/feature.txt", "change for billing")
 
@@ -284,14 +284,14 @@ echo wip > api/wip.txt`, wsDir)
 	}
 	calls := strings.Join(testutil.ReadLog(t, ghLog), "\n")
 	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ws, "pr create --repo acme/billing", "pr edit")
-	mustContain(t, "status (pushed)", e.jm("status", "-w", ws), "+1 commits")
+	mustContain(t, "status (pushed)", e.jm("get", "repos", "-w", ws), "+1 commits")
 
 	// --- upstream moves; sync brings it into origin/main inside the sandbox
 	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")
 	testutil.Git(t, apiWork, "add", ".")
 	testutil.Git(t, apiWork, "commit", "-q", "-m", "upstream change")
 	testutil.Git(t, apiWork, "push", "-q", "origin", "main")
-	e.jm("sync", "-w", ws, "-r", "api")
+	e.jm("sync", "-w", ws, "api")
 	got = inside(t, sb, `git -C "$1/api" log -1 --format=%s origin/main`, wsDir)
 	mustContain(t, "sync", got, "upstream change")
 
@@ -302,21 +302,21 @@ echo wip > api/wip.txt`, wsDir)
 		t.Fatal(err)
 	}
 	inside(t, sb, `mkdir -p /tmp/fake && printf '#!/bin/sh\nsleep 600\n' > /tmp/fake/claude && chmod +x /tmp/fake/claude`)
-	e.jm("run", "-w", ws, "-s", "cl", "-d", "--", "/tmp/fake/claude")
+	e.jm("run", "cl", "-w", ws, "-d", "--", "/tmp/fake/claude")
 	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
 	mustContain(t, "claude token env", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
 	got = inside(t, sb, `pid=$(tmux list-panes -t =agent -F '#{pane_pid}' | head -1); tr '\0' '\n' < /proc/$pid/environ | grep -c '^CLAUDE_CODE_OAUTH_TOKEN=' || true`)
 	if strings.TrimSpace(got) != "0" {
 		t.Fatalf("token leaked into a non-claude window: %s", got)
 	}
-	e.jm("rm", "-w", ws, "-s", "cl")
+	e.jm("delete", "session", "cl", "-w", ws)
 
 	// --- sessions end, workspace goes away
-	e.jm("rm", "-w", ws, "-s", "agent")
-	if s := e.jm("ls"); strings.Contains(s, "agent(") {
+	e.jm("delete", "session", "agent", "-w", ws)
+	if s := e.jm("get", "ws"); strings.Contains(s, "agent(") {
 		t.Fatalf("session still listed:\n%s", s)
 	}
-	e.jm("rm", "-w", ws)
+	e.jm("delete", "ws", ws)
 	if out, _ := exec.Command("sbx", "ls", "-q").Output(); strings.Contains(string(out), sb) {
 		t.Fatalf("sandbox %s still exists", sb)
 	}

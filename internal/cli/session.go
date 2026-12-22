@@ -84,7 +84,7 @@ injects it, so it never enters the sandbox; it is billed per API use.`,
 			if err := m.SetClaudeToken(tok); err != nil {
 				return err
 			}
-			fmt.Fprintln(os.Stderr, "stored; `jm run -w <ws> -- claude` will use it")
+			fmt.Fprintln(os.Stderr, "stored; `jm run <session> -w <ws> -- claude` will use it")
 			return nil
 		},
 	}

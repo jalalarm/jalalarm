@@ -25,11 +25,9 @@ type Home struct {
 	Dir string
 }
 
-// HomeConfig is home.yaml.
-type HomeConfig struct {
-	DefaultContext string `yaml:"default_context,omitempty"`
-	DefaultWS      string `yaml:"default_ws,omitempty"`
-}
+// HomeConfig is home.yaml. It marks a folder as a jm home; jm keeps no
+// defaults in it (every command names its workspace and contexts).
+type HomeConfig struct{}
 
 // ResolveHome picks the home: flag, then JALALARM_HOME, then the nearest
 // .jalalarm/ with a home.yaml above cwd, then ~/.jalalarm.

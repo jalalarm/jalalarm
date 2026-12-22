@@ -422,11 +422,7 @@ func (m *Manager) RemoveContext(name string) error {
 		}
 	}
 	if len(users) > 0 {
-		return fmt.Errorf("context %s is used by %s; detach it first (jm detach -w <ws> -c %s)", name, strings.Join(users, ", "), name)
-	}
-	if cfg, err := m.Home.Config(); err == nil && cfg.DefaultContext == name {
-		cfg.DefaultContext = ""
-		_ = m.Home.SaveConfig(cfg)
+		return fmt.Errorf("context %s is used by %s; unlink it first (jm unlink ctx %s -w <ws>)", name, strings.Join(users, ", "), name)
 	}
 	return os.Remove(m.Home.contextPath(name))
 }

@@ -62,56 +62,56 @@ func TestContextCommands(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "h")
 	docs := t.TempDir()
 	t.Setenv("JALALARM_HOME", home)
-	t.Setenv("JM_CONTEXT", "")
-	t.Setenv("JM_WS", "")
 
-	out, code := runJM(t, "new", "-c", "org", "--docs", docs, "--remote", "github:acme",
+	out, code := runJM(t, "create", "ctx", "org", "--docs", docs, "--remote", "github:acme",
 		"--auto-approve", "acme/lib-*", "--auto-approve-read", "acme/*")
 	if code != 0 {
-		t.Fatalf("new -c: %s", out)
+		t.Fatalf("create ctx: %s", out)
 	}
-	out, _ = runJM(t, "ls", "-c", "org")
+	out, _ = runJM(t, "get", "ctx", "org")
 	for _, s := range []string{"remote: github:acme", "acme/lib-*", "mode: read", "docs: " + docs} {
 		if !strings.Contains(out, s) {
-			t.Errorf("ls -c missing %q:\n%s", s, out)
+			t.Errorf("get ctx missing %q:\n%s", s, out)
 		}
 	}
-	// Updating one field keeps the others.
-	runJM(t, "new", "-c", "org", "--notify", "https://ntfy.sh/x")
-	out, _ = runJM(t, "ls", "-c", "org")
-	if !strings.Contains(out, "remote: github:acme") || !strings.Contains(out, "notify: https://ntfy.sh/x") {
-		t.Errorf("update lost fields:\n%s", out)
+	if out, code := runJM(t, "create", "ctx", "org"); code == 0 || !strings.Contains(out, "jm set ctx") {
+		t.Errorf("create of existing context: %s", out)
 	}
-	if out, code := runJM(t, "new", "-c", "bad", "--remote", "bitbucket:x"); code == 0 {
+	// set changes only what is given; replacing write rules keeps read rules.
+	runJM(t, "set", "context", "org", "--notify", "https://ntfy.sh/x", "--auto-approve", "acme/x")
+	out, _ = runJM(t, "get", "contexts", "org")
+	for _, s := range []string{"remote: github:acme", "notify: https://ntfy.sh/x", "acme/x", "mode: read"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("set lost %q:\n%s", s, out)
+		}
+	}
+	if strings.Contains(out, "acme/lib-*") {
+		t.Errorf("old write rule kept:\n%s", out)
+	}
+	if out, code := runJM(t, "set", "ctx", "org"); code == 0 || !strings.Contains(out, "nothing to change") {
+		t.Errorf("set without flags: %s", out)
+	}
+	if out, code := runJM(t, "set", "ctx", "nope", "--remote", "github:a"); code == 0 || !strings.Contains(out, "not found") {
+		t.Errorf("set of missing context: %s", out)
+	}
+	if out, code := runJM(t, "create", "ctx", "bad", "--remote", "bitbucket:x"); code == 0 {
 		t.Errorf("invalid remote accepted: %s", out)
 	}
-	// Options of the other kind are refused.
-	if out, code := runJM(t, "new", "-c", "org", "-p", "3000"); code == 0 || !strings.Contains(out, "workspace option") {
-		t.Errorf("new -c -p: %s", out)
+	out, _ = runJM(t, "get", "ctx")
+	if !strings.Contains(out, "org") || !strings.Contains(out, "github:acme") {
+		t.Errorf("get ctx: %s", out)
 	}
-	if out, code := runJM(t, "new", "-w", "x", "--remote", "github:a"); code == 0 || !strings.Contains(out, "context option") {
-		t.Errorf("new -w --remote: %s", out)
+	if out, code := runJM(t, "delete", "ctx", "org"); code != 0 {
+		t.Errorf("delete ctx: %s", out)
 	}
-	if out, code := runJM(t, "use", "-c", "nope"); code == 0 {
-		t.Errorf("use of missing context: %s", out)
-	}
-	runJM(t, "use", "-c", "org")
-	out, _ = runJM(t, "ls")
-	if !strings.Contains(out, "org *") {
-		t.Errorf("ls: %s", out)
-	}
-	if out, code := runJM(t, "rm", "-c", "org"); code != 0 {
-		t.Errorf("rm -c: %s", out)
-	}
-	if out, _ := runJM(t, "ls"); !strings.Contains(out, "no contexts") {
-		t.Errorf("after rm -c: %s", out)
+	if out, _ := runJM(t, "get", "ctx"); !strings.Contains(out, "no contexts") {
+		t.Errorf("after delete: %s", out)
 	}
 }
 
 func TestInitAndArgs(t *testing.T) {
 	proj := t.TempDir()
 	t.Setenv("JALALARM_HOME", "")
-	t.Setenv("JM_WS", "")
 	out, code := runJM(t, "init", proj)
 	if code != 0 || !strings.Contains(out, filepath.Join(proj, ".jalalarm")) {
 		t.Fatalf("init: %d %s", code, out)
@@ -124,24 +124,28 @@ func TestInitAndArgs(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"run", "-w", "ws", "claude"}, "-- <cmd"},
-		{[]string{"status", "-w", "ghost"}, "not found"},
-		{[]string{"status"}, "no workspace: pass -w"},
-		{[]string{"run", "--", "claude"}, "no workspace: pass -w"},
-		{[]string{"status", "-w", "ghost", "-s", "x"}, "does not take --session"},
-		{[]string{"diff", "-w", "ghost", "-r", "api"}, "does not take --repo"},
-		{[]string{"add", "-w", "ghost"}, "nothing to add"},
-		{[]string{"rm"}, "nothing to remove"},
-		{[]string{"new"}, "give -w"},
-		{[]string{"use", "-w", "ghost"}, "not found"},
+		{[]string{"run", "main", "-w", "ws", "claude"}, "usage: jm run <session>"},
+		{[]string{"run", "-w", "ws", "--", "claude"}, "usage: jm run <session>"},
+		{[]string{"run", "main", "--", "claude"}, "which workspace? pass -w"},
+		{[]string{"get", "repos"}, "which workspace? pass -w"},
+		{[]string{"get", "sessions", "-w", "ghost"}, "not found"},
+		{[]string{"diff"}, "which workspace? pass -w"},
+		{[]string{"attach", "main"}, "which workspace? pass -w"},
+		{[]string{"link", "ctx", "org"}, "which workspace? pass -w"},
+		{[]string{"add", "repo", "api", "-w", "ghost"}, "not found"},
+		{[]string{"get", "ws", "-w", "x"}, "does not take -w"},
+		{[]string{"create", "ws", "x", "-w", "y"}, "does not take -w"},
+		{[]string{"delete", "ws", "ghost"}, "not found"},
+		{[]string{"get", "pods"}, "unknown command"},
 	} {
 		if out, code := runJM(t, tc.args...); code == 0 || !strings.Contains(out, tc.want) {
 			t.Errorf("jm %v: %d %s", tc.args, code, out)
 		}
 	}
-	out, code = runJM(t, "ls")
-	if code != 0 || !strings.Contains(out, "no workspaces") {
-		t.Errorf("ls: %s", out)
+	for _, args := range [][]string{{"get", "ws"}, {"get", "workspaces"}, {"get", "workspace"}} {
+		if out, code := runJM(t, args...); code != 0 || !strings.Contains(out, "no workspaces") {
+			t.Errorf("jm %v: %s", args, out)
+		}
 	}
 }
 
@@ -151,23 +155,26 @@ func TestContextLocalFlags(t *testing.T) {
 	repo := filepath.Join(t.TempDir(), "api")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o755)
 	root := t.TempDir()
-	if out, code := runJM(t, "new", "-c", "org", "--local", repo); code != 0 {
+	if out, code := runJM(t, "create", "ctx", "org", "--local", repo); code != 0 {
 		t.Fatal(out)
 	}
-	runJM(t, "new", "-c", "org", "--local-root", root, "--local", repo) // appends, no duplicates
-	out, _ := runJM(t, "ls", "-c", "org")
+	runJM(t, "set", "ctx", "org", "--local-root", root, "--local", repo) // appends, no duplicates
+	out, _ := runJM(t, "get", "ctx", "org")
 	repo, _ = filepath.EvalSymlinks(repo)
 	if strings.Count(out, "- "+repo) != 1 || !strings.Contains(out, "local_roots:") {
-		t.Errorf("ls -c:\n%s", out)
+		t.Errorf("get ctx:\n%s", out)
 	}
 	if !strings.Contains(out, "api") || !strings.Contains(out, "local: ") {
-		t.Errorf("ls -c repos:\n%s", out)
+		t.Errorf("get ctx repos:\n%s", out)
 	}
-	if out, code := runJM(t, "new", "-c", "org", "--local", t.TempDir()); code == 0 {
+	if out, _ := runJM(t, "get", "ctx", "org", "-q", "zzz"); !strings.Contains(out, "none") {
+		t.Errorf("query:\n%s", out)
+	}
+	if out, code := runJM(t, "set", "ctx", "org", "--local", t.TempDir()); code == 0 {
 		t.Errorf("non-git local accepted: %s", out)
 	}
-	runJM(t, "new", "-c", "org", "--clear-local")
-	if out, _ := runJM(t, "ls", "-c", "org"); strings.Contains(out, "local") {
+	runJM(t, "set", "ctx", "org", "--clear-local")
+	if out, _ := runJM(t, "get", "ctx", "org"); strings.Contains(out, "local") {
 		t.Errorf("clear-local:\n%s", out)
 	}
 }

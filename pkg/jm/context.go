@@ -97,7 +97,7 @@ func (h *Home) LoadContext(name string) (*Context, error) {
 	var c Context
 	if err := readYAML(h.contextPath(name), &c); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("context %q not found (jm new -c %s ...)", name, name)
+			return nil, fmt.Errorf("context %q not found (jm create ctx %s ...)", name, name)
 		}
 		return nil, err
 	}
@@ -245,16 +245,9 @@ func (h *Home) ListContexts() ([]string, error) {
 	return out, nil
 }
 
-// SelectContexts returns the contexts named by flags, else JM_CONTEXT,
-// else the home default. It may return none.
+// SelectContexts loads the named contexts. There is no default context:
+// with no names it returns none.
 func (h *Home) SelectContexts(names []string) ([]*Context, error) {
-	if len(names) == 0 {
-		if env := os.Getenv("JM_CONTEXT"); env != "" {
-			names = strings.Split(env, ",")
-		} else if cfg, err := h.Config(); err == nil && cfg.DefaultContext != "" {
-			names = []string{cfg.DefaultContext}
-		}
-	}
 	var out []*Context
 	seen := map[string]bool{}
 	for _, n := range names {

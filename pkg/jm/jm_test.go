@@ -94,7 +94,6 @@ func run(t *testing.T, dir string, args ...string) string {
 func newTestManager(t *testing.T) (*Manager, *fakeEngine) {
 	t.Helper()
 	t.Setenv("JALALARM_HOME", "")
-	t.Setenv("JM_CONTEXT", "")
 	h, err := ResolveHome(filepath.Join(t.TempDir(), "home"), "")
 	if err != nil {
 		t.Fatal(err)

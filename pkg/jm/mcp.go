@@ -300,7 +300,7 @@ func (m *Manager) newWSServer(wsName string) *mcp.Server {
 				}
 			}
 			if len(out.Repos) == 0 && out.Note == "" {
-				out.Note = "No repos found. The workspace needs a context with a remote or local repos (the user can run `jm add -w <ws> -c <context>`)."
+				out.Note = "No repos found. The workspace needs a context with a remote or local repos (the user can run `jm link ctx <context> -w <ws>`)."
 			}
 			return nil, out, nil
 		})
