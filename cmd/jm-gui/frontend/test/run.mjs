@@ -481,6 +481,7 @@ for (const [page, labels] of [
 await check('workspace: request rules', { kind: 'ws', name: 'shop' }, async p => {
   has(p.text('.rules'), 'Auto-approveteam/lib-*Auto-approve read-onlyNoneAuto-deny*-secrets')
   await p.click('Edit rules')
+  for (const s of ['Examples', 'In every list', 'team/lib-*', 'Only in Auto-deny', '**/devops/**']) has(p.text('.form section'), s)
   expect([...p.d.querySelectorAll('.form .label')].map(l => l.textContent).join() === 'Auto-approve,Auto-approve read-only,Auto-deny', 'lists ' + p.text('.form'))
   await p.type(p.d.querySelector('input[aria-label="Add to Auto-approve read-only"]'), 'team/**')
   p.d.querySelector('[title="Remove team/lib-*"]').click()

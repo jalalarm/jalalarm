@@ -87,3 +87,43 @@ func TestWorkspaceRules(t *testing.T) {
 		t.Errorf("not cleared: %+v", ws)
 	}
 }
+
+// TestRuleExamples: the examples on the app's rules page (Rules.tsx) cover
+// what it says.
+func TestRuleExamples(t *testing.T) {
+	m, _ := newTestManager(t)
+	repos := []string{"team/api", "team/lib-a", "team/sub/lib-b", "team/devops", "team/devops-tools", "devops/terraform", "team/devops/x"}
+	for _, c := range []struct {
+		mask, want string
+		denyOnly   bool
+	}{
+		{"team/api", "team/api", false},
+		{"team/lib-*", "team/lib-a", false},
+		{"team/**", "team/api team/lib-a team/sub/lib-b team/devops team/devops-tools team/devops/x", false},
+		{"gl.company.com/team/**", "team/api team/lib-a team/sub/lib-b team/devops team/devops-tools team/devops/x", false},
+		{"devops", "team/devops", true},
+		{"*devops*", "team/devops team/devops-tools", true},
+		{"**/devops/**", "devops/terraform team/devops/x", true},
+	} {
+		var denied, approved []string
+		for _, r := range repos {
+			src := RepoSource{Kind: "gitlab", Host: "gl.company.com", FullName: r}
+			if autoDenied(&Workspace{AutoDeny: []string{c.mask}}, nil, src) {
+				denied = append(denied, r)
+			}
+			if m.autoApproved(&Workspace{AutoApprove: []RuleSpec{{Mode: "write", Repos: []string{c.mask}}}}, nil, src, "write") {
+				approved = append(approved, r)
+			}
+		}
+		if got := strings.Join(denied, " "); got != c.want {
+			t.Errorf("deny %s: %s", c.mask, got)
+		}
+		if got := strings.Join(approved, " "); !c.denyOnly && got != c.want {
+			t.Errorf("approve %s: %s", c.mask, got)
+		}
+	}
+	src := RepoSource{Kind: "gitlab", Host: "gl.other.com", FullName: "team/api"}
+	if autoDenied(&Workspace{AutoDeny: []string{"gl.company.com/team/**"}}, nil, src) {
+		t.Error("a mask with a server covers another one")
+	}
+}
