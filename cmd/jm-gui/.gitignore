@@ -1,6 +1,8 @@
 build/bin
 build/home
 frontend/node_modules
+# Wails skips npm install when this matches package.json, so it must not come from git.
+frontend/package.json.md5
 frontend/dist/*
 !frontend/dist/.keep
 frontend/test/.out
