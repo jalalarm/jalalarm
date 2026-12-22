@@ -84,6 +84,24 @@ export interface FeatureView {
   created: string
 }
 
+// SandboxView is a sandbox on this computer. owner: feature (of this home),
+// leftover (its feature is gone) or other (another home or tool).
+export interface SandboxView {
+  name: string
+  owner: 'feature' | 'leftover' | 'other'
+  feature: string
+  workspace: string
+  agent: string
+  state: string
+  cpus: number
+  memory: string
+  disk: number // bytes
+  ports: PortMap[] | null
+  created: string
+  last_used: string
+}
+export interface SandboxList { sandboxes: SandboxView[] | null; disk: { total: number; reclaimable: number } | null }
+
 export interface Request {
   kind: '' | 'packages' | 'download' // '': for a repo
   id: string
@@ -135,7 +153,7 @@ export interface CatalogRepo { full_name: string; source: string; description?: 
 // Selection is the page shown.
 export type Selection =
   | { kind: 'ws-rules'; name: string }
-  | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'settings' }
+  | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'sandboxes' | 'settings' }
   | { kind: 'ws' | 'ctx' | 'ctx-edit'; name: string }
   | { kind: 'feature'; name: string }
   | { kind: 'feature-new'; ws: string }

@@ -22,6 +22,10 @@ import (
 type Service struct {
 	M *Manager
 
+	// reading is held while a snapshot runs commands in sandboxes, which would
+	// start one that is being stopped.
+	reading sync.RWMutex
+
 	mu      sync.Mutex
 	mcpStop context.CancelFunc
 	mcpErr  string
@@ -295,6 +299,7 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 		}
 		snap.Contexts = append(snap.Contexts, ContextView{Name: n, Items: c.Items(used[n]), Settings: c, Workspaces: used[n]})
 	}
+	s.reading.RLock()
 	states, _ := m.Engine.List(ctx)
 	views := make([]FeatureView, len(all))
 	var wg sync.WaitGroup
@@ -319,6 +324,7 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 		}(i, ft, state == StateRunning)
 	}
 	wg.Wait()
+	s.reading.RUnlock()
 	for _, ws := range wss {
 		v := WorkspaceView{Name: ws.Name, Contexts: ws.Contexts, Rules: ws.Rules(), Created: ws.Created}
 		for _, f := range views {
@@ -373,6 +379,34 @@ func (s *Service) CreateFeature(ctx context.Context, p CreateFeatureParams) (str
 
 func (s *Service) DeleteFeature(ctx context.Context, p DeleteFeatureParams) (Empty, error) {
 	return Empty{}, s.M.RemoveFeature(ctx, p.Name, p.Force)
+}
+
+// Sandboxes lists every sandbox on this computer.
+func (s *Service) Sandboxes(ctx context.Context, _ Empty) (SandboxList, error) {
+	return s.M.Sandboxes(ctx)
+}
+
+func (s *Service) StartSandbox(ctx context.Context, p FeatureParams) (Empty, error) {
+	ft, err := s.load(p.Feature)
+	if err != nil {
+		return Empty{}, err
+	}
+	return Empty{}, s.M.StartSandbox(ctx, ft)
+}
+
+func (s *Service) StopSandbox(ctx context.Context, p FeatureParams) (Empty, error) {
+	ft, err := s.load(p.Feature)
+	if err != nil {
+		return Empty{}, err
+	}
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	return Empty{}, s.M.StopSandbox(ctx, ft)
+}
+
+// DeleteSandbox deletes a leftover one, see Manager.RemoveSandbox.
+func (s *Service) DeleteSandbox(ctx context.Context, p NameParams) (Empty, error) {
+	return Empty{}, s.M.RemoveSandbox(ctx, p.Name)
 }
 
 func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, error) {
@@ -773,6 +807,10 @@ func (s *Service) Handlers() map[string]Handler {
 		"DeleteWorkspace":   handler(s.DeleteWorkspace),
 		"CreateFeature":     handler(s.CreateFeature),
 		"DeleteFeature":     handler(s.DeleteFeature),
+		"Sandboxes":         handler(s.Sandboxes),
+		"StartSandbox":      handler(s.StartSandbox),
+		"StopSandbox":       handler(s.StopSandbox),
+		"DeleteSandbox":     handler(s.DeleteSandbox),
 		"SaveContext":       handler(s.SaveContext),
 		"DeleteContext":     handler(s.DeleteContext),
 		"ContextRepos":      handler(s.ContextRepos),

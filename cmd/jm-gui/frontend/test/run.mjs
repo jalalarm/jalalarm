@@ -97,7 +97,7 @@ const until = async (what, cond) => {
 await check('left menu: workspaces first, then contexts, requests, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
   let at = -1
-  for (const s of ['Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Requests', 'Settings']) {
+  for (const s of ['Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Requests', 'Sandboxes', 'Settings']) {
     const i = side.indexOf(s, at + 1)
     expect(i > at, `"${s}" missing or out of order in: ${side}`)
     at = i
@@ -126,6 +126,7 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'ctx', name: 'org' }, 'Contexts/org', 'org'],
   [{ kind: 'ctx-edit', name: 'org' }, 'Contexts/org/Edit', 'org'],
   [{ kind: 'approvals' }, 'Requests', 'Requests'],
+  [{ kind: 'sandboxes' }, 'Sandboxes', 'Sandboxes'],
   [{ kind: 'settings' }, 'Settings', 'Settings'],
 ]) {
   await check(`page ${crumbs}`, sel, async p => {
@@ -136,6 +137,34 @@ for (const [sel, crumbs, menu] of [
     expect(!p.d.querySelector('.modal'), 'a popup')
   })
 }
+
+await check('sandboxes: stop, start, delete a leftover', { kind: 'sandboxes' }, async p => {
+  const row = name => [...p.d.querySelectorAll('tbody tr')].find(r => r.textContent.includes(name))
+  const press = async (name, label) => {
+    const b = [...row(name).querySelectorAll('button')].find(b => b.textContent === label)
+    expect(b, `no ${label} for ${name}: ${row(name).textContent}`)
+    b.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+    await new Promise(r => setTimeout(r, 300))
+  }
+  has(row('feature/login').textContent, 'running')
+  has(row('feature/login').textContent, '1.3 GB')
+  has(p.text('.main'), '6.2 GB for all')
+  expect(!row('playground').querySelector('button'), 'a button for a sandbox of another tool')
+  await press('feature/login', 'Stop')
+  has(p.text('.modal'), 'session main ends')
+  await p.answer('Cancel')
+  has(row('feature/login').textContent, 'running')
+  await press('feature/login', 'Stop')
+  await p.answer('Stop')
+  has(row('feature/login').textContent, 'stopped')
+  await press('fix/billing', 'Start')
+  has(row('fix/billing').textContent, 'running')
+  await press('fix/billing', 'Stop') // no session runs: no question
+  has(row('fix/billing').textContent, 'stopped')
+  await press('old-search', 'Delete')
+  await p.answer('Delete')
+  expect(!row('old-search'), 'the leftover is still there')
+})
 
 await check('breadcrumb leads back', { kind: 'diff', ...login }, async p => {
   has(p.text('.main'), '+func Login(user string) error {')

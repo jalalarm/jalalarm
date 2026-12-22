@@ -50,6 +50,16 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Show another window | on purpose: `tmux` keys, or `jm attach` with `--window` | Session, tabs | `SelectWindow` | `Manager.Attach` |
 | Close one window | missing | Session, × of a tab | `CloseWindow` | `Manager.CloseWindow` |
 
+## Sandboxes
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| List, with limits and disk use | `jm get sandbox` | Sandboxes | `Sandboxes` | `Manager.Sandboxes` |
+| Show, with the folders it sees | `jm describe sandbox` | missing: Sandboxes shows all but the folders | | `Manager.Mounts` |
+| Start | `jm start` | Sandboxes | `StartSandbox` | `Manager.StartSandbox` |
+| Stop | `jm stop` | Sandboxes | `StopSandbox` | `Manager.StopSandbox` |
+| Delete a leftover | `jm delete sandbox` | Sandboxes | `DeleteSandbox` | `Manager.RemoveSandbox` |
+
 ## Contexts and servers
 
 | Function | CLI | App | App call | Code |

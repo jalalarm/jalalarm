@@ -80,6 +80,14 @@ They are mounted read-only when a feature is created; later changes apply to new
 - A session whose processes ended stays listed and can be resumed. Claude windows reopen the same conversation.
 - Closing a view or a terminal only detaches.
 
+## Sandboxes
+
+- A feature has exactly one sandbox, deleted with it. Everything on this computer's sandbox list is shown: those of features, leftovers (made by this home, their feature is gone) and those of other homes and tools.
+- Each shows its state, agent, CPUs, memory, disk use, ports and last use. CPUs and memory are only shown.
+- Only sandboxes of this home's features can be started and stopped. Stopping ends every process and keeps the files; sessions can be resumed. Starting doesn't resume them.
+- Only leftovers can be deleted on their own. This is refused when it isn't certain that no feature owns the sandbox.
+- Looking at a stopped sandbox never starts it.
+
 ## Files
 
 - Everything lives in one home: `--home`, else `$JALALARM_HOME`, else the nearest `.jalalarm/`, else `~/.jalalarm`. The README describes its layout.

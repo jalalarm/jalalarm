@@ -386,6 +386,22 @@ echo wip > api/wip.txt`, wsDir)
 		t.Fatal("deleted session still listed")
 	}
 
+	// --- stop and start the sandbox: files and the session list stay
+	mustRow(t, e.jm("get", "sandbox", "-f", ft), sb, ft, "shop", "running", "claude")
+	mustContain(t, "describe sandbox", e.jm("describe", "sandbox", "-f", ft), wsDir, "/ctx/org/docs", "read")
+	mustContain(t, "delete a feature's sandbox", e.jmFail("delete", "sandbox", sb), "delete the feature instead")
+	e.jm("stop", "-f", ft)
+	mustRow(t, e.jm("get", "sandbox", "-f", ft), sb, ft, "shop", "stopped", "claude")
+	mustRow(t, e.jm("get", "session", "-f", ft), "agent", "0/2", "exited")
+	mustRow(t, e.jm("get", "sandbox", "-f", ft), sb, ft, "shop", "stopped", "claude") // looking did not start it
+	e.jm("start", "-f", ft)
+	mustRow(t, e.jm("get", "sandbox", "-f", ft), sb, ft, "shop", "running", "claude")
+	inside(t, sb, `test -f "$1/api/feature.txt"`, wsDir)
+	e.jm("resume", "agent", "-f", ft, "-d")
+	mustRow(t, e.jm("get", "session", "-f", ft), "agent", "2/2", "running")
+	got = inside(t, sb, `sh /tmp/mcp.sh list_repos '{"query":"bill"}'`)
+	mustContain(t, "list_repos after a restart", got, "acme/billing")
+
 	// --- sessions end, feature and workspace go away
 	e.jm("delete", "session", "agent", "-f", ft)
 	if s := e.jm("get", "session", "-f", ft); !strings.Contains(s, "No sessions found in feature "+ft) {

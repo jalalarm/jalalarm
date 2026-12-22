@@ -349,12 +349,8 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 		_ = os.Remove(m.metaPath(slug))
 	}
 
-	mounts := []Mount{{Host: dir}, {Host: m.feedDir(slug), Target: FeedMount, ReadOnly: true}}
-	for _, d := range ft.Docs {
-		mounts = append(mounts, Mount{Host: d.Host, Target: d.Path, ReadOnly: true})
-	}
 	m.logf("creating sandbox %s ...", ft.Sandbox)
-	if err := m.Engine.Create(ctx, SandboxSpec{Name: ft.Sandbox, Agent: ft.Agent, Mounts: mounts, Memory: ft.Memory, CPUs: ft.CPUs, Ports: ft.Ports}); err != nil {
+	if err := m.Engine.Create(ctx, SandboxSpec{Name: ft.Sandbox, Agent: ft.Agent, Mounts: m.Mounts(ft), Memory: ft.Memory, CPUs: ft.CPUs, Ports: ft.Ports}); err != nil {
 		cleanup()
 		return nil, err
 	}

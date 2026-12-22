@@ -128,6 +128,19 @@
   }
 
   // Servers: gl.company.com is logged in, others once their login ran.
+  // Sandboxes follow the features, plus one leftover and one of another tool.
+  const others = [
+    { name: 'jm-139031-old-search', owner: 'leftover', feature: '', workspace: '', agent: 'claude', state: 'stopped', cpus: 4, memory: '4g', disk: 812e6, ports: null, created: ago(9000), last_used: ago(5000) },
+    { name: 'playground', owner: 'other', feature: '', workspace: '', agent: 'shell', state: 'running', cpus: 2, memory: '2g', disk: 40e6, ports: null, created: ago(700), last_used: ago(3) },
+  ]
+  const sandboxes = () => ({
+    sandboxes: [...features().map(f => ({ name: f.sandbox, owner: 'feature', feature: f.name, workspace: f.workspace, agent: f.agent, state: f.state, cpus: 4, memory: '4g', disk: 1.34e9, ports: f.ports, created: f.created, last_used: ago(f.state === 'running' ? 0.2 : 1500) })), ...others],
+    disk: { total: 6.2e9, reclaimable: 2.45e9 },
+  })
+  actions.StartSandbox = p => { feature(p.feature).state = 'running' }
+  actions.StopSandbox = p => { const f = feature(p.feature); f.state = 'stopped'; f.sessions.forEach(s => { s.running = 0; s.wins.forEach(w => { w.running = false }) }) }
+  actions.DeleteSandbox = p => without(others, s => s.name === p.name)
+
   const loggedIn = { 'gl.company.com': 'gitlab' }
   const login = p => {
     const host = p.host.replace(/^https?:\/\//, '').split('/')[0]
@@ -154,6 +167,7 @@
   window.go = { main: { App: {
     Call: async (method, params) => {
       if (actions[method]) actions[method](JSON.parse(params || '{}'))
+      if (method === 'Sandboxes') return JSON.stringify(sandboxes())
       if (method === 'ServerGroups') {
         const { host, query } = JSON.parse(params)
         await new Promise(r => setTimeout(r, 150))

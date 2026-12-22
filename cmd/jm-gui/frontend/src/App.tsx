@@ -9,6 +9,7 @@ import { ContextForm, ContextPane, blankContext } from './panes/ContextPane'
 import { DiffPane, FeaturePane, PushPane } from './panes/FeaturePane'
 import { ContextsPane, WorkspacesPane } from './panes/ListPanes'
 import { NewSession, NewWindow, SessionPane } from './panes/SessionPane'
+import { SandboxesPane } from './panes/SandboxesPane'
 import { SettingsPane } from './panes/SettingsPane'
 import { WorkspacePane } from './panes/WorkspacePane'
 import { Sidebar } from './Sidebar'
@@ -80,6 +81,8 @@ export default function App() {
       case 'approvals':
         return <ApprovalsPane requests={requests} after={refresh}
           mcpNote={snap.mcp.running ? '' : 'The agent tool server is not running: agents cannot ask for repos. Start it in Settings.'} />
+      case 'sandboxes':
+        return <SandboxesPane features={workspaces.flatMap(w => w.features ?? [])} openFeature={name => select({ kind: 'feature', name })} />
       case 'settings':
         return <SettingsPane snap={snap} />
       case 'ctx':

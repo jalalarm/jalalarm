@@ -7,6 +7,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Mount is a host folder visible in the sandbox.
@@ -53,6 +54,11 @@ type Engine interface {
 	Create(ctx context.Context, s SandboxSpec) error
 	Remove(ctx context.Context, name string) error
 	Stop(ctx context.Context, name string) error
+	Start(ctx context.Context, name string) error
+	// Sandboxes lists every sandbox on this computer, without its disk use.
+	Sandboxes(ctx context.Context) ([]SandboxInfo, error)
+	// Disk is the disk space sandboxes and images take.
+	Disk(ctx context.Context) (DiskUse, error)
 	// List returns sandbox name -> state.
 	List(ctx context.Context) (map[string]string, error)
 	// Exec runs a command; with Interactive it shares the terminal.
@@ -122,6 +128,69 @@ func (e Sbx) Stop(ctx context.Context, name string) error {
 	return err
 }
 
+// Start runs a command that does nothing: sbx has no start, but starts a
+// stopped sandbox for any command.
+func (e Sbx) Start(ctx context.Context, name string) error {
+	_, err := e.Output(ctx, name, ExecOpts{}, "true")
+	return err
+}
+
+func (e Sbx) Sandboxes(ctx context.Context) ([]SandboxInfo, error) {
+	out, err := e.R.Output(ctx, e.sbx("ls", "--format", "json"))
+	if err != nil {
+		return nil, err
+	}
+	return parseSandboxes(out)
+}
+
+func (e Sbx) Disk(ctx context.Context) (DiskUse, error) {
+	out, err := e.R.Output(ctx, e.sbx("df", "--format", "json"))
+	if err != nil {
+		return DiskUse{}, err
+	}
+	return parseDisk(out)
+}
+
+// parseDisk reads `sbx df --format json`. A sandbox takes its container and
+// the volumes named after it.
+func parseDisk(out string) (DiskUse, error) {
+	var v struct {
+		Containers []struct {
+			Name string `json:"name"`
+			Size int64  `json:"size"`
+		} `json:"containers"`
+		Volumes []struct {
+			Name string `json:"name"`
+			Size int64  `json:"size"`
+		} `json:"volumes"`
+		Summaries []struct {
+			Type        string `json:"type"`
+			Size        int64  `json:"size"`
+			Reclaimable int64  `json:"reclaimable"`
+		} `json:"summaries"`
+	}
+	d := DiskUse{Sandbox: map[string]int64{}}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		return d, fmt.Errorf("sbx df: unexpected output: %w", err)
+	}
+	for _, s := range v.Summaries {
+		d.Total += s.Size
+		if s.Type == "Images" {
+			d.Reclaimable = s.Reclaimable
+		}
+	}
+	for _, c := range v.Containers {
+		d.Sandbox[c.Name] += c.Size
+	}
+	for _, vol := range v.Volumes {
+		name := strings.TrimSuffix(vol.Name, "-docker")
+		if _, ok := d.Sandbox[name]; ok {
+			d.Sandbox[name] += vol.Size
+		}
+	}
+	return d, nil
+}
+
 func (e Sbx) List(ctx context.Context) (map[string]string, error) {
 	out, err := e.R.Output(ctx, e.sbx("ls", "--format", "json"))
 	if err != nil {
@@ -130,12 +199,23 @@ func (e Sbx) List(ctx context.Context) (map[string]string, error) {
 	return parseSbxList(out)
 }
 
-// parseSbxList reads `sbx ls --format json` without depending on its exact
-// shape: an array of objects, or an object holding such an array.
 func parseSbxList(out string) (map[string]string, error) {
+	infos, err := parseSandboxes(out)
+	if err != nil {
+		return nil, err
+	}
 	res := map[string]string{}
+	for _, i := range infos {
+		res[i.Name] = i.State
+	}
+	return res, nil
+}
+
+// parseSandboxes reads `sbx ls --format json` without depending on its exact
+// shape: an array of objects, or an object holding such an array.
+func parseSandboxes(out string) ([]SandboxInfo, error) {
 	if strings.TrimSpace(out) == "" {
-		return res, nil
+		return nil, nil
 	}
 	var v any
 	if err := json.Unmarshal([]byte(out), &v); err != nil {
@@ -152,6 +232,7 @@ func parseSbxList(out string) (map[string]string, error) {
 			}
 		}
 	}
+	var res []SandboxInfo
 	for _, it := range items {
 		m, ok := it.(map[string]any)
 		if !ok {
@@ -168,7 +249,11 @@ func parseSbxList(out string) (map[string]string, error) {
 		default:
 			st = StateStopped
 		}
-		res[name] = st
+		cpus, _ := m["cpus"].(float64)
+		info := SandboxInfo{Name: name, State: st, Agent: firstString(m, "agent"), CPUs: int(cpus), Memory: firstString(m, "memory")}
+		info.Created, _ = time.Parse(time.RFC3339, firstString(m, "created_at"))
+		info.LastUsed, _ = time.Parse(time.RFC3339, firstString(m, "last_used_at"))
+		res = append(res, info)
 	}
 	return res, nil
 }

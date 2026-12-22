@@ -476,15 +476,15 @@ features mount.`,
 // ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List workspaces, features, contexts, sessions or repos as a table",
-		`List workspaces, features, contexts, sessions or repos as a table. -w limits
-features, sessions and repos to one workspace, -f limits sessions and repos
-to one feature.`,
+	return group("get", "List workspaces, features, contexts, sessions, repos or sandboxes as a table",
+		`List workspaces, features, contexts, sessions, repos or sandboxes as a table.
+-w limits features, sessions, repos and sandboxes to one workspace, -f limits
+sessions, repos and sandboxes to one feature.`,
 		`  jm get ws
   jm get feature -w shop
   jm get session
   jm get repo -f feature/1`,
-		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos())
+		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes())
 }
 
 // scopeFeatures returns the features a get works on: the one named by -f,
@@ -771,13 +771,13 @@ func (a *app) getClones(cmd *cobra.Command, m *jm.Manager, ft *jm.Feature) error
 // ---------- describe (details of one object)
 
 func (a *app) cmdDescribe() *cobra.Command {
-	return group("describe", "Show everything about one workspace, feature or context",
-		`Show everything about one workspace, feature or context: where it lives, what it
-holds, and for a context every repo it offers.`,
+	return group("describe", "Show everything about one workspace, feature, context or sandbox",
+		`Show everything about one workspace, feature, context or sandbox: where it lives,
+what it holds, and for a context every repo it offers.`,
 		`  jm describe ws shop
   jm describe feature feature/1
   jm describe ctx org`,
-		a.describeWS(), a.describeFeature(), a.describeCtx())
+		a.describeWS(), a.describeFeature(), a.describeCtx(), a.describeSandbox())
 }
 
 func (a *app) describeWS() *cobra.Command {
@@ -935,14 +935,15 @@ servers (cached for an hour; --refresh reloads them).`,
 // ---------- delete
 
 func (a *app) cmdDelete() *cobra.Command {
-	return group("delete", "Delete a workspace, feature, context, session or repo",
-		`Delete a workspace, a feature, a context, a session of a feature, or a repo.
+	return group("delete", "Delete a workspace, feature, context, session, repo or leftover sandbox",
+		`Delete a workspace, a feature, a context, a session of a feature, a repo, or
+a sandbox whose feature is gone.
 Deleting a feature or its clone refuses while there is unsaved work (use
 --force); deleting a workspace refuses while it has features.`,
 		`  jm delete session main -f feature/1
   jm delete feature feature/1
   jm delete ws shop`,
-		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo())
+		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox())
 }
 
 func (a *app) deleteWS() *cobra.Command {

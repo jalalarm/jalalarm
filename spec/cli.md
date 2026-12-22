@@ -1,6 +1,6 @@
 # Command line
 
-- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`.
+- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`.
 - **No defaults:** commands name their workspace with `-w` or their feature with `-f`.
 - Repos are given by full path (see [core.md](core.md)).
 - `get` always prints a table; `describe` shows one object in detail.
@@ -16,6 +16,9 @@
 | `add repo` / `delete repo <repo>... -f <feature>` | Repos belong to features, so `-w` is refused |
 | `create ctx` / `set ctx <name>` | `--prompt`, `--server` with `--type`, `--archived` (for all servers), `--local`, `--local-root`, `--local-depth`, `--docs`, `--ssh-key`, `--policy`; `set` changes only what is given |
 | `push -f <feature> [--pr]` | Pushes commits only; repos without new ones are skipped. `--upstream` pushes local repos to their origin too |
+| `get sandbox` / `describe sandbox -f <feature>` | All sandboxes of the computer; one with the folders it sees |
+| `start` / `stop -f <feature>` | The feature's sandbox. `stop` doesn't ask |
+| `delete sandbox <name>` | Leftovers only (see [core.md](core.md)) |
 | `mcp` | Serves the agent tools and asks the user about requests |
 
 - `--server`, `--local` and `--local-root` add to their lists; `--clear-servers` and `--clear-local` empty them first. `--docs` replaces its list.

@@ -4,7 +4,7 @@ For macOS and Linux. It does what the CLI does, on the same home.
 
 ## Navigation
 
-- **Left menu:** workspaces come first, each with its features and their sessions. Contexts follow, then requests and settings.
+- **Left menu:** workspaces come first, each with its features and their sessions. Contexts follow, then requests, sandboxes and settings.
 - **Every page has a breadcrumb** that leads back.
 - **Forms are pages, not popups.** Creating, editing, pushing and diffs each have a page. Only yes/no confirmations may pop up.
 - Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays.
@@ -35,6 +35,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
 - **Requests:** answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
+- **Sandboxes:** every sandbox on the computer with its feature, state, agent, CPUs, memory, disk use, ports and last use, and the disk use of all. Start and Stop for those of features; Stop asks when sessions are running. Delete only for leftovers.
 - **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agents with their commands, the agent tool server, the Claude token and the activity log.
 
 The app serves the agent tools while it runs, unless a `jm mcp` already does.

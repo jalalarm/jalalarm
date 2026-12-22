@@ -86,6 +86,7 @@ var helpSections = []struct {
 	{"Features (a sandbox plus a branch in a clone of each repo)", []string{"create feature", "get feature", "describe feature", "delete feature"}},
 	{"Repos of a feature", []string{"add repo", "get repo", "delete repo", "diff", "push", "fetch"}},
 	{"Sessions (processes like claude inside a feature)", []string{"run", "attach", "resume", "get session", "delete session"}},
+	{"Sandboxes (one per feature)", []string{"get sandbox", "describe sandbox", "start", "stop", "delete sandbox"}},
 	{"Contexts (where repos come from, and docs)", []string{"create ctx", "set ctx", "get ctx", "describe ctx", "delete ctx", "link ctx", "unlink ctx"}},
 	{"Setup", []string{"mcp", "auth claude", "auth codex", "auth status", "init", "cache prune", "cache path"}},
 }
@@ -168,7 +169,7 @@ func newRoot(a *app) *cobra.Command {
 
 	root.AddCommand(
 		a.cmdCreate(), a.cmdSet(), a.cmdGet(), a.cmdDescribe(), a.cmdDelete(), a.cmdAdd(),
-		a.cmdLink(), a.cmdUnlink(), a.cmdRun(), a.cmdResume(), a.cmdAttach(),
+		a.cmdLink(), a.cmdUnlink(), a.cmdStart(), a.cmdStop(), a.cmdRun(), a.cmdResume(), a.cmdAttach(),
 		a.cmdDiff(), a.cmdPush(), a.cmdFetch(),
 		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(),
 	)

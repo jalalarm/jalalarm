@@ -1,6 +1,6 @@
 import * as App from '../wailsjs/go/main/App'
 import type {
-  Agent, CatalogRepo, Context, MCPStatus, PushResult, RepoStatus, Request, ServerStatus, Snapshot, WorkspaceRules } from './types'
+  Agent, CatalogRepo, Context, MCPStatus, PushResult, RepoStatus, Request, SandboxList, ServerStatus, Snapshot, WorkspaceRules } from './types'
 
 // call runs one jm service call.
 async function call<T>(method: string, params: object = {}): Promise<T> {
@@ -17,6 +17,10 @@ export const api = {
     ws: string; name: string; repos: string[]; read_repos: string[]; ports: number[]; agent: string; allow_ssh_agent: boolean
   }) => call<string>('CreateFeature', p),
   deleteFeature: (name: string, force: boolean) => call('DeleteFeature', { name, force }),
+  sandboxes: () => call<SandboxList>('Sandboxes'),
+  startSandbox: (feature: string) => call('StartSandbox', { feature }),
+  stopSandbox: (feature: string) => call('StopSandbox', { feature }),
+  deleteSandbox: (name: string) => call('DeleteSandbox', { name }),
   saveContext: (context: Context, create: boolean) => call('SaveContext', { context, create }),
   deleteContext: (name: string) => call('DeleteContext', { name }),
   contextRepos: (name: string, query: string, from: string) => call<{ repos: CatalogRepo[] | null; failed: ServerStatus[] | null; more: boolean }>('ContextRepos', { name, query, from }),

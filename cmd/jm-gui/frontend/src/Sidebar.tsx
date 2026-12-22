@@ -19,7 +19,7 @@ function menuItem(s: Selection): Selection {
 }
 
 // Sidebar lists workspaces with their features and sessions, then contexts;
-// requests and settings stay at the bottom.
+// requests, sandboxes and settings stay at the bottom.
 export function Sidebar(props: {
   snap: Snapshot | undefined
   open: Record<string, boolean>
@@ -92,6 +92,7 @@ export function Sidebar(props: {
       </div>
       <div className="side-bottom">
         {item({ kind: 'approvals' }, <>Requests{pending ? <span className="badge">{pending}</span> : null}</>)}
+        {item({ kind: 'sandboxes' }, 'Sandboxes')}
         {item({ kind: 'settings' }, <>Settings{snap && !snap.mcp.running ? <Dot state="warn" /> : null}</>)}
       </div>
     </div>

@@ -36,7 +36,7 @@ jm delete feature feature/123
 ## Commands
 
 Commands are `jm <verb> <type> [name] [flags]`, like kubectl.
-Types: `ws` (workspace), `feature`, `ctx` (context), `session`, `repo`; plurals and full names work too (`workspaces`, `contexts`).
+Types: `ws` (workspace), `feature`, `ctx` (context), `session`, `repo`, `sandbox`; plurals and full names work too (`workspaces`, `contexts`).
 Name the workspace with `-w` and the feature with `-f`; there are no defaults. Feature names are unique in a home. `get` always prints a table; `describe` shows one object in detail.
 
 Repos are always given and shown by **full path**: a folder (`/home/me/code/api`, `~/code/api`), `gl.company.com/team/api`, or a git URL. A short name like `api` is refused, with the full path it could mean. (Agents still request repos by name: they never get to pass paths or URLs.)
@@ -59,6 +59,10 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | `jm run <session> -f <feature> [-d] [--dir repo] -- <cmd>` | start a process as a new window of a session |
 | `jm attach <session> -f <feature> [--window n]` | attach to a session |
 | `jm resume <session> -f <feature> [-d]` | reopen a closed session: restart exited windows (claude reopens its conversation), then attach |
+| `jm get sandbox [-f feature \| -w ws]` | every sandbox on the computer: feature, state, CPUs, memory, disk, ports, last use |
+| `jm describe sandbox -f <feature>` | one sandbox in detail, with the folders it sees |
+| `jm start -f <feature>` / `jm stop -f <feature>` | start or stop a feature's sandbox; stopping ends its processes and keeps its files (reopen sessions with `jm resume`) |
+| `jm delete sandbox <name>` | delete a leftover sandbox, whose feature is gone |
 | `jm delete ws <name>` | delete a workspace (refused while it has features) |
 | `jm delete feature <name> [--force]` | delete a feature (refuses unsaved work) |
 | `jm delete ctx <name>` | delete a context (refused while a workspace links it) |
@@ -155,13 +159,14 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 
 `cmd/jm-gui` is a desktop app (Wails: Go plus a React/TypeScript page) for macOS and Linux.
 
-- **Left menu:** workspaces with their features and sessions, then contexts, with requests and settings at the bottom. Status dots show running, partly running and closed sessions; badges count pending requests.
+- **Left menu:** workspaces with their features and sessions, then contexts, with requests, sandboxes and settings at the bottom. Status dots show running, partly running and closed sessions; badges count pending requests.
 - **Pages:** every page has a breadcrumb back to its workspace or context. Forms (new workspace, feature, session, context, push, …) are pages too; only yes/no confirmations pop up.
 - **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches. To copy, hold Option (Shift on Linux) and drag, then press ⌘C (Ctrl+Shift+C).
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), fetch, new session.
 - **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
 - **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
+- **Sandboxes:** what runs on this computer and what it takes; start, stop, and delete leftovers.
 - **Settings:** light, dark or system colors, the agent tool server, the Claude token and the activity log.
 
 ```sh
