@@ -84,8 +84,14 @@ func TestServiceOverRPC(t *testing.T) {
 	if snap.Contexts[0].Name != "loc" || snap.Contexts[0].Items[0] != (ContextItem{"local", snap.Contexts[0].Settings.Local[0]}) {
 		t.Errorf("context view: %+v", snap.Contexts[0])
 	}
-	if len(snap.Log) == 0 {
-		t.Error("no progress log")
+	// Only warnings are kept, one that repeats once.
+	before := len(snap.Warnings)
+	m.logf("fetching x ...")
+	m.logf("warning: remove sandbox: busy")
+	m.logf("warning: remove sandbox: busy")
+	call("Snapshot", Empty{}, &snap)
+	if n := len(snap.Warnings); n != before+1 || snap.Warnings[n-1].Text != "remove sandbox: busy" {
+		t.Errorf("warnings: %+v", snap.Warnings)
 	}
 
 	// Git work inside the "sandbox" (the fake engine runs on the host).

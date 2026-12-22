@@ -26,31 +26,45 @@ type Service struct {
 	// start one that is being stopped.
 	reading sync.RWMutex
 
-	mu      sync.Mutex
-	mcpStop context.CancelFunc
-	mcpErr  string
-	log     []string
+	mu       sync.Mutex
+	mcpStop  context.CancelFunc
+	mcpErr   string
+	warnings []Warning
+	warned   map[string]time.Time // when each text came last
+	warnID   int
 }
 
-// NewService wraps a manager; its progress messages are kept for Snapshot.
+// NewService wraps a manager; the warnings it prints are kept for Snapshot.
 func NewService(m *Manager) *Service {
-	s := &Service{M: m}
+	s := &Service{M: m, warned: map[string]time.Time{}}
 	m.Out = logWriter{s}
 	return s
 }
 
+// Warning is a problem that failed no call, so the app has to be told.
+type Warning struct {
+	ID   int    `json:"id"` // grows
+	Text string `json:"text"`
+}
+
+const maxWarnings = 20
+
+// logWriter picks the warnings out of the manager's messages. One that keeps
+// coming back, as from a page that reloads, is kept once.
 type logWriter struct{ s *Service }
 
-func (ft logWriter) Write(p []byte) (int, error) {
-	ft.s.mu.Lock()
-	defer ft.s.mu.Unlock()
-	for _, l := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			ft.s.log = append(ft.s.log, time.Now().Format("15:04:05")+" "+l)
+func (w logWriter) Write(p []byte) (int, error) {
+	s := w.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if text, ok := strings.CutPrefix(strings.TrimSpace(string(p)), "warning: "); ok {
+		last := s.warned[text]
+		s.warned[text] = time.Now()
+		if time.Since(last) > time.Minute {
+			s.warnID++
+			s.warnings = append(s.warnings, Warning{s.warnID, text})
+			s.warnings = s.warnings[max(0, len(s.warnings)-maxWarnings):]
 		}
-	}
-	if n := len(ft.s.log); n > 200 {
-		ft.s.log = ft.s.log[n-200:]
 	}
 	return len(p), nil
 }
@@ -68,7 +82,7 @@ type Snapshot struct {
 	MCP         MCPStatus       `json:"mcp"`
 	Agents      []Agent         `json:"agents"`
 	ClaudeToken bool            `json:"claude_token"`
-	Log         []string        `json:"log"`
+	Warnings    []Warning       `json:"warnings"` // the last ones, oldest first
 }
 
 type ContextView struct {
@@ -341,7 +355,7 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	tok, _ := m.ClaudeToken()
 	snap.ClaudeToken = tok != ""
 	s.mu.Lock()
-	snap.Log = append([]string{}, s.log...)
+	snap.Warnings = append([]Warning{}, s.warnings...)
 	s.mu.Unlock()
 	return snap, nil
 }

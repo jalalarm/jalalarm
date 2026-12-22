@@ -7,7 +7,7 @@ For macOS and Linux. It does what the CLI does, on the same home.
 - **Left menu:** workspaces come first, each with its features and their sessions. Contexts follow, then requests, sandboxes and settings.
 - **Every page has a breadcrumb** that leads back.
 - **Forms are pages, not popups.** Creating, editing, pushing and diffs each have a page. Only yes/no confirmations may pop up.
-- Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays.
+- Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays. Warnings about work in the background appear the same way.
 
 ## Forms
 
@@ -36,7 +36,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
 - **Requests:** answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
 - **Sandboxes:** every sandbox on the computer with its feature, state, agent, CPUs, memory, disk use, ports and last use, and the disk use of all. Start and Stop for those of features; Stop asks when sessions are running. Delete only for leftovers.
-- **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agents with their commands, the agent tool server, the Claude token and the activity log.
+- **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agents with their commands, the agent tool server and the Claude token. A token is either set and can be deleted, or missing and can be added; it is never shown.
 
 The app serves the agent tools while it runs, unless a `jm mcp` already does.
 
@@ -50,6 +50,7 @@ The chosen colors apply to every page and to the embedded terminals, whose text 
 
 - Adding repos to a feature from the context page.
 - Adding repos by address or folder in the new feature form.
+- An activity log.
 - A choice to push with uncommitted changes.
 - Memory and CPU fields, and auto-approve fields in the context form.
 - Default repos, notification, SSH key and policy fields in the context form.

@@ -14,7 +14,7 @@ import { SettingsPane } from './panes/SettingsPane'
 import { WorkspacePane } from './panes/WorkspacePane'
 import { Sidebar } from './Sidebar'
 import type { Selection, Snapshot } from './types'
-import { Empty, NoticeList, NoticeProvider } from './ui'
+import { Empty, NoticeList, NoticeProvider, useNotices } from './ui'
 
 const POLL_MS = 3000
 
@@ -150,6 +150,7 @@ export default function App() {
           <Breadcrumbs crumbs={crumbsOf(sel, n => findFeature(n)?.workspace)} select={select} />
           {snap && error ? <div className="banner error">{error}</div> : null}
           <Page key={JSON.stringify(sel)}>{page()}</Page>
+          <Warnings list={snap?.warnings ?? []} />
           <NoticeList />
         </main>
       </div>
@@ -160,4 +161,18 @@ export default function App() {
 // Page is keyed by the selection, so every page starts fresh.
 function Page({ children }: { children: React.ReactNode }) {
   return <>{children}</>
+}
+
+// Warnings shows each new warning of jm once, as a message.
+function Warnings({ list }: { list: { id: number; text: string }[] }) {
+  const { notify } = useNotices()
+  const seen = useRef(0)
+  useEffect(() => {
+    for (const w of list) {
+      if (w.id <= seen.current) continue
+      seen.current = w.id
+      notify(w.text, true)
+    }
+  }, [list, notify])
+  return null
 }

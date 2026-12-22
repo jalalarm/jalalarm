@@ -51,7 +51,7 @@
     mcp: { running: true, owner: 'this app', port: 7777 },
     agents: [{ name: 'Claude', command: 'claude --dangerously-skip-permissions' }, { name: 'Codex', command: 'codex' }],
     claude_token: true,
-    log: ['10:12:01 cloned api', '10:12:04 cloned web', '10:12:09 sandbox jm-139031-feature-login created'],
+    warnings: [],
   }
   const answered = [
     { id: 'b', feature: 'fix/billing', slug: 'fix-billing', repo: 'github.com/acme/secrets', ref: 'secrets', mode: 'read', reason: 'look up the API key', status: 'denied', created: ago(95), decided: ago(90), auto: false, error: '' },
@@ -174,6 +174,7 @@
         const all = host.includes('github') ? ['acme'] : ['mobile', 'platform', 'platform/tools', 'team', ...(query ? ['team/deep/backend'] : [])]
         return JSON.stringify({ groups: all.filter(g => g.includes(query.toLowerCase())), more: !query })
       }
+      if (method === 'SetClaudeToken' || method === 'RemoveClaudeToken') { snap.claude_token = method === 'SetClaudeToken'; return '{}' }
       if (method === 'ServerLogin') return JSON.stringify(login(JSON.parse(params)))
       if (method === 'ContextRepos') {
         const { query, from } = JSON.parse(params), q = query.toLowerCase()

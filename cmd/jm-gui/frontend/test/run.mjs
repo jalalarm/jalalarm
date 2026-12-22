@@ -187,11 +187,25 @@ await check('no workspaces yet', { kind: 'workspaces' }, async p => {
   has(p.text('.crumbs'), 'New workspace')
 }, { workspaces: [], contexts: null, requests: null })
 
-await check('settings: tool server, token, activity', { kind: 'settings' }, async p => {
+await check('settings: tool server, token', { kind: 'settings' }, async p => {
   const m = p.text('.main')
-  for (const s of ['Settings', '/Users/me/.jalalarm', 'Served by this app on port 7777', 'claude setup-token is stored', 'cloned api']) has(m, s)
+  for (const s of ['Settings', '/Users/me/.jalalarm', 'Served by this app on port 7777', 'Token is set']) has(m, s)
+  expect(!m.includes('Activity'), 'Activity is back')
   await p.click('Stop')
   expect(p.calls.some(c => c.method === 'StopMCP'), 'Stop did not call StopMCP')
+})
+
+await check('settings: the Claude token is set or can be added', { kind: 'settings' }, async p => {
+  const box = () => p.d.querySelector('input[aria-label="Claude token"]')
+  expect(!box(), 'a field for a token while one is set')
+  await p.click('Delete')
+  await p.answer('Delete')
+  await until('deleted', () => p.text('.main').includes('No token') && box())
+  await p.type(box(), 'sk-ant-oat01-new')
+  await p.click('Save token')
+  await until('set again', () => p.text('.main').includes('Token is set') && !box())
+  const c = p.calls.find(c => c.method === 'SetClaudeToken')
+  expect(c.params.token === 'sk-ant-oat01-new', 'SetClaudeToken ' + JSON.stringify(c))
 })
 
 await check('requests: answer with Write', { kind: 'approvals' }, async p => {
@@ -538,6 +552,16 @@ await check('messages: a queue at the bottom that disappears', { kind: 'settings
   for (let i = 0; i < 130 && shown(); i++) await sleep(100)
   expect(!shown(), 'still there: ' + shown())
 })
+
+await check('messages: a warning of jm is shown once', { kind: 'workspaces' }, async p => {
+  const count = () => [...p.d.querySelectorAll('.notice')].filter(n => n.textContent.includes('remove sandbox: busy')).length
+  await until('shown', () => count() === 1)
+  const loads = () => p.calls.filter(c => c.method === 'Snapshot').length
+  const n = loads()
+  for (let i = 0; i < 80 && loads() === n; i++) await sleep(50)
+  await sleep(50)
+  expect(loads() > n && count() === 1, `after ${loads() - n} more loads: ${count()}`)
+}, { warnings: [{ id: 1, text: 'remove sandbox: busy' }] })
 
 await check('settings: agents', { kind: 'settings' }, async p => {
   const names = () => [...p.d.querySelectorAll('.agent-name')].map(i => i.value).join()

@@ -3,10 +3,10 @@ import { api } from '../api'
 import { AgentsSection } from '../Agents'
 import { savedTheme, setTheme, THEMES } from '../theme'
 import type { Snapshot } from '../types'
-import { Btn, Dot, useNotices } from '../ui'
+import { Btn, confirmAction, Dot, useNotices } from '../ui'
 
-// SettingsPane is what all workspaces share: the app's colors, the agent tool
-// server, the Claude token and the activity log.
+// SettingsPane is what all workspaces share: the app's colors, the agents,
+// the agent tool server and the Claude token.
 export function SettingsPane(props: { snap: Snapshot }) {
   const { snap } = props
   const { run } = useNotices()
@@ -48,17 +48,26 @@ export function SettingsPane(props: { snap: Snapshot }) {
       <section>
         <h3>Claude</h3>
         <p className="dim">{snap.claude_token
-          ? 'A claude setup-token is stored; claude in sandboxes starts signed in with it.'
-          : 'No claude token: claude asks you to sign in inside each sandbox. Create one with claude setup-token and paste it here.'}</p>
-        <div className="row">
-          <input type="password" placeholder="sk-ant-oat01-…" value={token} onChange={e => setToken(e.target.value)} />
-          <Btn small kind="primary" disabled={!token.trim()} onClick={() => run(() => api.setClaudeToken(token), 'token saved').then(() => setToken(''))}>Save token</Btn>
-          {snap.claude_token ? <Btn small kind="danger" onClick={() => run(() => api.removeClaudeToken(), 'token removed')}>Remove</Btn> : null}
-        </div>
-      </section>
-      <section>
-        <h3>Activity</h3>
-        <pre className="log">{(snap.log ?? []).slice().reverse().join('\n') || 'Nothing yet.'}</pre>
+          ? 'Claude starts signed in inside every sandbox. To use another token, delete this one first.'
+          : <>Without a token, Claude asks you to sign in inside each sandbox. Run <code>claude setup-token</code> in a terminal and paste the result here.</>}</p>
+        {snap.claude_token ? (
+          <div className="row">
+            <Dot state="run" /> Token is set
+            <Btn small kind="danger" onClick={async () => {
+              if (await confirmAction('Delete the Claude token? Claude will ask you to sign in inside each sandbox until you add a new one.', 'Delete')) {
+                run(() => api.removeClaudeToken(), 'token deleted')
+              }
+            }}>Delete</Btn>
+          </div>
+        ) : (
+          <div className="row">
+            <Dot state="off" /> No token
+            <input type="password" aria-label="Claude token" placeholder="sk-ant-oat01-…" value={token} onChange={e => setToken(e.target.value)} />
+            <Btn small kind="primary" disabled={!token.trim()} onClick={async () => {
+              if (await run(() => api.setClaudeToken(token), 'token saved')) setToken('')
+            }}>Save token</Btn>
+          </div>
+        )}
       </section>
     </div>
   )

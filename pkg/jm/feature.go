@@ -367,7 +367,7 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 		m.logf("warning: %v", err)
 	}
 	if err := m.LoadMCPInto(ctx, ft); err != nil {
-		m.logf("note: jm mcp not connected (%v); start `jm mcp` to approve repo requests", err)
+		m.logf("warning: %s is not connected to the agent tool server, so its agent cannot ask for repos (%v)", ft.Name, err)
 	}
 	return ft, nil
 }

@@ -133,7 +133,7 @@ export interface Snapshot {
   mcp: MCPStatus
   agents: Agent[]
   claude_token: boolean
-  log: string[] | null
+  warnings: { id: number; text: string }[] | null // the last ones, oldest first
 }
 
 export interface RepoStatus {
