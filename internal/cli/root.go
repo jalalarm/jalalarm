@@ -66,7 +66,7 @@ which workspace it works on.
   jm get ws | ctx                           list
   jm get ws feature/1                       one workspace: repos, sessions, requests
   jm get ctx org                            a context and the repos it offers
-  jm get sessions | repos -w feature/1
+  jm get session | repo -w feature/1        list sessions / repos with git status
   jm add repo web -w feature/1              add a repo (--ref: read-only)
   jm link ctx org -w feature/1              link a context (unlink to remove)
   jm run main -w feature/1 -- claude        start claude in session main

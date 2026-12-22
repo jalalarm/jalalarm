@@ -268,7 +268,7 @@ func TestFullChain(t *testing.T) {
 	inside(t, sb, `set -e; cd "$1"
 for r in api billing; do (cd $r && echo "change for $r" > feature.txt && git add . && git commit -qm "feature in $r"); done
 echo wip > api/wip.txt`, wsDir)
-	mustContain(t, "status (dirty)", e.jm("get", "repos", "-w", ws), "api", "+1 commits", "1 uncommitted", "billing")
+	mustContain(t, "status (dirty)", e.jm("get", "repo", "-w", ws), "api", "+1 commits", "1 uncommitted", "billing")
 	mustContain(t, "push refused", e.jmFail("push", "-w", ws), "uncommitted")
 	mustContain(t, "rm refused", e.jmFail("delete", "ws", ws), "unsaved work")
 	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
@@ -284,7 +284,7 @@ echo wip > api/wip.txt`, wsDir)
 	}
 	calls := strings.Join(testutil.ReadLog(t, ghLog), "\n")
 	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ws, "pr create --repo acme/billing", "pr edit")
-	mustContain(t, "status (pushed)", e.jm("get", "repos", "-w", ws), "+1 commits")
+	mustContain(t, "status (pushed)", e.jm("get", "repo", "-w", ws), "+1 commits")
 
 	// --- upstream moves; sync brings it into origin/main inside the sandbox
 	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")

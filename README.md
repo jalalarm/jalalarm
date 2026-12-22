@@ -13,7 +13,7 @@ jm create ws feature/123 -c org -r api -r ~/code/web
 jm run main -w feature/123 -- claude         # leave: Ctrl-b d
 jm attach main -w feature/123
 jm mcp                                       # in another tab: agent tools + approval loop
-jm get repos -w feature/123
+jm get repo -w feature/123
 jm push -w feature/123 --pr
 jm delete ws feature/123
 ```
@@ -31,7 +31,7 @@ Sessions and repos live inside a workspace, named with `-w`. There are no defaul
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
 | `jm get ws [name]` | list workspaces, or show one: repos, sessions, pending requests |
 | `jm get ctx [name] [-q text]` | list contexts, or show one with the repos it offers |
-| `jm get sessions -w <ws>` / `jm get repos -w <ws>` | sessions / repos with git status |
+| `jm get session -w <ws>` / `jm get repo -w <ws>` | list sessions / repos with git status |
 | `jm add repo <repo>... -w <ws> [--ref] [--as name]` | clone repos in; `--ref` is a read-only reference under `_ref/` |
 | `jm link ctx <name> -w <ws>` / `jm unlink ctx <name> -w <ws>` | link or unlink a context |
 | `jm run <session> -w <ws> [-d] [--dir repo] -- <cmd>` | start a process as a new window of a session |
