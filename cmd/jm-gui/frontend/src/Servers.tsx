@@ -80,7 +80,7 @@ export function ServerLine({ server, onLogin }: { server: Server; onLogin: () =>
     before.current = status?.state ?? ''
   }, [status?.state])
   return (
-    <div className="server">
+    <div className="server one-line">
       <div className="server-row"><span className="mono">{serverName(server)}</span><span className="dim">{server.type === 'github' ? 'GitHub' : 'GitLab'}</span></div>
       <LoginLine status={status} recheck={() => check(true)} />
     </div>
