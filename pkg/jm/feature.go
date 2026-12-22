@@ -53,8 +53,9 @@ type RepoEntry struct {
 	Name          string     `yaml:"name"`
 	Mode          string     `yaml:"mode"` // write | read
 	Source        RepoSource `yaml:"source"`
-	Base          string     `yaml:"base,omitempty"`   // commit the branch started from
-	Pushed        string     `yaml:"pushed,omitempty"` // last commit jm pushed
+	Base          string     `yaml:"base,omitempty"`          // commit the branch started from
+	Pushed        string     `yaml:"pushed,omitempty"`        // last commit jm pushed to the source
+	PushedOrigin  string     `yaml:"pushed_origin,omitempty"` // and to the origin of a local source
 	DefaultBranch string     `yaml:"default_branch,omitempty"`
 	PR            string     `yaml:"pr,omitempty"`
 }

@@ -108,15 +108,15 @@ func TestPushPRs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// All or nothing: a dirty repo blocks pushing the clean one too.
+	// Only commits are pushed: a repo with just uncommitted files is skipped.
 	billing := filepath.Join(m.FeatureDir(w.Slug), "billing")
 	testutil.WriteFile(t, filepath.Join(billing, "b.txt"), "b")
 	testutil.Git(t, billing, "add", ".")
 	testutil.Git(t, billing, "commit", "-q", "-m", "billing first")
 	testutil.WriteFile(t, filepath.Join(m.FeatureDir(w.Slug), "api", "wip.txt"), "wip")
 	res, _ := m.Push(ctx, w, PushOpts{})
-	if len(res) != 2 || res[0].Err == nil || res[1].Note != "not pushed: other repos are not ready" || gs.Branch(t, "acme/billing", "feat/x") != "" {
-		t.Fatalf("partial push: %+v", res)
+	if len(res) != 2 || res[0].Err != nil || res[0].Note != "no new commits" || gs.Branch(t, "acme/api", "feat/x") != "" || res[1].Err != nil || gs.Branch(t, "acme/billing", "feat/x") != res[1].Commit {
+		t.Fatalf("push with uncommitted files: %+v", res)
 	}
 	os.Remove(filepath.Join(m.FeatureDir(w.Slug), "api", "wip.txt"))
 

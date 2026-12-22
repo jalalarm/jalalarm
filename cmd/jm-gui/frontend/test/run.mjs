@@ -89,6 +89,11 @@ async function check(name, sel, fn, change) {
 const expect = (cond, msg) => { if (!cond) throw new Error(msg) }
 const has = (s, sub) => expect(s.includes(sub), `missing "${sub}" in: ${s.slice(0, 400)}`)
 
+const until = async (what, cond) => {
+  for (let i = 0; i < 60; i++) { if (cond()) return; await sleep(50) }
+  throw new Error('timed out: ' + what)
+}
+
 await check('left menu: workspaces first, then contexts, requests, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
   let at = -1
@@ -195,14 +200,16 @@ await check('feature: repos, status, diff, push', { kind: 'feature', name: 'feat
   const rows = [...p.d.querySelectorAll('tbody tr')].map(r => r.textContent)
   expect(rows.some(r => r.includes('api') && r.includes('feature/login') && r.includes('no')), 'api status row: ' + rows.join(' / '))
   await p.click('Push')
-  has(p.text('.main'), 'Push 2 repos')
+  await until('counted', () => p.text('.main').includes('Push 2 repos'))
+  expect(!p.text('.main').includes('acme/docs') && !p.text('.form').includes('Push even'), 'offers a repo without commits: ' + p.text('.form'))
+  has(p.text('.form'), 'Push to local repo and then to repo origin')
   has(p.text('.main'), 'github.com/acme/api')
   p.d.querySelector('.form input[type=checkbox]').dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
   await p.click('Push')
   const c = p.calls.find(c => c.method === 'Push')
   expect(c && c.params.pr === true && c.params.repos.join() === 'api,web', 'Push call: ' + JSON.stringify(c))
   const res = [...p.d.querySelectorAll('.results')].pop().textContent
-  for (const s of ['github.com/acme/api: 4f1c2d9e8 → github.com/acme/api feature/login', 'pull/42', '/Users/me/code/web: 2 uncommitted changes']) has(res, s)
+  for (const s of ['github.com/acme/api: 4f1c2d9e8 → github.com/acme/api feature/login', 'pull/42', '/Users/me/code/web: remote refused the branch']) has(res, s)
 })
 
 await check('feature: new session page', { kind: 'feature', name: 'feature/login' }, async p => {
@@ -352,10 +359,6 @@ const tick = async (p, label) => {
 }
 const ticked = p => [...p.d.querySelectorAll('.repo-table input')].filter(b => b.checked).map(b => b.getAttribute('aria-label')).join()
 
-const until = async (what, cond) => {
-  for (let i = 0; i < 60; i++) { if (cond()) return; await sleep(50) }
-  throw new Error('timed out: ' + what)
-}
 
 await check('new context: add a server and log in', { kind: 'ctx-new' }, async p => {
   p.w.mockLoginMs = 400

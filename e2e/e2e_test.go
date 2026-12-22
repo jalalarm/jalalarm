@@ -324,15 +324,14 @@ echo wip > api/wip.txt`, wsDir)
 	repos := e.jm("get", "repo", "-f", ft)
 	mustRow(t, repos, "github.com/acme/api", "write", ft, "1", "1", "no")
 	mustRow(t, repos, "github.com/acme/billing", "write", ft, "1", "0", "no")
-	mustContain(t, "push refused", e.jmFail("push", "-f", ft), "uncommitted")
 	mustContain(t, "rm refused", e.jmFail("delete", "feature", ft), "unsaved work")
 	mustContain(t, "delete ws refused", e.jmFail("delete", "ws", "shop"), "still has features")
-	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
 	mustContain(t, "diff", e.jm("diff", "-f", ft), "b/api/feature.txt", "b/billing/feature.txt", "change for billing")
 
-	// --- push with linked PRs
+	// --- push with linked PRs; the uncommitted file does not matter
 	out = e.jm("push", "-f", ft, "--pr")
 	mustContain(t, "push", out, "✓ github.com/acme/api", "✓ github.com/acme/billing", "https://github.com/acme/api/pull/7")
+	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
 	for _, repo := range []string{"acme/api", "acme/billing"} {
 		if gs.Branch(t, repo, ft) == "" {
 			t.Fatalf("branch %s missing on server repo %s", ft, repo)

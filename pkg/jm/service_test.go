@@ -105,7 +105,7 @@ func TestServiceOverRPC(t *testing.T) {
 	if err := c.Call(ctx, "Push", PushParams{Feature: "gui/1"}, &pushed); err != nil {
 		t.Fatal(err)
 	}
-	if len(pushed) != 2 || pushed[0].Error == "" {
+	if len(pushed) != 2 || pushed[0].Error != "" || pushed[0].Note != "no new commits" {
 		t.Errorf("push of a dirty repo: %+v", pushed)
 	}
 

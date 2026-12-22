@@ -36,8 +36,8 @@ A workspace with features and a context that is linked can't be deleted.
 ## Fetch, push, delete
 
 - **Fetch** brings new upstream commits into the clone as `origin/*`. It never merges.
-- **Push** happens only when the user asks. It covers all of the feature's write repos or the ones named, and stops before pushing anything if one of them has uncommitted files, unless forced.
-- Push sends a remote repo's branch to its server, and a local repo's branch into that local repo or, on request, to its `origin`.
+- **Push** happens only when the user asks. It covers the feature's write repos that have commits, or of these the ones named. Only commits are pushed: uncommitted changes don't matter and stay in the clone.
+- Push sends a remote repo's branch to its server, and a local repo's branch into that local repo and, on request, then to its `origin` too. It remembers for each of the two what it has.
 - Push can open one pull or merge request per remote repo, linked to each other.
 - Deleting a feature or a clone is refused while there is unsaved work, unless forced.
 

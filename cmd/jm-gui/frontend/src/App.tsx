@@ -122,7 +122,7 @@ export default function App() {
         return <AddRepos feature={name} have={(f.repos ?? []).map(r => r.source)} contexts={linked(f.workspace)}
           onCancel={() => select(back)} onDone={() => leave(back)} />
       case 'push':
-        return <PushPane feature={name} after={refresh} onCancel={() => select(back)}
+        return <PushPane feature={name} running={f.state === 'running'} after={refresh} onCancel={() => select(back)}
           repos={(f.repos ?? []).filter(r => r.mode === 'write' && (!sel.repos.length || sel.repos.includes(r.name)))} />
       case 'diff':
         return <DiffPane feature={name} />

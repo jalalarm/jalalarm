@@ -15,7 +15,7 @@
 | `create feature <name> -w <ws> [-r repo]... [--read repo]...` | `-r` for writing, `--read` for read-only; also `-p port` and `--agent` |
 | `add repo` / `delete repo <repo>... -f <feature>` | Repos belong to features, so `-w` is refused |
 | `create ctx` / `set ctx <name>` | `--prompt`, `--server` with `--type`, `--archived` (for all servers), `--local`, `--local-root`, `--local-depth`, `--docs`, `--ssh-key`, `--policy`; `set` changes only what is given |
-| `push -f <feature> [--pr]` | All or nothing; refuses uncommitted work without `--force` |
+| `push -f <feature> [--pr]` | Pushes commits only; repos without new ones are skipped. `--upstream` pushes local repos to their origin too |
 | `mcp` | Serves the agent tools and asks the user about requests |
 
 - `--server`, `--local` and `--local-root` add to their lists; `--clear-servers` and `--clear-local` empty them first. `--docs` replaces its list.

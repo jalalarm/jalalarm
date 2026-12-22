@@ -128,7 +128,7 @@ export function FeaturePane(props: {
               const fetched = await api.fetch(ft.name, picked.filter(p => writable.includes(p)))
               if (fetched?.length) notify(`fetched ${fetched.join(', ')}; merge origin/<default branch> in the sandbox`)
             }).then(after)}>Fetch</Btn>
-          <Btn kind="primary" disabled={!writable.length} onClick={() => props.push(picked)}>
+          <Btn kind="primary" disabled={!writable.length || !!status && !status.some(canPush)} onClick={() => props.push(picked)}>
             Push{picked.length ? ` ${picked.length}` : ''}
           </Btn>
         </div>
@@ -178,21 +178,32 @@ function DiffView({ text }: { text: string }) {
   )
 }
 
-// PushPane asks how to push, then shows what happened to each repo.
-export function PushPane(props: { feature: string; repos: RepoView[]; onCancel: () => void; after: () => void }) {
+// canPush: it has commits, or it is not known.
+const canPush = (s: RepoStatus) => s.mode === 'write' && (s.commits > 0 || !!s.error)
+
+// PushPane asks how to push the repos that have commits, then shows what
+// happened to each.
+export function PushPane(props: { feature: string; running: boolean; repos: RepoView[]; onCancel: () => void; after: () => void }) {
   const [pr, setPr] = useState(false)
   const [upstream, setUpstream] = useState(false)
-  const [force, setForce] = useState(false)
   const [forcePush, setForcePush] = useState(false)
   const [pushed, setPushed] = useState<PushResult[] | null>(null)
+  // Commits are counted in the sandbox. Without it all repos are offered; jm
+  // skips those without commits itself.
+  const [ready, setReady] = useState<string[] | null>(null)
+  useEffect(() => {
+    const all = props.repos.map(r => r.name)
+    if (!props.running) { setReady(all); return }
+    api.repoStatus(props.feature).then(st => setReady((st ?? []).filter(canPush).map(s => s.name)), () => setReady(all))
+  }, [props.feature, props.running])
+  const repos = props.repos.filter(r => ready?.includes(r.name))
   const { notify } = useNotices()
   return (
-    <FormPage title={`Push ${props.repos.length} ${props.repos.length === 1 ? 'repo' : 'repos'}`}
-      intro={`Commits of branch ${props.feature} are pushed from this machine; the agent's clone is never trusted with credentials.`}>
-      <div className="results mono">{props.repos.map(r => <div key={r.name}>{r.source}</div>)}</div>
+    <FormPage title={ready ? `Push ${repos.length} ${repos.length === 1 ? 'repo' : 'repos'}` : 'Push'}
+      intro={`Commits of branch ${props.feature} are pushed from this computer. Uncommitted changes stay in the sandbox, and repos without commits are skipped.`}>
+      <div className="results mono">{!ready ? 'Looking for commits…' : repos.length ? repos.map(r => <div key={r.name}>{r.source}</div>) : 'No commits to push.'}</div>
       <label className="check"><input type="checkbox" checked={pr} onChange={e => setPr(e.target.checked)} /> Open a pull/merge request</label>
-      <label className="check"><input type="checkbox" checked={upstream} onChange={e => setUpstream(e.target.checked)} /> Push straight to the source repo (local repos)</label>
-      <label className="check"><input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} /> Push even with uncommitted changes</label>
+      <label className="check"><input type="checkbox" checked={upstream} onChange={e => setUpstream(e.target.checked)} /> Push to local repo and then to repo origin</label>
       <label className="check"><input type="checkbox" checked={forcePush} onChange={e => setForcePush(e.target.checked)} /> Force-push (history was rewritten)</label>
       {pushed ? (
         <div className="results">
@@ -206,10 +217,10 @@ export function PushPane(props: { feature: string; repos: RepoView[]; onCancel: 
         </div>
       ) : null}
       <div className="form-actions">
-        <Btn kind="primary" disabled={!props.repos.length} onClick={async () => {
+        <Btn kind="primary" disabled={!repos.length} onClick={async () => {
           setPushed(null)
           try {
-            const r = await api.push({ feature: props.feature, repos: props.repos.map(r => r.name), pr, upstream, force, force_push: forcePush })
+            const r = await api.push({ feature: props.feature, repos: repos.map(r => r.name), pr, upstream, force_push: forcePush })
             setPushed(Array.isArray(r) ? r : [])
           } catch (e) {
             notify(errText(e), true)

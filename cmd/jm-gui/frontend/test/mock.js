@@ -30,6 +30,7 @@
       repos: [
         { name: 'api', mode: 'write', source: 'github.com/acme/api' },
         { name: 'web', mode: 'write', source: '/Users/me/code/web' },
+        { name: 'docs', mode: 'write', source: 'github.com/acme/docs' },
         { name: 'lib-auth', mode: 'read', source: 'github.com/acme/lib-auth' },
       ],
       sessions: [
@@ -61,11 +62,12 @@
     RequestLog: answered,
     Push: [
       { repo: 'api', source: 'github.com/acme/api', target: 'github.com/acme/api feature/login', commit: '4f1c2d9e8a7b', pr: 'https://github.com/acme/api/pull/42' },
-      { repo: 'web', source: '/Users/me/code/web', target: '', commit: '', error: '2 uncommitted changes; commit them in the sandbox or push with force' },
+      { repo: 'web', source: '/Users/me/code/web', target: '', commit: '', error: 'remote refused the branch' },
     ],
     RepoStatus: [
       { name: 'api', mode: 'write', source: 'github.com/acme/api', branch: 'feature/login', commits: 3, uncommitted: 2, pushed: false },
       { name: 'web', mode: 'write', source: '/Users/me/code/web', branch: 'feature/login', commits: 1, uncommitted: 0, pushed: true },
+      { name: 'docs', mode: 'write', source: 'github.com/acme/docs', branch: 'feature/login', commits: 0, uncommitted: 1, pushed: true },
       { name: 'lib-auth', mode: 'read', source: 'github.com/acme/lib-auth', branch: '', commits: 0, uncommitted: 0, pushed: true },
     ],
     ContextRepos: { failed: [], repos: [{ full_name: 'web', source: '/Users/me/code/web', description: 'local: /Users/me/code/web' }, { full_name: 'acme/api', source: 'github.com/acme/api', description: 'Public API' }, { full_name: 'acme/billing', source: 'github.com/acme/billing', description: 'Invoices and payments' }] },

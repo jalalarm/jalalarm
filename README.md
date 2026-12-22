@@ -65,7 +65,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | `jm delete session <name> -f <feature>` | stop and forget a session |
 | `jm delete repo <repo>... -f <feature> [--force]` | delete a feature's clones (refuses unsaved work) |
 | `jm diff -f <feature>` | diff across all repos |
-| `jm push -f <feature> [repo...] [--pr] [--upstream]` | push the feature's branch back to each repo's source, all or nothing |
+| `jm push -f <feature> [repo...] [--pr] [--upstream]` | push the feature's branch back to each repo's source: commits only, repos without new ones are skipped; `--upstream` pushes local repos to their origin too |
 | `jm fetch -f <feature> [repo...]` | refresh `origin/*` inside the sandbox |
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
 | `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
@@ -196,6 +196,6 @@ The e2e test (`e2e/e2e_test.go`) runs this chain:
 2. two processes in one session
 3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
 4. a request that a context rule auto-approves as a read-only reference
-5. commits in two repos inside the sandbox, then status/diff, then a push that is refused because one repo is dirty, then `push --pr` with linked PRs
+5. commits in two repos inside the sandbox, then status/diff, then `push --pr` with linked PRs while one repo also has an uncommitted file
 6. an upstream change → `jm fetch`
 7. `delete session` → `delete feature` → `delete ws`, and the sandbox and folder are gone

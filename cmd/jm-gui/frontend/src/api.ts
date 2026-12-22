@@ -29,7 +29,7 @@ export const api = {
   deleteClone: (feature: string, name: string, force: boolean) => call('DeleteClone', { feature, name, force }),
   repoStatus: (feature: string) => call<RepoStatus[] | null>('RepoStatus', { feature }),
   diff: (feature: string) => call<string>('Diff', { feature }),
-  push: (p: { feature: string; repos: string[]; pr: boolean; upstream: boolean; force: boolean; force_push: boolean }) =>
+  push: (p: { feature: string; repos: string[]; pr: boolean; upstream: boolean; force_push: boolean }) =>
     call<PushResult[] | null>('Push', p),
   fetch: (feature: string, repos: string[]) => call<string[] | null>('Fetch', { feature, repos }),
   run: (feature: string, session: string, argv: string[], dir = '') => call('Run', { feature, session, argv, dir }),

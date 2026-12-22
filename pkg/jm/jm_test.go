@@ -277,13 +277,13 @@ func TestFeatureLifecycle(t *testing.T) {
 		t.Errorf("CLAUDE.md should be short, not %d bytes:\n%s", len(docs), docs)
 	}
 
-	// Agent works: uncommitted change blocks rm and push.
+	// Agent works: an uncommitted change blocks rm, and there is nothing to push.
 	os.WriteFile(filepath.Join(clone, "new.txt"), []byte("x"), 0o644)
 	if err := m.RemoveFeature(ctx, "feature/123", false); err == nil || !strings.Contains(err.Error(), "uncommitted") {
 		t.Fatalf("rm with dirty repo: %v", err)
 	}
 	res, _ := m.Push(ctx, w, PushOpts{})
-	if len(res) != 1 || res[0].Err == nil {
+	if len(res) != 1 || res[0].Err != nil || res[0].Note != "no new commits" {
 		t.Fatalf("push dirty: %+v", res)
 	}
 

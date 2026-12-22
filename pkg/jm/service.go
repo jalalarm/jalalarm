@@ -216,7 +216,6 @@ type PushParams struct {
 	Repos     []string `json:"repos"`
 	PR        bool     `json:"pr"`
 	Upstream  bool     `json:"upstream"`
-	Force     bool     `json:"force"`
 	ForcePush bool     `json:"force_push"`
 }
 
@@ -523,7 +522,7 @@ func (s *Service) Push(ctx context.Context, p PushParams) ([]PushResultView, err
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.M.Push(ctx, ft, PushOpts{PR: p.PR, Upstream: p.Upstream, Force: p.Force, ForcePush: p.ForcePush, Only: p.Repos})
+	res, err := s.M.Push(ctx, ft, PushOpts{PR: p.PR, Upstream: p.Upstream, ForcePush: p.ForcePush, Only: p.Repos})
 	out := []PushResultView{}
 	for _, r := range res {
 		v := PushResultView{Repo: r.Repo, Source: ft.Repos[r.Repo].Source.String(), Target: r.Target, Commit: r.Commit, PR: r.PR, Note: r.Note}

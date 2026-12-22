@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -478,8 +479,7 @@ func (m *Manager) FetchRepo(ctx context.Context, ft *Feature, name string) error
 // PushOpts are the options of jm push.
 type PushOpts struct {
 	PR        bool
-	Upstream  bool
-	Force     bool // push even with uncommitted changes
+	Upstream  bool // push local repos to their origin too
 	ForcePush bool // allow non-fast-forward (git push --force-with-lease)
 	Only      []string
 }
@@ -494,7 +494,10 @@ type PushResult struct {
 	Err    error
 }
 
-// Push sends branch <feature> of every write repo back to its source.
+// Push sends branch <feature> of every write repo back to its source: the
+// server of a remote repo, or a local repo and then, if asked, its origin.
+// Only commits count: uncommitted changes stay in the clone, and repos without
+// new commits are skipped.
 func (m *Manager) Push(ctx context.Context, ft *Feature, o PushOpts) ([]PushResult, error) {
 	var results []PushResult
 	only := map[string]bool{}
@@ -507,32 +510,6 @@ func (m *Manager) Push(ctx context.Context, ft *Feature, o PushOpts) ([]PushResu
 		if e.Mode == "write" && (len(only) == 0 || only[name]) {
 			todo = append(todo, e)
 		}
-	}
-	// All or nothing: a feature spans repos, so check every repo before
-	// pushing any of them.
-	if !o.Force {
-		blocked := false
-		for _, e := range todo {
-			res := PushResult{Repo: e.Name}
-			st, err := m.repoStatus(ctx, ft, e)
-			switch {
-			case err != nil:
-				res.Err = fmt.Errorf("cannot check status: %v (use --force)", err)
-			case st.Dirty > 0:
-				res.Err = fmt.Errorf("%d uncommitted files: ask the agent to commit, or use --force", st.Dirty)
-			}
-			blocked = blocked || res.Err != nil
-			results = append(results, res)
-		}
-		if blocked {
-			for i := range results {
-				if results[i].Err == nil {
-					results[i].Note = "not pushed: other repos are not ready"
-				}
-			}
-			return results, nil
-		}
-		results = nil
 	}
 	for _, e := range todo {
 		results = append(results, m.pushOne(ctx, ft, e, o))
@@ -563,6 +540,10 @@ func (m *Manager) pushOne(ctx context.Context, ft *Feature, e *RepoEntry, o Push
 	ref := "refs/heads/" + ft.Name
 	if _, err := m.git(ctx, env, "-C", out, "-c", "safe.directory="+clone, "-c", "protocol.file.allow=always",
 		"fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", clone, "+"+ref+":"+ref); err != nil {
+		if e.Base == "" && strings.Contains(err.Error(), "find remote ref") {
+			res.Note = "no new commits" // an empty repo, still empty
+			return res
+		}
 		res.Err = fmt.Errorf("read branch %s from feature: %w", ft.Name, err)
 		return res
 	}
@@ -576,34 +557,45 @@ func (m *Manager) pushOne(ctx context.Context, ft *Feature, e *RepoEntry, o Push
 		res.Note = "no new commits"
 		return res
 	}
-	if head == e.Pushed {
-		res.Note = "already pushed"
-		return res
+	type step struct {
+		target string
+		env    []string
+		done   *string // the commit pushed there last
 	}
-	target, penv := e.Source.URL, m.gitEnv(ctx, e.Source)
+	steps := []step{{e.Source.URL, m.gitEnv(ctx, e.Source), &e.Pushed}}
 	if e.Source.Kind == "local" {
-		target = e.Source.Path
+		steps[0].target = e.Source.Path
 		if o.Upstream {
-			u, err := m.git(ctx, nil, "-C", e.Source.Path, "remote", "get-url", "origin")
+			origin, err := m.git(ctx, nil, "-C", e.Source.Path, "remote", "get-url", "origin")
 			if err != nil {
-				res.Err = fmt.Errorf("%s has no origin remote", e.Source.Path)
+				res.Err = fmt.Errorf("not pushed: %s has no origin", e.Source.Path)
 				return res
 			}
-			target = u
-			penv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=" + remoteProtocols()}
+			steps = append(steps, step{origin, []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=" + remoteProtocols()}, &e.PushedOrigin})
 		}
 	}
-	res.Target = target
 	args := []string{"-C", out, "push", "--quiet"}
 	if o.ForcePush {
 		args = append(args, "--force-with-lease")
 	}
-	args = append(args, "--", target, ref+":"+ref)
-	if _, err := m.git(ctx, penv, args...); err != nil {
-		res.Err = err
-		return res
+	var targets []string
+	for i, s := range steps {
+		if *s.done == head {
+			continue
+		}
+		if _, err := m.git(ctx, s.env, append(slices.Clone(args), "--", s.target, ref+":"+ref)...); err != nil {
+			res.Err = err
+			if i > 0 {
+				res.Err = fmt.Errorf("the local repo has the branch, but its origin %s does not: %w", s.target, err)
+			}
+			return res
+		}
+		*s.done = head
+		targets = append(targets, s.target)
 	}
-	e.Pushed = head
+	if res.Target = strings.Join(targets, " and "); res.Target == "" {
+		res.Note = "already pushed"
+	}
 	return res
 }
 

@@ -1372,18 +1372,18 @@ func (a *app) cmdPush() *cobra.Command {
 	var o jm.PushOpts
 	c := &cobra.Command{
 		Use:   "push -f <feature> [repo...]",
-		Short: "Push branch <feature> of every repo back to its source (all or nothing)",
+		Short: "Push branch <feature> of every repo back to its source",
 		Long: `Push the feature branch of every repo (or only of those given by full path) to
 where it came from: the remote for cloned repos, your local checkout for
-local repos (--upstream pushes to that checkout's origin instead).
+local repos. With --upstream, local repos are then pushed to their origin too.
 
-All or nothing: if any repo has uncommitted changes or fails a check, no
-repo is pushed. --pr opens a pull/merge request per repo with gh or glab,
+Only commits are pushed: uncommitted changes stay in the sandbox, and repos
+without new commits are skipped. --pr opens a pull/merge request per repo with gh or glab,
 each linking the others.`,
 		Example: `  jm push -f feature/1
   jm push -f feature/1 --pr
 
-  # only one repo, to the origin of the local checkout
+  # only one repo: to the local checkout, then to its origin
   jm push -f feature/1 ~/code/api --upstream`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, ft, err := a.loadFeature(cmd)
@@ -1419,19 +1419,13 @@ each linking the others.`,
 				return err
 			}
 			if failed {
-				for _, r := range res {
-					if strings.HasPrefix(r.Note, "not pushed") {
-						return fmt.Errorf("nothing was pushed: every repo must be ready first")
-					}
-				}
 				return fmt.Errorf("some repos failed to push")
 			}
 			return nil
 		},
 	}
 	c.Flags().BoolVar(&o.PR, "pr", false, "open a PR/MR per repo (gh/glab), linked to each other")
-	c.Flags().BoolVar(&o.Upstream, "upstream", false, "for local repos, push to their origin instead of the local repo")
-	c.Flags().BoolVar(&o.Force, "force", false, "push even with uncommitted changes")
+	c.Flags().BoolVar(&o.Upstream, "upstream", false, "push local repos to the local repo and then to its origin")
 	c.Flags().BoolVar(&o.ForcePush, "force-push", false, "allow non-fast-forward (force-with-lease)")
 	return c
 }
