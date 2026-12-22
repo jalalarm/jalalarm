@@ -33,4 +33,4 @@ gui-dev:
 
 gui-test:
 	cd cmd/jm-gui && go vet . && go test ./...
-	cd cmd/jm-gui/frontend && npm install --no-audit --no-fund && npx tsc
+	cd cmd/jm-gui/frontend && npm install --no-audit --no-fund && npx tsc && npm test

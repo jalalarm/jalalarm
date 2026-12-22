@@ -257,7 +257,8 @@ function PushDialog(props: { host: string; ws: string; repos: string[]; onClose:
         <Btn kind="primary" onClick={async () => {
           let res: PushResult[] = []
           try {
-            res = await api(props.host).push({ ws: props.ws, repos: props.repos, pr, upstream, force, force_push: forcePush }) ?? []
+            const r = await api(props.host).push({ ws: props.ws, repos: props.repos, pr, upstream, force, force_push: forcePush })
+            res = Array.isArray(r) ? r : []
           } catch (e) {
             notify(String(e), true)
           }

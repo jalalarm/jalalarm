@@ -131,7 +131,7 @@ Building needs Go, Node and the Wails CLI (`go install github.com/wailsapp/wails
 
 ```sh
 make test   # unit + CLI tests; a local git server (git http-backend) stands in for GitHub, a fake gh records PR calls
-make gui-test  # GUI backend (terminals, local and remote calls) and a type-check of the frontend
+make gui-test  # GUI backend (terminals, local and remote calls), frontend type-check, and every view rendered in jsdom against a stand-in backend
 make e2e    # the whole chain against real Docker Sandboxes (needs `sbx login`, ssh agent forwarding off)
 ```
 

@@ -206,7 +206,10 @@ func TestFullChain(t *testing.T) {
 			mcpCmd.Process.Kill()
 			mcpCmd.Wait()
 		}
-		e.cmd("rm", "--force", ws).Run()
+		e.cmd("delete", "ws", ws, "--force").Run()
+		// If jm could not delete it (e.g. the test broke the workspace), the
+		// sandbox must still go.
+		exec.Command("sbx", "--no-input", "rm", "--force", sb).Run()
 		exec.Command("sbx", "--no-input", "mcp", "rm", "--force", mcpName).Run()
 		exec.Command("sbx", "--no-input", "secret", "rm", "--force", "mcp:"+mcpName+":token:endpoint").Run()
 		exec.Command("sbx", "--no-input", "secret", "rm", "--force", "mcp:"+mcpName+":token").Run()
