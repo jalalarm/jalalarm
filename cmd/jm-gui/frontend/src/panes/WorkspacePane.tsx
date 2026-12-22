@@ -27,10 +27,9 @@ export function WorkspacePane(props: {
             workspace · {features.length} {features.length === 1 ? 'feature' : 'features'}
             {age(ws.created) ? ` · ${age(ws.created)} old` : ''}
           </div>
-          {features.length ? <div className="sub">To delete this workspace, delete its features first.</div> : null}
         </div>
         <div className="actions">
-          <Btn kind="danger" disabled={features.length > 0} onClick={async () => {
+          <Btn kind="danger" disabled={features.length > 0} title={features.length ? 'Delete its features first' : ''} onClick={async () => {
             if (!await confirmAction(`Delete workspace ${ws.name}?`, 'Delete')) return
             if (await run(() => api.deleteWorkspace(ws.name), 'workspace deleted')) props.onGone()
           }}>Delete</Btn>

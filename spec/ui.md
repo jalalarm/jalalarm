@@ -7,7 +7,7 @@ For macOS and Linux. It does what the CLI does, on the same home.
 - **Left menu:** workspaces come first, each with its features and their sessions. Contexts follow, then requests and settings.
 - **Every page has a breadcrumb** that leads back.
 - **Forms are pages, not popups.** Creating, editing, pushing and diffs each have a page. Only yes/no confirmations may pop up.
-- Results and errors appear as lines in the page.
+- Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays.
 
 ## Forms
 
@@ -30,7 +30,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 
 - **A button that creates or adds something stands on the left, right below the table or list the new item will be in,** also when that is empty. Buttons that act on a table's items, like push and sync for repos, stand in the same row. New window stands after the last tab. Only actions on the page's own object, like Delete, are at the top right.
 - **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
-- **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page); link and unlink contexts. While it has features it can't be deleted, and the page says so.
+- **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page); link and unlink contexts. While it has features it can't be deleted, and the button's tooltip says so.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.

@@ -146,8 +146,8 @@ export default function App() {
         <main className="main">
           <Breadcrumbs crumbs={crumbsOf(sel, n => findFeature(n)?.workspace)} select={select} />
           {snap && error ? <div className="banner error">{error}</div> : null}
-          <NoticeList />
           <Page key={JSON.stringify(sel)}>{page()}</Page>
+          <NoticeList />
         </main>
       </div>
     </NoticeProvider>

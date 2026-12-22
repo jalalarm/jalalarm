@@ -75,7 +75,7 @@ export function SessionPane(props: {
             <button className="tab-x" title={`Close ${w.name}`} onClick={() => closeWindow(w)}>×</button>
           </div>
         ))}
-        <Btn small kind="primary" onClick={props.newWindow}>New window</Btn>
+        <Btn small onClick={props.newWindow}>New window</Btn>
       </div>
 
       {running && !detached ? (

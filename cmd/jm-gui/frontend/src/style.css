@@ -64,7 +64,7 @@ a { color: var(--accent); }
 .small { font-size: 11px; }
 
 /* main */
-.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .main > .banner { margin: 8px 18px 0; }
 .crumbs { flex: none; display: flex; align-items: center; min-height: 37px; padding: 0 18px; border-bottom: 1px solid var(--line); color: var(--dim); white-space: nowrap; overflow: hidden; }
 .crumb { overflow: hidden; text-overflow: ellipsis; }
@@ -158,8 +158,11 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .diff .meta { color: var(--yellow); font-weight: 600; }
 
 /* results and errors, in the page */
-.notices { flex: none; padding: 8px 18px 0; display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow-y: auto; }
-.notice { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; background: var(--notice-bg); border: 1px solid var(--notice-line); padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* messages, over the bottom of the page */
+.notices { position: absolute; z-index: 5; left: 18px; right: 18px; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+@keyframes notice-in { from { opacity: 0; transform: translateY(8px); } }
+.notice { pointer-events: auto; max-width: min(720px, 100%); max-height: 30vh; overflow-y: auto; box-shadow: 0 6px 18px var(--shadow); animation: notice-in .2s; transition: opacity .2s; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; background: var(--notice-bg); border: 1px solid var(--notice-line); padding: 6px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.notice.leaving { opacity: 0; }
 .notice.error { background: var(--notice-error-bg); border-color: var(--notice-error-line); }
 
 /* repo table of a form */

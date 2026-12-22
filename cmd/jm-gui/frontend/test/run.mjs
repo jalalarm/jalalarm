@@ -491,6 +491,21 @@ await check('workspace: request rules', { kind: 'ws', name: 'shop' }, async p =>
   await until('shown', () => p.text('.rules')?.includes('Auto-approve read-onlyteam/**'))
 })
 
+await check('messages: a queue at the bottom that disappears', { kind: 'settings' }, async p => {
+  const shown = () => p.d.querySelectorAll('.notice').length
+  for (let i = 0; i < 6; i++) {
+    await p.type(p.d.querySelector('input[aria-label="Agent name"]'), 'Claude ' + i)
+    await p.click('Save agents')
+  }
+  expect(p.d.querySelector('.main').lastElementChild.className === 'notices', 'not at the end of the page')
+  expect(shown() === 4, 'at once: ' + shown())
+  p.d.querySelector('.notice .x').click()
+  await sleep(50)
+  expect(shown() === 4, 'the next one did not move up: ' + shown())
+  for (let i = 0; i < 130 && shown(); i++) await sleep(100)
+  expect(!shown(), 'still there: ' + shown())
+})
+
 await check('settings: agents', { kind: 'settings' }, async p => {
   const names = () => [...p.d.querySelectorAll('.agent-name')].map(i => i.value).join()
   const save = () => [...p.d.querySelectorAll('button')].find(b => b.textContent === 'Save agents')
@@ -561,8 +576,8 @@ await check('workspace page: features and contexts, no repos', { kind: 'ws', nam
   const m = p.text('.main')
   for (const s of ['2 features', 'feature/login', 'fix/billing', 'org']) has(m, s)
   expect([...p.d.querySelectorAll('.main h3')].map(h => h.textContent).join() === 'Features,Contexts,Request rules', 'sections')
-  expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete').disabled, 'Delete enabled with features')
-  has(m, 'delete its features first')
+  expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete' && b.title === 'Delete its features first').disabled, 'Delete enabled with features')
+  expect(p.d.querySelectorAll('.pane-head .sub').length === 1, 'more than one status line')
 })
 
 await check('delete an empty workspace', { kind: 'ws', name: 'empty' }, async p => {

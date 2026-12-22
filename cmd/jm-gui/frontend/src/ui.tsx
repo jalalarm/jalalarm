@@ -21,7 +21,6 @@ export function NoticeProvider({ children, after }: { children: ReactNode; after
   const notify = useCallback((text: string, error = false) => {
     const id = next.current++
     setList(l => [...l, { id, text, error }])
-    setTimeout(() => dismiss(id), error ? 12000 : 4000)
   }, [])
   const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
     try {
@@ -43,17 +42,33 @@ export function NoticeProvider({ children, after }: { children: ReactNode; after
   )
 }
 
-// NoticeList shows results and errors as lines at the top of the page.
+const MAX_NOTICES = 4 // at once; more wait until one is gone
+const FADE = 200 // ms, as in style.css
+
+// NoticeList shows results and errors for a moment, above the bottom of the page.
 export function NoticeList() {
   const { list, dismiss } = useNotices()
-  if (!list.length) return null
   return (
     <div className="notices" role="status">
-      {list.map(n => (
-        <div key={n.id} className={'notice' + (n.error ? ' error' : '')}>
-          <span>{n.text}</span><button className="x" title="Dismiss" onClick={() => dismiss(n.id)}>×</button>
-        </div>
-      ))}
+      {list.slice(0, MAX_NOTICES).map(n => <NoticeLine key={n.id} notice={n} gone={() => dismiss(n.id)} />)}
+    </div>
+  )
+}
+
+// NoticeLine disappears by itself, but not while the mouse is on it.
+function NoticeLine({ notice: n, gone }: { notice: Notice; gone: () => void }) {
+  const [held, setHeld] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  useEffect(() => {
+    if (held) { setLeaving(false); return }
+    const shown = n.error ? 12000 : 4000
+    const fade = setTimeout(() => setLeaving(true), shown)
+    const end = setTimeout(gone, shown + FADE)
+    return () => { clearTimeout(fade); clearTimeout(end) }
+  }, [held])
+  return (
+    <div className={'notice' + (n.error ? ' error' : '') + (leaving ? ' leaving' : '')} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
+      <span>{n.text}</span><button className="x" title="Dismiss" onClick={gone}>×</button>
     </div>
   )
 }
