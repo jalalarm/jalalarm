@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { savedTheme, setTheme, THEMES } from '../theme'
 import type { Snapshot } from '../types'
 import { Btn, Dot, useNotices } from '../ui'
 
-// SettingsPane is what all workspaces share: the agent tool server, the
-// Claude token and the activity log.
+// SettingsPane is what all workspaces share: the app's colors, the agent tool
+// server, the Claude token and the activity log.
 export function SettingsPane(props: { snap: Snapshot }) {
   const { snap } = props
   const { run } = useNotices()
   const [token, setToken] = useState('')
+  const [theme, choose] = useState(savedTheme)
   return (
     <div className="pane scroll">
       <div className="pane-head">
@@ -17,6 +19,18 @@ export function SettingsPane(props: { snap: Snapshot }) {
           <div className="sub">jm {snap.version} · {snap.os} · <span className="mono">{snap.home}</span></div>
         </div>
       </div>
+      <section>
+        <h3>Appearance</h3>
+        <div className="row" role="radiogroup" aria-label="Appearance">
+          {THEMES.map(t => (
+            <label key={t.value} className="check inline">
+              <input type="radio" name="theme" value={t.value} checked={theme === t.value}
+                onChange={() => { setTheme(t.value); choose(t.value) }} />
+              {t.label}
+            </label>
+          ))}
+        </div>
+      </section>
       <section>
         <h3>Agent tools and approvals</h3>
         <p className="dim">Agents in sandboxes reach jm through this server to ask for repos. Their requests wait under Requests.</p>

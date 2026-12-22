@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { CloseTerminal, ResizeTerminal, WriteTerminal } from '../wailsjs/go/main/App'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 import { errText } from './api'
+import { onTheme, terminalColors } from './theme'
 
 let counter = 0
 
@@ -35,8 +36,9 @@ export function Terminal(props: {
       cursorBlink: true,
       scrollback: 5000,
       macOptionIsMeta: true,
-      theme: { background: '#121417', foreground: '#d8dee9', cursor: '#d8dee9', selectionBackground: '#3b4252' },
+      ...terminalColors(),
     })
+    const offTheme = onTheme(() => { Object.assign(term.options, terminalColors()) })
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(el)
@@ -73,6 +75,7 @@ export function Terminal(props: {
       gone = true
       ro.disconnect()
       input.dispose()
+      offTheme()
       offOut()
       offExit()
       if (open) CloseTerminal(id)

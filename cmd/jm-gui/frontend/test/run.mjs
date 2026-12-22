@@ -22,7 +22,12 @@ async function open(sel, change) {
   })
   const w = dom.window
   w.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }
-  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
+  // The system's colors: dark until systemLight changes them.
+  const media = new w.EventTarget()
+  media.matches = false
+  media.addListener = media.removeListener = () => {}
+  w.matchMedia = () => media
+  const systemLight = on => { media.matches = on; media.dispatchEvent(new w.Event('change')) }
   w.HTMLCanvasElement.prototype.getContext = () => new Proxy({}, { get: (t, k) => k === 'measureText' ? () => ({ width: 8 }) : (k in t ? t[k] : () => ({ data: [] })), set: (t, k, v) => { t[k] = v; return true } })
   w.confirm = () => false // the macOS web view: no dialog, always no
   w.addEventListener('error', e => errors.push('error: ' + (e.error?.stack || e.message)))
@@ -60,7 +65,7 @@ async function open(sel, change) {
     b.dispatchEvent(new w.MouseEvent('click', { bubbles: true }))
     await sleep(300)
   }
-  return { w, d, errors, calls, text, click, answer, type, close: () => w.close() }
+  return { w, d, errors, calls, text, click, answer, type, systemLight, close: () => w.close() }
 }
 
 async function check(name, sel, fn, change) {
@@ -455,6 +460,7 @@ await check('workspace page: features and contexts, no repos', { kind: 'ws', nam
   for (const s of ['2 features', 'feature/login', 'fix/billing', 'org']) has(m, s)
   expect([...p.d.querySelectorAll('.main h3')].map(h => h.textContent).join() === 'Features,Contexts', 'sections')
   expect([...p.d.querySelectorAll('.pane-head button')].find(b => b.textContent === 'Delete').disabled, 'Delete enabled with features')
+  has(m, 'delete its features first')
 })
 
 await check('delete an empty workspace', { kind: 'ws', name: 'empty' }, async p => {
@@ -462,6 +468,25 @@ await check('delete an empty workspace', { kind: 'ws', name: 'empty' }, async p 
   await p.answer('Delete')
   expect(p.calls.some(c => c.method === 'DeleteWorkspace' && c.params.name === 'empty'), 'no DeleteWorkspace call')
   expect(p.text('.crumbs') === 'Workspaces', 'still on ' + p.text('.crumbs'))
+})
+
+await check('settings: light, dark or system colors', { kind: 'settings' }, async p => {
+  const shown = () => p.d.documentElement.dataset.theme
+  const radio = v => p.d.querySelector(`input[name=theme][value=${v}]`)
+  const saved = () => p.w.localStorage.getItem('jm.theme')
+  expect(radio('system').checked && shown() === 'dark', 'at first: ' + shown())
+  p.systemLight(true)
+  expect(shown() === 'light', 'does not follow the system')
+  radio('dark').click()
+  await sleep(50)
+  expect(radio('dark').checked && shown() === 'dark' && saved() === 'dark', 'dark: ' + shown() + ' ' + saved())
+  radio('light').click()
+  await sleep(50)
+  p.systemLight(false)
+  expect(radio('light').checked && shown() === 'light' && saved() === 'light', 'light: ' + shown() + ' ' + saved())
+  radio('system').click()
+  await sleep(50)
+  expect(shown() === 'dark' && saved() === 'system', 'system: ' + shown() + ' ' + saved())
 })
 
 await check('feature: sync', { kind: 'feature', name: 'feature/login' }, async p => {
