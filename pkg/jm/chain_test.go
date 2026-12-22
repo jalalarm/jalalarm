@@ -401,11 +401,13 @@ func TestSbxEngine(t *testing.T) {
 	}
 }
 
-// sessEngine records sandbox commands and pretends session "main" exists.
+// sessEngine records sandbox commands and simulates tmux sessions and
+// windows. A command named "false" exits at once.
 type sessEngine struct {
 	*fakeEngine
 	mu    sync.Mutex
 	calls []string
+	tmux  map[string]map[string]bool // session -> live windows
 }
 
 func (s *sessEngine) Output(_ context.Context, _ string, o ExecOpts, argv ...string) (string, error) {
@@ -415,19 +417,79 @@ func (s *sessEngine) Output(_ context.Context, _ string, o ExecOpts, argv ...str
 		line += " <stdin:" + strings.TrimSpace(string(b)) + ">"
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.calls = append(s.calls, line)
-	s.mu.Unlock()
-	if strings.HasPrefix(line, "tmux has-session") && !strings.Contains(line, "=main") {
-		return "", errors.New("no session")
+	if s.tmux == nil {
+		s.tmux = map[string]map[string]bool{}
 	}
-	if strings.Contains(line, "list-sessions") {
-		return "main 2 1\nreview 1 0", nil
+	flag := func(f string) string {
+		for i, a := range argv {
+			if a == "--" {
+				break
+			}
+			if a == f && i+1 < len(argv) {
+				return strings.TrimSuffix(strings.TrimPrefix(argv[i+1], "="), ":")
+			}
+		}
+		return ""
+	}
+	cmd := ""
+	for i, a := range argv {
+		if a == "--" && i+1 < len(argv) {
+			cmd = argv[i+1]
+			break
+		}
+	}
+	switch {
+	case strings.Contains(line, "command -v"):
+		if argv[len(argv)-1] == "nope" {
+			return "", errors.New("not found")
+		}
+	case strings.Contains(line, "has-session"):
+		if s.tmux[flag("-t")] == nil {
+			return "", errors.New("no session")
+		}
+	case strings.Contains(line, "list-windows"):
+		var out []string
+		for sess, wins := range s.tmux {
+			for w := range wins {
+				att := "0"
+				if sess == "main" {
+					att = "1"
+				}
+				out = append(out, sess+" "+w+" "+att)
+			}
+		}
+		return strings.Join(out, "\n"), nil
+	case strings.Contains(line, "new-session") || strings.Contains(line, "new-window"):
+		sess := flag("-s")
+		if sess == "" {
+			sess = flag("-t")
+		}
+		if cmd != "false" {
+			if s.tmux[sess] == nil {
+				s.tmux[sess] = map[string]bool{}
+			}
+			s.tmux[sess][flag("-n")] = true
+		}
+	case strings.Contains(line, "kill-session"):
+		delete(s.tmux, flag("-t"))
 	}
 	return "/usr/bin/tmux", nil
 }
 func (s *sessEngine) Exec(ctx context.Context, n string, o ExecOpts, argv ...string) error {
 	_, err := s.Output(ctx, n, o, argv...)
 	return err
+}
+
+// exit simulates a window's process ending.
+func (s *sessEngine) exit(sess, win string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.tmux[sess], win)
+	if len(s.tmux[sess]) == 0 {
+		delete(s.tmux, sess)
+	}
 }
 
 func TestSessions(t *testing.T) {
@@ -441,21 +503,89 @@ func TestSessions(t *testing.T) {
 	}
 	dir := m.WSDir(w.Slug)
 	se.calls = nil
-	m.Run(ctx, w, "main", []string{"claude", "--resume"}, RunOpts{Detach: true})
-	m.Run(ctx, w, "new", []string{"codex"}, RunOpts{Detach: true, Dir: "api"})
-	m.Attach(ctx, w, "main", "2")
-	m.Terminate(ctx, w, "main")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(m.Run(ctx, w, "main", []string{"claude"}, RunOpts{Detach: true}))
+	must(m.Run(ctx, w, "main", []string{"claude", "--resume", "abc"}, RunOpts{Detach: true}))
+	must(m.Run(ctx, w, "new", []string{"codex"}, RunOpts{Detach: true, Dir: "api"}))
+	must(m.Attach(ctx, w, "main", "2"))
+	rec, _ := m.loadSession(w, "main")
+	if len(rec.Windows) != 2 || rec.Windows[0].Name != "claude" || rec.Windows[1].Name != "claude-2" {
+		t.Fatalf("record: %+v", rec)
+	}
+	id := rec.Windows[0].ClaudeID
+	if len(id) != 36 || rec.Windows[1].ClaudeID != "abc" {
+		t.Fatalf("claude ids: %q %q", id, rec.Windows[1].ClaudeID)
+	}
 	calls := strings.Join(se.calls, "\n")
 	for _, s := range []string{
-		"tmux new-window -t =main: -c " + dir + " -- claude --resume",
-		"tmux new-session -d -s new -c " + dir + "/api -- codex",
+		"tmux new-session -d -s main -n claude -c " + dir + " -- claude --session-id " + id,
+		"tmux new-window -t =main: -n claude-2 -c " + dir + " -- claude --resume abc",
+		"tmux new-session -d -s new -n codex -c " + dir + "/api -- codex",
 		"tmux select-window -t =main:2",
 		"tmux attach-session -t =main",
-		"tmux kill-session -t =main",
 	} {
 		if !strings.Contains(calls, s) {
 			t.Errorf("missing %q in\n%s", s, calls)
 		}
+	}
+
+	// Both claude windows exit: main stays listed as exited.
+	se.exit("main", "claude")
+	ss, _ := m.Sessions(ctx, w, true)
+	if len(ss) != 2 || ss[0].Name != "main" || ss[0].Status() != "1/2 running" {
+		t.Errorf("sessions: %+v", ss)
+	}
+	se.exit("main", "claude-2")
+	ss, _ = m.Sessions(ctx, w, true)
+	if ss[0].Status() != "exited" || ss[0].Windows != 2 {
+		t.Errorf("exited: %+v", ss[0])
+	}
+	if err := m.Attach(ctx, w, "main", ""); err == nil || !strings.Contains(err.Error(), "jm resume main") {
+		t.Errorf("attach exited: %v", err)
+	}
+	// A stopped sandbox is not touched; its sessions are exited.
+	n := len(se.calls)
+	if ss, _ := m.Sessions(ctx, w, false); len(ss) != 2 || ss[1].Status() != "exited" || len(se.calls) != n {
+		t.Errorf("offline: %+v", ss)
+	}
+
+	// Resume reopens each conversation by id, with the token on stdin.
+	const tok = "sk-ant-oat01-TESTTOKEN"
+	must(m.SetClaudeToken(tok))
+	se.calls = nil
+	must(m.Resume(ctx, w, "main", true))
+	calls = strings.Join(se.calls, "\n")
+	for _, s := range []string{
+		"-n claude -c " + dir + " -- claude --resume " + id + " <stdin:" + tok + ">",
+		"new-window -t =main: -n claude-2 -c " + dir + " -- claude --resume abc <stdin:" + tok + ">",
+	} {
+		if !strings.Contains(calls, s) {
+			t.Errorf("resume: missing %q in\n%s", s, calls)
+		}
+	}
+	if ss, _ := m.Sessions(ctx, w, true); ss[0].Status() != "running" {
+		t.Errorf("after resume: %+v", ss[0])
+	}
+	se.calls = nil
+	must(m.Resume(ctx, w, "main", true)) // nothing to restart
+	if strings.Contains(strings.Join(se.calls, "\n"), "new-") {
+		t.Errorf("resume restarted a running window: %v", se.calls)
+	}
+
+	// Errors.
+	if err := m.Run(ctx, w, "x", []string{"nope"}, RunOpts{Detach: true}); err == nil || !strings.Contains(err.Error(), "command not found") {
+		t.Errorf("missing command: %v", err)
+	}
+	if err := m.Run(ctx, w, "quick", []string{"false"}, RunOpts{Detach: true}); err == nil || !strings.Contains(err.Error(), "exited right away") {
+		t.Errorf("quick exit: %v", err)
+	}
+	if r, _ := m.loadSession(w, "quick"); r != nil {
+		t.Error("a window that never ran was recorded")
 	}
 	if err := m.Run(ctx, w, "x", []string{"sh"}, RunOpts{Dir: "../../etc"}); err == nil {
 		t.Error("--dir escaping the workspace accepted")
@@ -463,14 +593,33 @@ func TestSessions(t *testing.T) {
 	if err := m.Run(ctx, w, "bad name", []string{"sh"}, RunOpts{}); err == nil {
 		t.Error("bad session name accepted")
 	}
+	if err := m.Resume(ctx, w, "ghost", true); err == nil {
+		t.Error("resume of missing session")
+	}
+
+	// delete session forgets it, running or exited.
+	must(m.Terminate(ctx, w, "main"))
+	se.exit("new", "codex")
+	must(m.Terminate(ctx, w, "new"))
+	if ss, _ := m.Sessions(ctx, w, true); len(ss) != 0 {
+		t.Errorf("after delete: %+v", ss)
+	}
 	if err := m.Terminate(ctx, w, "ghost"); err == nil {
 		t.Error("terminate of missing session")
 	}
-	ss, _ := m.Sessions(ctx, w)
-	if len(ss) != 2 || ss[0].Windows != 2 || !ss[0].Attached {
-		t.Errorf("sessions: %+v", ss)
-	}
+	m.RemoveClaudeToken()
+}
 
+func TestClaudeToken(t *testing.T) {
+	ctx := context.Background()
+	m, fe := newTestManager(t)
+	se := &sessEngine{fakeEngine: fe}
+	m.Engine = se
+	w, err := m.New(ctx, NewOpts{Name: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := m.WSDir(w.Slug)
 	// Claude gets the setup-token through stdin, never in an argument.
 	if err := m.SetClaudeToken("sk-ant-api03-not-a-setup-token"); err == nil {
 		t.Error("API key accepted as setup-token")
@@ -483,8 +632,8 @@ func TestSessions(t *testing.T) {
 		t.Errorf("token file mode %v", st.Mode().Perm())
 	}
 	se.calls = nil
-	m.Run(ctx, w, "main", []string{"claude", "--resume"}, RunOpts{Detach: true})
 	m.Run(ctx, w, "main", []string{"bash"}, RunOpts{Detach: true})
+	m.Run(ctx, w, "main", []string{"claude", "--resume"}, RunOpts{Detach: true})
 	var claudeCall, bashCall string
 	for _, c := range se.calls {
 		if strings.Contains(c, "-- claude") {
@@ -494,7 +643,7 @@ func TestSessions(t *testing.T) {
 			bashCall = c
 		}
 	}
-	want := `sh -c IFS= read -r t; sub=$1; shift; exec tmux "$sub" -e "CLAUDE_CODE_OAUTH_TOKEN=$t" "$@" sh new-window -t =main: -c ` + dir + " -- claude --resume <stdin:" + tok + ">"
+	want := `sh -c IFS= read -r t; sub=$1; shift; exec tmux "$sub" -e "CLAUDE_CODE_OAUTH_TOKEN=$t" "$@" sh new-window -t =main: -n claude -c ` + dir + " -- claude --resume <stdin:" + tok + ">"
 	if claudeCall != want {
 		t.Errorf("claude run:\n got %s\nwant %s", claudeCall, want)
 	}

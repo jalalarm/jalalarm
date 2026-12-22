@@ -2,20 +2,117 @@ package jm
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Sessions are tmux sessions inside the sandbox; each process is a window.
 // The sandbox keeps them alive after jm exits or the terminal closes.
+//
+// jm also keeps a record of every window it started, on the host (outside
+// the sandbox): a session whose processes have exited, or whose sandbox was
+// stopped, stays listed as exited and can be resumed. Claude windows start
+// with a known --session-id, so resume reopens that exact conversation.
 
-// SessionInfo describes one tmux session.
+// SessionInfo describes one session.
 type SessionInfo struct {
 	Name     string
-	Windows  int
+	Windows  int // windows jm knows about, running or not
+	Running  int // windows whose process is running
 	Attached bool
+}
+
+// Status is running, exited, or "1/2 running".
+func (s SessionInfo) Status() string {
+	switch {
+	case s.Running == 0:
+		return "exited"
+	case s.Running >= s.Windows:
+		return "running"
+	}
+	return fmt.Sprintf("%d/%d running", s.Running, s.Windows)
+}
+
+// SessionRecord is what jm remembers about a session.
+type SessionRecord struct {
+	Name    string         `yaml:"name"`
+	Created time.Time      `yaml:"created"`
+	Windows []WindowRecord `yaml:"windows"`
+}
+
+// WindowRecord is one process of a session.
+type WindowRecord struct {
+	Name     string   `yaml:"name"` // tmux window name, unique in the session
+	Argv     []string `yaml:"argv"`
+	Dir      string   `yaml:"dir"`
+	ClaudeID string   `yaml:"claude_id,omitempty"` // conversation to resume
+}
+
+func (m *Manager) sessionPath(w *Workspace, name string) string {
+	return filepath.Join(m.metaDir(w.Slug), "sessions", name+".yaml")
+}
+
+func (m *Manager) loadSession(w *Workspace, name string) (*SessionRecord, error) {
+	var r SessionRecord
+	if err := readYAML(m.sessionPath(w, name), &r); err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (m *Manager) sessionRecords(w *Workspace) ([]*SessionRecord, error) {
+	ents, err := os.ReadDir(filepath.Join(m.metaDir(w.Slug), "sessions"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var out []*SessionRecord
+	for _, e := range ents {
+		if n, ok := strings.CutSuffix(e.Name(), ".yaml"); ok && validName("session", n) == nil {
+			if r, err := m.loadSession(w, n); err == nil && r != nil {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
+
+// liveState is what tmux has right now: session -> window names, and
+// which sessions have a client attached.
+type liveState struct {
+	windows  map[string]map[string]bool
+	attached map[string]bool
+}
+
+func (m *Manager) live(ctx context.Context, w *Workspace) (liveState, error) {
+	st := liveState{windows: map[string]map[string]bool{}, attached: map[string]bool{}}
+	out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c",
+		`tmux list-windows -a -F '#{session_name} #{window_name} #{session_attached}' 2>/dev/null || true`)
+	if err != nil {
+		return st, err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 {
+			continue
+		}
+		if st.windows[f[0]] == nil {
+			st.windows[f[0]] = map[string]bool{}
+		}
+		st.windows[f[0]][f[1]] = true
+		if n, _ := strconv.Atoi(f[2]); n > 0 {
+			st.attached[f[0]] = true
+		}
+	}
+	return st, nil
 }
 
 func (m *Manager) ensureTmux(ctx context.Context, w *Workspace) error {
@@ -51,9 +148,6 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 	if len(argv) == 0 {
 		return fmt.Errorf("no command: jm run %s -w %s -- claude", session, w.Name)
 	}
-	if err := m.ensureTmux(ctx, w); err != nil {
-		return err
-	}
 	dir := m.WSDir(w.Slug)
 	if o.Dir != "" {
 		if strings.Contains(o.Dir, "..") || strings.HasPrefix(o.Dir, "/") {
@@ -61,22 +155,118 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 		}
 		dir += "/" + o.Dir
 	}
-	// A missing command would end a new session at once; say so up front.
+	if err := m.ensureTmux(ctx, w); err != nil {
+		return err
+	}
+	// A missing command would end its window at once; say so up front.
 	if !strings.Contains(argv[0], "/") || strings.HasPrefix(argv[0], "/") {
 		if _, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c", `command -v -- "$1"`, "sh", argv[0]); err != nil {
 			return fmt.Errorf("%s: command not found in the sandbox", argv[0])
 		}
 	}
-	existed := m.hasSession(ctx, w, session)
-	var tmux []string
-	if existed {
-		tmux = []string{"tmux", "new-window", "-t", "=" + session + ":", "-c", dir}
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return err
+	}
+	rec, err := m.loadSession(w, session)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if rec == nil {
+		rec = &SessionRecord{Name: session, Created: time.Now().UTC()}
+	}
+	st, err := m.live(ctx, w)
+	if err != nil {
+		unlock()
+		return err
+	}
+	win := WindowRecord{Name: windowName(rec, st.windows[session], argv[0]), Argv: argv, Dir: dir}
+	if isClaude(argv) {
+		win.ClaudeID = claudeSessionID(argv)
+	}
+	if err := m.startWindow(ctx, w, session, win, launchArgv(win, false)); err != nil {
+		unlock()
+		return err
+	}
+	rec.Windows = append(rec.Windows, win)
+	err = writeYAML(m.sessionPath(w, session), rec)
+	unlock()
+	if err != nil {
+		return err
+	}
+	if o.Detach {
+		return nil
+	}
+	return m.Attach(ctx, w, session, "")
+}
+
+// Resume restarts the windows of a session whose processes have exited
+// (or whose sandbox was stopped), then attaches. Claude windows reopen
+// their conversation with --resume.
+func (m *Manager) Resume(ctx context.Context, w *Workspace, session string, detach bool) error {
+	if err := validName("session", session); err != nil {
+		return err
+	}
+	if err := m.ensureTmux(ctx, w); err != nil {
+		return err
+	}
+	unlock, err := m.Home.Lock("ws:" + w.Slug)
+	if err != nil {
+		return err
+	}
+	rec, err := m.loadSession(w, session)
+	if err != nil {
+		unlock()
+		return err
+	}
+	st, err := m.live(ctx, w)
+	if err != nil {
+		unlock()
+		return err
+	}
+	if rec == nil && st.windows[session] == nil {
+		unlock()
+		return fmt.Errorf("no session %q in %s (list them: jm get session -w %s)", session, w.Name, w.Name)
+	}
+	n := 0
+	if rec != nil {
+		for _, win := range rec.Windows {
+			if st.windows[session][win.Name] {
+				continue
+			}
+			if err := m.startWindow(ctx, w, session, win, launchArgv(win, true)); err != nil {
+				unlock()
+				return fmt.Errorf("resume %s: %w", win.Name, err)
+			}
+			st.windows[session] = map[string]bool{win.Name: true}
+			n++
+		}
+	}
+	unlock()
+	if n == 0 {
+		m.logf("session %s is already running", session)
 	} else {
-		tmux = []string{"tmux", "new-session", "-d", "-s", session, "-c", dir}
+		m.logf("resumed %d window(s) of session %s", n, session)
+	}
+	if detach {
+		return nil
+	}
+	return m.Attach(ctx, w, session, "")
+}
+
+// startWindow opens one window running argv: a new session if there is
+// none, else a new window in it. Claude gets the setup-token over stdin.
+func (m *Manager) startWindow(ctx context.Context, w *Workspace, session string, win WindowRecord, argv []string) error {
+	var tmux []string
+	if m.hasSession(ctx, w, session) {
+		tmux = []string{"tmux", "new-window", "-t", "=" + session + ":", "-n", win.Name, "-c", win.Dir}
+	} else {
+		tmux = []string{"tmux", "new-session", "-d", "-s", session, "-n", win.Name, "-c", win.Dir}
 	}
 	opts := ExecOpts{}
 	args := append(append(tmux, "--"), argv...)
-	if filepath.Base(argv[0]) == "claude" {
+	if isClaude(argv) {
 		tok, err := m.ClaudeToken()
 		if err != nil {
 			return err
@@ -94,18 +284,117 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 	if _, err := m.Engine.Output(ctx, w.Sandbox, opts, args...); err != nil {
 		return err
 	}
-	if !existed && !m.hasSession(ctx, w, session) {
-		return fmt.Errorf("%s exited right away, so session %q ended (try it in a shell: jm run sh -w %s -- bash)", argv[0], session, w.Name)
+	st, err := m.live(ctx, w)
+	if err != nil {
+		return err
 	}
-	if o.Detach {
-		return nil
+	if !st.windows[session][win.Name] {
+		return fmt.Errorf("%s exited right away (try it in a shell first: jm run sh -w %s -- bash)", argv[0], w.Name)
 	}
-	return m.Attach(ctx, w, session, "")
+	return nil
+}
+
+func isClaude(argv []string) bool { return len(argv) > 0 && filepath.Base(argv[0]) == "claude" }
+
+// claudeSessionID picks the conversation id of a claude window: the one
+// given with --session-id or --resume <id>, else a new one. With
+// --continue or a bare --resume (picker) the id is not known: "".
+func claudeSessionID(argv []string) string {
+	for i, a := range argv[1:] {
+		next := ""
+		if i+2 < len(argv) {
+			next = argv[i+2]
+		}
+		switch {
+		case a == "--session-id" && next != "":
+			return next
+		case strings.HasPrefix(a, "--session-id="):
+			return strings.TrimPrefix(a, "--session-id=")
+		case (a == "--resume" || a == "-r") && next != "" && !strings.HasPrefix(next, "-"):
+			return next
+		case strings.HasPrefix(a, "--resume="):
+			return strings.TrimPrefix(a, "--resume=")
+		case a == "--resume" || a == "-r" || a == "--continue" || a == "-c":
+			return ""
+		}
+	}
+	return newUUID()
+}
+
+// launchArgv is the command for a window: at first start a claude window
+// gets --session-id (unless the user picked a conversation); on resume it
+// gets --resume <id> instead of whatever selected the conversation before.
+func launchArgv(win WindowRecord, resume bool) []string {
+	if !isClaude(win.Argv) || win.ClaudeID == "" {
+		return win.Argv
+	}
+	rest := stripConversationFlags(win.Argv[1:])
+	if resume {
+		return append([]string{win.Argv[0], "--resume", win.ClaudeID}, rest...)
+	}
+	if len(rest) != len(win.Argv[1:]) {
+		return win.Argv // the user chose the conversation; keep their flags
+	}
+	return append([]string{win.Argv[0], "--session-id", win.ClaudeID}, rest...)
+}
+
+func stripConversationFlags(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--session-id", (a == "--resume" || a == "-r") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-"):
+			i++
+		case strings.HasPrefix(a, "--session-id="), strings.HasPrefix(a, "--resume="),
+			a == "--resume", a == "-r", a == "--continue", a == "-c":
+		default:
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// windowName is a tmux window name from the command, unique in the session.
+func windowName(rec *SessionRecord, live map[string]bool, cmd string) string {
+	base := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, filepath.Base(cmd))
+	if base == "" {
+		base = "w"
+	}
+	taken := map[string]bool{}
+	for _, win := range rec.Windows {
+		taken[win.Name] = true
+	}
+	for n := range live {
+		taken[n] = true
+	}
+	name := base
+	for i := 2; taken[name]; i++ {
+		name = fmt.Sprintf("%s-%d", base, i)
+	}
+	return name
+}
+
+func newUUID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
 // Attach connects the terminal to a session (optionally to one window).
 func (m *Manager) Attach(ctx context.Context, w *Workspace, session, window string) error {
 	if !m.hasSession(ctx, w, session) {
+		if rec, _ := m.loadSession(w, session); rec != nil {
+			return fmt.Errorf("session %q has exited; resume it: jm resume %s -w %s", session, session, w.Name)
+		}
 		return fmt.Errorf("no session %q in %s (list them: jm get session -w %s)", session, w.Name, w.Name)
 	}
 	if window != "" {
@@ -119,32 +408,63 @@ func (m *Manager) Attach(ctx context.Context, w *Workspace, session, window stri
 	return m.Engine.Exec(ctx, w.Sandbox, ExecOpts{Interactive: true}, "tmux", "attach-session", "-t", "="+session)
 }
 
-// Terminate kills a session and all its processes.
+// Terminate stops a session's processes and forgets it.
 func (m *Manager) Terminate(ctx context.Context, w *Workspace, session string) error {
-	if !m.hasSession(ctx, w, session) {
+	if err := validName("session", session); err != nil {
+		return err
+	}
+	rec, _ := m.loadSession(w, session)
+	running := m.hasSession(ctx, w, session)
+	if rec == nil && !running {
 		return fmt.Errorf("no session %q in %s (list them: jm get session -w %s)", session, w.Name, w.Name)
 	}
-	_, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "tmux", "kill-session", "-t", "="+session)
-	return err
+	if running {
+		if _, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "tmux", "kill-session", "-t", "="+session); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(m.sessionPath(w, session)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
-// Sessions lists the tmux sessions in the sandbox.
-func (m *Manager) Sessions(ctx context.Context, w *Workspace) ([]SessionInfo, error) {
-	out, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c",
-		`tmux list-sessions -F '#{session_name} #{session_windows} #{session_attached}' 2>/dev/null || true`)
+// Sessions lists sessions: the recorded ones (running or exited) plus any
+// other tmux session. With sandboxRunning false it does not touch the
+// sandbox (exec would start it) and every session counts as exited.
+func (m *Manager) Sessions(ctx context.Context, w *Workspace, sandboxRunning bool) ([]SessionInfo, error) {
+	recs, err := m.sessionRecords(w)
 	if err != nil {
 		return nil, err
 	}
-	var res []SessionInfo
-	for _, line := range strings.Split(out, "\n") {
-		f := strings.Fields(line)
-		if len(f) != 3 {
-			continue
+	st := liveState{}
+	if sandboxRunning {
+		if st, err = m.live(ctx, w); err != nil {
+			return nil, err
 		}
-		n, _ := strconv.Atoi(f[1])
-		a, _ := strconv.Atoi(f[2])
-		res = append(res, SessionInfo{Name: f[0], Windows: n, Attached: a > 0})
 	}
+	var res []SessionInfo
+	seen := map[string]bool{}
+	for _, r := range recs {
+		seen[r.Name] = true
+		info := SessionInfo{Name: r.Name, Attached: st.attached[r.Name]}
+		names := map[string]bool{}
+		for _, win := range r.Windows {
+			names[win.Name] = true
+		}
+		for n := range st.windows[r.Name] {
+			names[n] = true
+		}
+		info.Windows = len(names)
+		info.Running = len(st.windows[r.Name])
+		res = append(res, info)
+	}
+	for name, wins := range st.windows {
+		if !seen[name] {
+			res = append(res, SessionInfo{Name: name, Windows: len(wins), Running: len(wins), Attached: st.attached[name]})
+		}
+	}
+	sort.Slice(res, func(i, j int) bool { return res[i].Name < res[j].Name })
 	return res, nil
 }
 

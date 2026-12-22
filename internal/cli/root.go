@@ -70,6 +70,7 @@ which workspace it works on.
   jm link ctx org -w feature/1              link a context (unlink to remove)
   jm run main -w feature/1 -- claude        start claude in session main
   jm attach main -w feature/1               attach to a session (leave: Ctrl-b d)
+  jm resume main -w feature/1               restart exited windows; claude reopens its conversation
   jm delete ws|ctx|session|repo <name>      remove things
   jm diff | push | sync -w feature/1        git work across the workspace's repos
   jm mcp                                    agent tools + approval of repo requests`
@@ -95,7 +96,7 @@ func Main(args []string) int {
 
 	root.AddCommand(
 		a.cmdCreate(), a.cmdSet(), a.cmdGet(), a.cmdDescribe(), a.cmdDelete(), a.cmdAdd(),
-		a.cmdLink(), a.cmdUnlink(), a.cmdRun(), a.cmdAttach(),
+		a.cmdLink(), a.cmdUnlink(), a.cmdRun(), a.cmdResume(), a.cmdAttach(),
 		a.cmdDiff(), a.cmdPush(), a.cmdSync(),
 		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(),
 	)

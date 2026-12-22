@@ -383,13 +383,10 @@ func (a *app) getSessions() *cobra.Command {
 			}
 			states := sandboxStates(cmd, m)
 			tw := newTable()
-			row(tw, "WORKSPACE", "SESSION", "WINDOWS", "ATTACHED")
+			row(tw, "WORKSPACE", "SESSION", "STATUS", "WINDOWS", "ATTACHED")
 			n := 0
 			for _, w := range all {
-				if sandboxState(states, w) != jm.StateRunning {
-					continue // a stopped sandbox has no sessions
-				}
-				ss, err := m.Sessions(cmd.Context(), w)
+				ss, err := m.Sessions(cmd.Context(), w, sandboxState(states, w) == jm.StateRunning)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "warning: %s: %s\n", w.Name, firstLine(err))
 					continue
@@ -399,7 +396,7 @@ func (a *app) getSessions() *cobra.Command {
 					if s.Attached {
 						att = "yes"
 					}
-					row(tw, w.Name, s.Name, fmt.Sprint(s.Windows), att)
+					row(tw, w.Name, s.Name, s.Status(), fmt.Sprint(s.Windows), att)
 					n++
 				}
 			}
@@ -643,7 +640,7 @@ func (a *app) deleteSession() *cobra.Command {
 	return &cobra.Command{
 		Use:     "session <name>... -w <ws>",
 		Aliases: sessionAliases,
-		Short:   "Stop sessions and every process in them",
+		Short:   "Stop sessions and forget them (they can no longer be resumed)",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			m, w, err := a.loadWS()
@@ -808,6 +805,29 @@ The session is created if it does not exist; running again adds another window.`
 	}
 	c.Flags().BoolVarP(&o.Detach, "detach", "d", false, "start without attaching")
 	c.Flags().StringVar(&o.Dir, "dir", "", "start in this folder of the workspace (e.g. a repo)")
+	return c
+}
+
+func (a *app) cmdResume() *cobra.Command {
+	var detach bool
+	c := &cobra.Command{
+		Use:   "resume <session> -w <ws>",
+		Short: "Restart the exited windows of a session (Claude reopens its conversation), then attach",
+		Long: `Restart the windows of a session whose processes have exited, or whose sandbox
+was stopped, then attach. Claude windows reopen their own conversation
+(claude --resume <id>); other commands run again as they were started.`,
+		Example: `  jm resume main -w feature/1
+  jm resume main -w feature/1 -d`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, w, err := a.loadWS()
+			if err != nil {
+				return err
+			}
+			return m.Resume(cmd.Context(), w, args[0], detach)
+		},
+	}
+	c.Flags().BoolVarP(&detach, "detach", "d", false, "restart without attaching")
 	return c
 }
 
@@ -1005,16 +1025,17 @@ func portList(w *jm.Workspace) string {
 }
 
 func sessionList(cmd *cobra.Command, m *jm.Manager, w *jm.Workspace, state string) string {
-	if state != jm.StateRunning {
-		return "-"
-	}
-	ss, err := m.Sessions(cmd.Context(), w)
+	ss, err := m.Sessions(cmd.Context(), w, state == jm.StateRunning)
 	if err != nil || len(ss) == 0 {
 		return "-"
 	}
 	var parts []string
 	for _, s := range ss {
-		parts = append(parts, fmt.Sprintf("%s(%d)", s.Name, s.Windows))
+		if s.Running == 0 {
+			parts = append(parts, s.Name+"(exited)")
+		} else {
+			parts = append(parts, fmt.Sprintf("%s(%d)", s.Name, s.Running))
+		}
 	}
 	return strings.Join(parts, " ")
 }

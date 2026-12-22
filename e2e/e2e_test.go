@@ -224,8 +224,8 @@ func TestFullChain(t *testing.T) {
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "601")
 	mustContain(t, "get ws", e.jm("get", "ws"), ws, "running", "agent(2)")
 	mustContain(t, "typo", e.jmFail("run", "typo", "-w", ws, "--", "caude"), "caude: command not found in the sandbox")
-	mustContain(t, "quick exit", e.jmFail("run", "quick", "-w", ws, "--", "false"), "exited right away", `session "quick" ended`)
-	mustRow(t, e.jm("get", "session"), ws, "agent", "2", "no") // no -w: all workspaces
+	mustContain(t, "quick exit", e.jmFail("run", "quick", "-w", ws, "--", "false"), "false exited right away")
+	mustRow(t, e.jm("get", "session"), ws, "agent", "running", "2", "no") // no -w: all workspaces
 	mustContain(t, "describe ws", e.jm("describe", "ws", ws), "folder", "agent(2)", "api")
 
 	// --- jm mcp with answers from a pipe
@@ -319,7 +319,7 @@ echo wip > api/wip.txt`, wsDir)
 	if err := os.WriteFile(filepath.Join(home, "run", "claude-oauth-token"), []byte(tok+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	inside(t, sb, `mkdir -p /tmp/fake && printf '#!/bin/sh\nsleep 600\n' > /tmp/fake/claude && chmod +x /tmp/fake/claude`)
+	inside(t, sb, `mkdir -p /tmp/fake && printf '#!/bin/sh\necho "$*" >> /tmp/fake/args\nsleep 600\n' > /tmp/fake/claude && chmod +x /tmp/fake/claude`)
 	e.jm("run", "cl", "-w", ws, "-d", "--", "/tmp/fake/claude")
 	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
 	mustContain(t, "claude token env", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
@@ -327,7 +327,26 @@ echo wip > api/wip.txt`, wsDir)
 	if strings.TrimSpace(got) != "0" {
 		t.Fatalf("token leaked into a non-claude window: %s", got)
 	}
+
+	// --- resume: claude started with a known conversation id; after it
+	// exits the session stays listed, and resume reopens that conversation.
+	args := strings.Fields(inside(t, sb, `cat /tmp/fake/args`))
+	if len(args) != 2 || args[0] != "--session-id" || len(args[1]) != 36 {
+		t.Fatalf("claude args: %v", args)
+	}
+	id := args[1]
+	inside(t, sb, `tmux kill-window -t =cl:claude`)
+	mustRow(t, e.jm("get", "session", "-w", ws), ws, "cl", "exited", "1")
+	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-w", ws), "jm resume cl -w "+ws)
+	e.jm("resume", "cl", "-w", ws, "-d")
+	mustContain(t, "resumed args", inside(t, sb, `tail -1 /tmp/fake/args`), "--resume "+id)
+	mustRow(t, e.jm("get", "session", "-w", ws), ws, "cl", "running", "1")
+	got = inside(t, sb, `pid=$(tmux list-panes -t =cl -F '#{pane_pid}'); tr '\0' '\n' < /proc/$pid/environ | grep '^CLAUDE_CODE_OAUTH_TOKEN=' || echo missing`)
+	mustContain(t, "token after resume", got, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
 	e.jm("delete", "session", "cl", "-w", ws)
+	if strings.Contains(e.jm("get", "session", "-w", ws), " cl ") {
+		t.Fatal("deleted session still listed")
+	}
 
 	// --- sessions end, workspace goes away
 	e.jm("delete", "session", "agent", "-w", ws)

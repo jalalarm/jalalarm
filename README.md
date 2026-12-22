@@ -37,9 +37,10 @@ Sessions and repos live inside a workspace, named with `-w`. There are no defaul
 | `jm link ctx <name> -w <ws>` / `jm unlink ctx <name> -w <ws>` | link or unlink a context |
 | `jm run <session> -w <ws> [-d] [--dir repo] -- <cmd>` | start a process as a new window of a session |
 | `jm attach <session> -w <ws> [--window n]` | attach to a session |
+| `jm resume <session> -w <ws> [-d]` | restart exited windows; claude reopens its own conversation |
 | `jm delete ws <name> [--force]` | delete a workspace (refuses unsaved work) |
 | `jm delete ctx <name>` | delete a context (refused while a workspace links it) |
-| `jm delete session <name> -w <ws>` / `jm delete repo <name> -w <ws>` | stop a session / remove a repo |
+| `jm delete session <name> -w <ws>` / `jm delete repo <name> -w <ws>` | stop and forget a session / remove a repo |
 | `jm diff -w <ws>` | diff across all repos |
 | `jm push -w <ws> [repo...] [--pr] [--upstream]` | push branch `<ws>` back to each repo's source, all or nothing |
 | `jm sync -w <ws> [repo...]` | refresh `origin/*` inside the sandbox |
@@ -61,6 +62,13 @@ jm link ctx org -w test1               # for a workspace created without it
 - **Auto-approve for local repos:** rules match the folder name, e.g. `--auto-approve 'web'`.
 - **Push:** pushing sends the branch back into your local checkout.
 - **Refused:** paths inside the jm home, and symlinked folders inside a root.
+
+## Sessions
+
+A session is a tmux session in the sandbox; each `jm run` adds a window. jm also records every window on the host (`ws-meta/<ws>/sessions/`), so a session whose processes exited, or whose sandbox stopped, stays listed as `exited` in `jm get session`.
+
+- **Claude windows** start with `--session-id <uuid>`, so `jm resume` reopens that exact conversation with `claude --resume <uuid>`. Other commands run again as they were started.
+- **If you start a different conversation inside claude** (e.g. `/clear`), resume still opens the original id; pick another with `jm run main -w <ws> -- claude --resume`.
 
 ## Layout
 
