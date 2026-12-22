@@ -372,7 +372,11 @@ echo wip > api/wip.txt`, wsDir)
 		t.Fatalf("claude args: %v", args)
 	}
 	id := args[1]
+	// Nothing was said yet: claude has no conversation to resume.
 	inside(t, sb, `tmux kill-window -t =cl:claude`)
+	e.jm("resume", "cl", "-f", ft, "-d")
+	mustContain(t, "resumed without a conversation", inside(t, sb, `tail -1 /tmp/fake/args`), "--session-id "+id+" --dangerously-skip-permissions")
+	inside(t, sb, `mkdir -p ~/.claude/projects/p && touch ~/.claude/projects/p/"$1".jsonl; tmux kill-window -t =cl:claude`, id)
 	mustRow(t, e.jm("get", "session", "-f", ft), "cl", "0/1", "exited", "no")
 	mustContain(t, "attach exited", e.jmFail("attach", "cl", "-f", ft), "jm resume cl -f "+ft)
 	e.jm("resume", "cl", "-f", ft, "-d")
@@ -421,6 +425,18 @@ echo wip > api/wip.txt`, wsDir)
 	mustRow(t, e.jm("get", "sandbox", "-f", ft2), sb2, ft2, "shop", "running", "claude", "mine")
 	mustContain(t, "marker of the image", inside(t, sb2, `cat "$HOME/marker"; command -v claude`), "from-image", "claude")
 	e.jm("delete", "feature", ft2)
+
+	// --- resume restarts only the exited windows, each once
+	for _, n := range []string{"700", "701", "702"} {
+		e.jm("run", "multi", "-f", ft, "-d", "--", "sleep", n)
+	}
+	inside(t, sb, `tmux kill-window -t =multi:sleep-2; tmux kill-window -t =multi:sleep-3`)
+	e.jm("resume", "multi", "-f", ft, "-d")
+	got = inside(t, sb, `tmux list-windows -t =multi -F '#{window_name}' | sort | tr '\n' ' '`)
+	if strings.TrimSpace(got) != "sleep sleep-2 sleep-3" {
+		t.Fatalf("windows after resume: %s", got)
+	}
+	e.jm("delete", "session", "multi", "-f", ft)
 
 	// --- sessions end, feature and workspace go away
 	e.jm("delete", "session", "agent", "-f", ft)

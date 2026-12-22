@@ -139,7 +139,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 
 - **Claude does not ask before it acts,** because it runs in a sandbox: its command is `claude --dangerously-skip-permissions`. Change it, or add other agents, under **Settings → Agents** in the app (`agents` in `home.yaml`). `jm run` gives a plain `claude` the same permission option; to be asked once, use `claude --permission-mode manual`.
 - **A sandbox has only the agent its feature was created with** (`--agent`, or the agent picked in the app).
-- **Claude windows** start with `--session-id <uuid>`, so `jm resume` reopens that exact conversation with `claude --resume <uuid>`. Other commands run again as they were started.
+- **Claude windows** start with `--session-id <uuid>`, so `jm resume` reopens that exact conversation with `claude --resume <uuid>`. If nothing was said in it yet, claude starts afresh. Other commands run again as they were started.
 - **If you start a different conversation inside claude** (e.g. `/clear`), resume still opens the original id; pick another with `jm run main -f <feature> -- claude --resume`.
 
 ## Layout

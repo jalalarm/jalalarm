@@ -225,7 +225,8 @@ func (m *Manager) Run(ctx context.Context, ft *Feature, session string, argv []s
 
 // Resume is for closed sessions: it restarts the windows whose processes
 // have exited (or whose sandbox was stopped), then attaches. Claude
-// windows reopen their conversation with --resume. A session with nothing
+// windows reopen their conversation with --resume, or start a new one if
+// nothing was said yet. A session with nothing
 // to restart is an error: attach to it instead.
 func (m *Manager) Resume(ctx context.Context, ft *Feature, session string, detach bool) error {
 	if err := validName("session", session); err != nil {
@@ -262,11 +263,14 @@ func (m *Manager) Resume(ctx context.Context, ft *Feature, session string, detac
 			if st.windows[session][win.Name] {
 				continue
 			}
-			if err := m.startWindow(ctx, ft, session, win, launchArgv(win, true, perms)); err != nil {
+			if err := m.startWindow(ctx, ft, session, win, launchArgv(win, m.hasConversation(ctx, ft, win), perms)); err != nil {
 				unlock()
 				return fmt.Errorf("resume %s: %w", win.Name, err)
 			}
-			st.windows[session] = map[string]bool{win.Name: true}
+			if st.windows[session] == nil {
+				st.windows[session] = map[string]bool{}
+			}
+			st.windows[session][win.Name] = true
 			n++
 		}
 	}
@@ -279,6 +283,17 @@ func (m *Manager) Resume(ctx context.Context, ft *Feature, session string, detac
 		return nil
 	}
 	return m.Attach(ctx, ft, session, "")
+}
+
+// hasConversation tells whether claude saved the conversation of a window. It
+// saves none before the first message, and then exits when asked to resume it.
+func (m *Manager) hasConversation(ctx context.Context, ft *Feature, win WindowRecord) bool {
+	if win.ClaudeID == "" {
+		return true
+	}
+	out, err := m.Engine.Output(ctx, ft.Sandbox, ExecOpts{}, "sh", "-c",
+		`ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$1".jsonl >/dev/null 2>&1 || echo none`, "sh", win.ClaudeID)
+	return err != nil || strings.TrimSpace(out) != "none"
 }
 
 // startWindow opens one window running argv: a new session if there is

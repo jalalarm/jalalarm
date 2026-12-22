@@ -77,7 +77,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 - **Agents** are a list of names and commands, kept in `home.yaml` (`agents: [{name, command}]`) and edited in the app's settings. By default Claude, which runs without asking before it acts (`claude --dangerously-skip-permissions`) because the sandbox is what limits it, and Codex.
 - A sandbox has only the agent its feature was created with. The app creates it from the image picked, or else for the agent picked for the first session.
 - The app runs exactly the command it shows. `jm run` gives a `claude` command without a permission option the one from the settings.
-- A session whose processes ended stays listed and can be resumed. Claude windows reopen the same conversation.
+- A session whose processes ended stays listed and can be resumed. Resume restarts every window that exited and leaves the running ones alone. Claude windows reopen the same conversation, or start a new one if nothing was said yet.
 - Closing a view or a terminal only detaches.
 
 ## Sandboxes
