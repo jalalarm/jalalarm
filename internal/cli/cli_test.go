@@ -68,7 +68,7 @@ func TestContextCommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("create ctx: %s", out)
 	}
-	out, _ = runJM(t, "get", "ctx", "org")
+	out, _ = runJM(t, "describe", "ctx", "org")
 	for _, s := range []string{"remote: github:acme", "acme/lib-*", "mode: read", "docs: " + docs} {
 		if !strings.Contains(out, s) {
 			t.Errorf("get ctx missing %q:\n%s", s, out)
@@ -79,7 +79,7 @@ func TestContextCommands(t *testing.T) {
 	}
 	// set changes only what is given; replacing write rules keeps read rules.
 	runJM(t, "set", "context", "org", "--notify", "https://ntfy.sh/x", "--auto-approve", "acme/x")
-	out, _ = runJM(t, "get", "contexts", "org")
+	out, _ = runJM(t, "describe", "contexts", "org")
 	for _, s := range []string{"remote: github:acme", "notify: https://ntfy.sh/x", "acme/x", "mode: read"} {
 		if !strings.Contains(out, s) {
 			t.Errorf("set lost %q:\n%s", s, out)
@@ -98,7 +98,7 @@ func TestContextCommands(t *testing.T) {
 		t.Errorf("invalid remote accepted: %s", out)
 	}
 	out, _ = runJM(t, "get", "ctx")
-	if !strings.Contains(out, "org") || !strings.Contains(out, "github:acme") {
+	if !strings.Contains(out, "CONTEXT") || !strings.Contains(out, "org") || !strings.Contains(out, "github:acme") {
 		t.Errorf("get ctx: %s", out)
 	}
 	if out, code := runJM(t, "delete", "ctx", "org"); code != 0 {
@@ -127,7 +127,6 @@ func TestInitAndArgs(t *testing.T) {
 		{[]string{"run", "main", "-w", "ws", "claude"}, "usage: jm run <session>"},
 		{[]string{"run", "-w", "ws", "--", "claude"}, "usage: jm run <session>"},
 		{[]string{"run", "main", "--", "claude"}, "which workspace? pass -w"},
-		{[]string{"get", "repos"}, "which workspace? pass -w"},
 		{[]string{"get", "session", "-w", "ghost"}, "not found"},
 		{[]string{"get", "repo", "-w", "ghost"}, "not found"},
 		{[]string{"diff"}, "which workspace? pass -w"},
@@ -143,10 +142,16 @@ func TestInitAndArgs(t *testing.T) {
 			t.Errorf("jm %v: %d %s", tc.args, code, out)
 		}
 	}
-	for _, args := range [][]string{{"get", "ws"}, {"get", "workspaces"}, {"get", "workspace"}} {
-		if out, code := runJM(t, args...); code != 0 || !strings.Contains(out, "no workspaces") {
-			t.Errorf("jm %v: %s", args, out)
+	for args, want := range map[string]string{
+		"get ws": "no workspaces", "get workspaces": "no workspaces",
+		"get session": "no sessions", "get repo": "no repos", "get ctx": "no contexts",
+	} {
+		if out, code := runJM(t, strings.Fields(args)...); code != 0 || !strings.Contains(out, want) {
+			t.Errorf("jm %s: %d %s", args, code, out)
 		}
+	}
+	if out, code := runJM(t, "describe", "ws", "ghost"); code == 0 || !strings.Contains(out, "not found") {
+		t.Errorf("describe ws ghost: %s", out)
 	}
 }
 
@@ -160,7 +165,7 @@ func TestContextLocalFlags(t *testing.T) {
 		t.Fatal(out)
 	}
 	runJM(t, "set", "ctx", "org", "--local-root", root, "--local", repo) // appends, no duplicates
-	out, _ := runJM(t, "get", "ctx", "org")
+	out, _ := runJM(t, "describe", "ctx", "org")
 	repo, _ = filepath.EvalSymlinks(repo)
 	if strings.Count(out, "- "+repo) != 1 || !strings.Contains(out, "local_roots:") {
 		t.Errorf("get ctx:\n%s", out)
@@ -172,7 +177,7 @@ func TestContextLocalFlags(t *testing.T) {
 		t.Errorf("non-git local accepted: %s", out)
 	}
 	runJM(t, "set", "ctx", "org", "--clear-local")
-	if out, _ := runJM(t, "get", "ctx", "org"); strings.Contains(out, "local") {
+	if out, _ := runJM(t, "describe", "ctx", "org"); strings.Contains(out, "local") {
 		t.Errorf("clear-local:\n%s", out)
 	}
 }

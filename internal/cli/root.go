@@ -63,10 +63,9 @@ which workspace it works on.
 
   jm create ws feature/1 -c org -r api      create a workspace (branch feature/1 in each repo)
   jm create ctx org --remote github:acme    create a context; jm set ctx changes one
-  jm get ws | ctx                           list
-  jm get ws feature/1                       one workspace: repos, sessions, requests
-  jm get ctx org                            a context and the repos it offers
-  jm get session | repo -w feature/1        list sessions / repos with git status
+  jm get ws | ctx | session | repo          list as a table (-w: one workspace)
+  jm describe ws feature/1                  one workspace in detail, with pending requests
+  jm describe ctx org                       a context's settings and the repos it offers
   jm add repo web -w feature/1              add a repo (--ref: read-only)
   jm link ctx org -w feature/1              link a context (unlink to remove)
   jm run main -w feature/1 -- claude        start claude in session main
@@ -95,7 +94,7 @@ func Main(args []string) int {
 	pf.String("host", "", "run on a remote server over ssh (user@server)")
 
 	root.AddCommand(
-		a.cmdCreate(), a.cmdSet(), a.cmdGet(), a.cmdDelete(), a.cmdAdd(),
+		a.cmdCreate(), a.cmdSet(), a.cmdGet(), a.cmdDescribe(), a.cmdDelete(), a.cmdAdd(),
 		a.cmdLink(), a.cmdUnlink(), a.cmdRun(), a.cmdAttach(),
 		a.cmdDiff(), a.cmdPush(), a.cmdSync(),
 		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(),

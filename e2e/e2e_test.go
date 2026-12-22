@@ -107,6 +107,18 @@ func mustContain(t *testing.T, what, got string, wants ...string) {
 	}
 }
 
+// mustRow checks that a table has a row starting with these cells.
+func mustRow(t *testing.T, table string, cells ...string) {
+	t.Helper()
+	for _, line := range strings.Split(table, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= len(cells) && strings.Join(f[:len(cells)], " ") == strings.Join(cells, " ") {
+			return
+		}
+	}
+	t.Fatalf("no row %v in:\n%s", cells, table)
+}
+
 type syncBuf struct {
 	mu sync.Mutex
 	b  bytes.Buffer
@@ -210,7 +222,9 @@ func TestFullChain(t *testing.T) {
 	// --- sessions: two processes in one session
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "600")
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "601")
-	mustContain(t, "jm ls", e.jm("get", "ws"), ws, "running", "agent(2)")
+	mustContain(t, "get ws", e.jm("get", "ws"), ws, "running", "agent(2)")
+	mustRow(t, e.jm("get", "session"), ws, "agent", "2", "no") // no -w: all workspaces
+	mustContain(t, "describe ws", e.jm("describe", "ws", ws), "folder", "agent(2)", "api")
 
 	// --- jm mcp with answers from a pipe
 	mcpOut := &syncBuf{}
@@ -268,7 +282,9 @@ func TestFullChain(t *testing.T) {
 	inside(t, sb, `set -e; cd "$1"
 for r in api billing; do (cd $r && echo "change for $r" > feature.txt && git add . && git commit -qm "feature in $r"); done
 echo wip > api/wip.txt`, wsDir)
-	mustContain(t, "status (dirty)", e.jm("get", "repo", "-w", ws), "api", "+1 commits", "1 uncommitted", "billing")
+	repos := e.jm("get", "repo", "-w", ws)
+	mustRow(t, repos, ws, "api", "write", ws, "+1", "1", "no")
+	mustRow(t, repos, ws, "billing", "write", ws, "+1", "0", "no")
 	mustContain(t, "push refused", e.jmFail("push", "-w", ws), "uncommitted")
 	mustContain(t, "rm refused", e.jmFail("delete", "ws", ws), "unsaved work")
 	inside(t, sb, `rm "$1/api/wip.txt"`, wsDir)
@@ -284,7 +300,7 @@ echo wip > api/wip.txt`, wsDir)
 	}
 	calls := strings.Join(testutil.ReadLog(t, ghLog), "\n")
 	mustContain(t, "gh calls", calls, "pr create --repo acme/api --head "+ws, "pr create --repo acme/billing", "pr edit")
-	mustContain(t, "status (pushed)", e.jm("get", "repo", "-w", ws), "+1 commits")
+	mustRow(t, e.jm("get", "repo"), ws, "api", "write", ws, "+1", "0", "yes")
 
 	// --- upstream moves; sync brings it into origin/main inside the sandbox
 	testutil.WriteFile(t, filepath.Join(apiWork, "upstream.txt"), "u\n")

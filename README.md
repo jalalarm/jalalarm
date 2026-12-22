@@ -22,16 +22,17 @@ jm delete ws feature/123
 
 Commands are `jm <verb> <type> [name] [flags]`, like kubectl.
 Types: `ws` (workspace), `ctx` (context), `session`, `repo`; plurals and full names work too (`workspaces`, `contexts`).
-Sessions and repos live inside a workspace, named with `-w`. There are no defaults: every command says which workspace it works on.
+Sessions and repos live inside a workspace, named with `-w`. There are no defaults: commands that change a workspace need `-w`; `get session` and `get repo` without it list all workspaces. `get` always prints a table; `describe` shows one object in detail.
 
 | Command | What it does |
 |---|---|
 | `jm create ws <name> [-c ctx]... [-r repo]... [-p port] [--auto-approve glob]` | create a workspace: sandbox plus branch `<name>` in each repo |
 | `jm create ctx <name> [--remote] [--local] [--local-root] [--docs] [--auto-approve…]` | create a context |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
-| `jm get ws [name]` | list workspaces, or show one: repos, sessions, pending requests |
-| `jm get ctx [name]` | list contexts, or show one with the repos it offers |
-| `jm get session -w <ws>` / `jm get repo -w <ws>` | list sessions / repos with git status |
+| `jm get ws\|ctx [name]` | table of workspaces / contexts |
+| `jm get session\|repo [-w ws]` | table of sessions / repos with git status, for one workspace or all |
+| `jm describe ws <name>` | one workspace in detail, with pending requests |
+| `jm describe ctx <name>` | a context's settings and every repo it offers |
 | `jm add repo <repo>... -w <ws> [--ref] [--as name]` | clone repos in; `--ref` is a read-only reference under `_ref/` |
 | `jm link ctx <name> -w <ws>` / `jm unlink ctx <name> -w <ws>` | link or unlink a context |
 | `jm run <session> -w <ws> [-d] [--dir repo] -- <cmd>` | start a process as a new window of a session |

@@ -246,18 +246,39 @@ func (a *app) setCtx() *cobra.Command {
 	return c
 }
 
-// ---------- get
+// ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List or show workspaces, contexts, sessions, repos",
+	return group("get", "List workspaces, contexts, sessions or repos as a table",
 		a.getWS(), a.getCtx(), a.getSessions(), a.getRepos())
+}
+
+func newTable() *tabwriter.Writer { return tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0) }
+
+func row(tw *tabwriter.Writer, cells ...string) {
+	for i, c := range cells {
+		cells[i] = orDash(c)
+	}
+	fmt.Fprintln(tw, strings.Join(cells, "\t"))
+}
+
+// scopeWS returns the workspaces a get works on: the one named by -w, or all.
+func (a *app) scopeWS(m *jm.Manager) ([]*jm.Workspace, error) {
+	if a.ws != "" {
+		w, err := m.Load(a.ws)
+		if err != nil {
+			return nil, err
+		}
+		return []*jm.Workspace{w}, nil
+	}
+	return m.List()
 }
 
 func (a *app) getWS() *cobra.Command {
 	return &cobra.Command{
 		Use:     "ws [name]",
 		Aliases: wsAliases,
-		Short:   "List workspaces, or show one: repos, sessions, pending requests",
+		Short:   "List workspaces (details: jm describe ws <name>)",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noWS(cmd); err != nil {
@@ -267,113 +288,40 @@ func (a *app) getWS() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var all []*jm.Workspace
 			if len(args) == 1 {
 				w, err := m.Load(args[0])
 				if err != nil {
 					return err
 				}
-				return showWS(cmd, m, w)
+				all = []*jm.Workspace{w}
+			} else if all, err = m.List(); err != nil {
+				return err
 			}
-			return listWS(cmd, m)
+			if len(all) == 0 {
+				fmt.Println("no workspaces (jm create ws <name>)")
+				return nil
+			}
+			states := sandboxStates(cmd, m)
+			tw := newTable()
+			row(tw, "WORKSPACE", "SANDBOX", "CONTEXTS", "REPOS", "SESSIONS", "PORTS", "REQUESTS")
+			for _, w := range all {
+				m.ImportFileRequests(cmd.Context(), w)
+				state := sandboxState(states, w)
+				row(tw, w.Name, state, strings.Join(w.Contexts, " "), repoList(w),
+					sessionList(cmd, m, w, state), portList(w), pendingCount(m, w))
+			}
+			return tw.Flush()
 		},
 	}
 }
 
-func listWS(cmd *cobra.Command, m *jm.Manager) error {
-	all, err := m.List()
-	if err != nil {
-		return err
-	}
-	if len(all) == 0 {
-		fmt.Println("no workspaces (jm create ws <name>)")
-		return nil
-	}
-	states, err := m.Engine.List(cmd.Context())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "warning: sbx ls:", firstLine(err))
-	}
-	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "WORKSPACE\tSANDBOX\tCONTEXTS\tREPOS\tSESSIONS\tPORTS\tREQUESTS")
-	for _, w := range all {
-		m.ImportFileRequests(cmd.Context(), w)
-		state := sandboxState(states, w)
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", w.Name, state, orDash(strings.Join(w.Contexts, " ")),
-			orDash(repoList(w)), sessionList(cmd, m, w, state), orDash(portList(w)), pendingCount(m, w))
-	}
-	return tw.Flush()
-}
-
-func showWS(cmd *cobra.Command, m *jm.Manager, w *jm.Workspace) error {
-	states, _ := m.Engine.List(cmd.Context())
-	state := sandboxState(states, w)
-	fmt.Printf("workspace  %s\nfolder     %s\nsandbox    %s (%s)\ncontexts   %s\n", w.Name, m.WSDir(w.Slug), w.Sandbox, state, orDash(strings.Join(w.Contexts, " ")))
-	if len(w.Ports) > 0 {
-		fmt.Printf("ports      %s\n", portList(w))
-	}
-	fmt.Println("\nrepos")
-	printRepos(cmd, m, w, state, "  ")
-	fmt.Println("\nsessions")
-	printSessions(cmd, m, w, state, "  ")
-	m.ImportFileRequests(cmd.Context(), w)
-	if pend, _ := m.Requests(w.Slug, jm.ReqPending); len(pend) > 0 {
-		fmt.Println("\npending requests (answer them in jm mcp)")
-		for _, p := range pend {
-			fmt.Printf("  %s (%s): %q\n", p.Repo, p.Mode, p.Reason)
-		}
-	}
-	return nil
-}
-
-func printRepos(cmd *cobra.Command, m *jm.Manager, w *jm.Workspace, state, pre string) {
-	if len(w.Repos) == 0 {
-		fmt.Printf("%snone (jm add repo <repo> -w %s)\n", pre, w.Name)
-		return
-	}
-	if state == jm.StateRunning {
-		if sts, err := m.Status(cmd.Context(), w); err == nil {
-			for _, s := range sts {
-				fmt.Println(pre + s.Summary())
-			}
-			return
-		}
-	}
-	for _, n := range sortedKeys(w.Repos) {
-		e := w.Repos[n]
-		fmt.Printf("%s%-14s %s (%s)\n", pre, n, e.Source, e.Mode)
-	}
-	if state != jm.StateRunning {
-		fmt.Printf("%s(sandbox %s: git status shows once a session runs)\n", pre, state)
-	}
-}
-
-func printSessions(cmd *cobra.Command, m *jm.Manager, w *jm.Workspace, state, pre string) {
-	if state != jm.StateRunning {
-		fmt.Printf("%snone (sandbox %s)\n", pre, state)
-		return
-	}
-	ss, err := m.Sessions(cmd.Context(), w)
-	if err != nil || len(ss) == 0 {
-		fmt.Printf("%snone (jm run main -w %s -- claude)\n", pre, w.Name)
-		return
-	}
-	for _, s := range ss {
-		att := ""
-		if s.Attached {
-			att = ", attached"
-		}
-		fmt.Printf("%s%-14s %d window(s)%s\n", pre, s.Name, s.Windows, att)
-	}
-}
-
 func (a *app) getCtx() *cobra.Command {
-	var refresh bool
-	c := &cobra.Command{
+	return &cobra.Command{
 		Use:     "ctx [name]",
 		Aliases: ctxAliases,
-		Short:   "List contexts, or show one with the repos it offers",
-		Example: `  jm get ctx
-  jm get ctx org`,
-		Args: cobra.MaximumNArgs(1),
+		Short:   "List contexts (details and offered repos: jm describe ctx <name>)",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noWS(cmd); err != nil {
 				return err
@@ -382,12 +330,11 @@ func (a *app) getCtx() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if len(args) == 1 {
-				return showCtx(cmd, m, args[0], refresh)
-			}
-			names, err := m.Home.ListContexts()
-			if err != nil {
-				return err
+			names := args
+			if len(names) == 0 {
+				if names, err = m.Home.ListContexts(); err != nil {
+					return err
+				}
 			}
 			if len(names) == 0 {
 				fmt.Println("no contexts (jm create ctx <name> --remote github:<owner> | --local <path>)")
@@ -401,14 +348,223 @@ func (a *app) getCtx() *cobra.Command {
 					}
 				}
 			}
-			tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-			fmt.Fprintln(tw, "CONTEXT\tREMOTE\tLOCAL\tDOCS\tWORKSPACES")
+			var ctxs []*jm.Context
 			for _, n := range names {
 				c, err := m.Home.LoadContext(n)
 				if err != nil {
+					return err
+				}
+				ctxs = append(ctxs, c)
+			}
+			tw := newTable()
+			row(tw, "CONTEXT", "REMOTE", "LOCAL", "DOCS", "WORKSPACES")
+			for _, c := range ctxs {
+				row(tw, c.Name, c.Remote, countRepos(len(c.LocalRepos())), c.Docs, strings.Join(used[c.Name], " "))
+			}
+			return tw.Flush()
+		},
+	}
+}
+
+func (a *app) getSessions() *cobra.Command {
+	return &cobra.Command{
+		Use:     "session [-w <ws>]",
+		Aliases: sessionAliases,
+		Short:   "List sessions of one workspace, or of all",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, err := a.manager()
+			if err != nil {
+				return err
+			}
+			all, err := a.scopeWS(m)
+			if err != nil {
+				return err
+			}
+			states := sandboxStates(cmd, m)
+			tw := newTable()
+			row(tw, "WORKSPACE", "SESSION", "WINDOWS", "ATTACHED")
+			n := 0
+			for _, w := range all {
+				if sandboxState(states, w) != jm.StateRunning {
+					continue // a stopped sandbox has no sessions
+				}
+				ss, err := m.Sessions(cmd.Context(), w)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "warning: %s: %s\n", w.Name, firstLine(err))
 					continue
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", n, orDash(c.Remote), countRepos(len(c.LocalRepos())), orDash(c.Docs), orDash(strings.Join(used[n], " ")))
+				for _, s := range ss {
+					att := "no"
+					if s.Attached {
+						att = "yes"
+					}
+					row(tw, w.Name, s.Name, fmt.Sprint(s.Windows), att)
+					n++
+				}
+			}
+			if n == 0 {
+				fmt.Println("no sessions (jm run <session> -w <ws> -- claude)")
+				return nil
+			}
+			return tw.Flush()
+		},
+	}
+}
+
+func (a *app) getRepos() *cobra.Command {
+	return &cobra.Command{
+		Use:     "repo [-w <ws>]",
+		Aliases: repoAliases,
+		Short:   "List repos of one workspace, or of all, with git status",
+		Long: `List repos of one workspace, or of all, with git status.
+Git columns need the sandbox running; for a stopped one they show -.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			m, err := a.manager()
+			if err != nil {
+				return err
+			}
+			all, err := a.scopeWS(m)
+			if err != nil {
+				return err
+			}
+			states := sandboxStates(cmd, m)
+			tw := newTable()
+			row(tw, "WORKSPACE", "REPO", "MODE", "BRANCH", "COMMITS", "UNCOMMITTED", "PUSHED", "SOURCE")
+			var errs []string
+			n := 0
+			for _, w := range all {
+				byName := map[string]jm.RepoStatus{}
+				if sandboxState(states, w) == jm.StateRunning {
+					sts, _ := m.Status(cmd.Context(), w)
+					for _, st := range sts {
+						byName[st.Repo.Name] = st
+					}
+				}
+				for _, name := range sortedKeys(w.Repos) {
+					e := w.Repos[name]
+					branch, commits, dirty, pushed := "", "", "", ""
+					if st, ok := byName[name]; ok && e.Mode == "write" {
+						if st.Err != nil {
+							branch = "error"
+							errs = append(errs, fmt.Sprintf("%s/%s: %v", w.Name, name, st.Err))
+						} else {
+							branch = st.Branch
+							commits = fmt.Sprintf("+%d", st.Ahead)
+							dirty = fmt.Sprint(st.Dirty)
+							switch {
+							case st.Ahead == 0:
+							case st.Unpushed:
+								pushed = "no"
+							default:
+								pushed = "yes"
+							}
+						}
+					}
+					row(tw, w.Name, name, e.Mode, branch, commits, dirty, pushed, e.Source.String())
+					n++
+				}
+			}
+			if n == 0 {
+				fmt.Println("no repos (jm add repo <repo> -w <ws>)")
+				return nil
+			}
+			tw.Flush()
+			for _, e := range errs {
+				fmt.Fprintln(os.Stderr, "error:", e)
+			}
+			return nil
+		},
+	}
+}
+
+// ---------- describe (details of one object)
+
+func (a *app) cmdDescribe() *cobra.Command {
+	return group("describe", "Show everything about one workspace or context",
+		a.describeWS(), a.describeCtx())
+}
+
+func (a *app) describeWS() *cobra.Command {
+	return &cobra.Command{
+		Use:     "ws <name>",
+		Aliases: wsAliases,
+		Short:   "Show a workspace: folder, sandbox, contexts, repos, sessions, pending requests",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := a.noWS(cmd); err != nil {
+				return err
+			}
+			m, err := a.manager()
+			if err != nil {
+				return err
+			}
+			w, err := m.Load(args[0])
+			if err != nil {
+				return err
+			}
+			state := sandboxState(sandboxStates(cmd, m), w)
+			fmt.Printf("workspace  %s\nfolder     %s\nsandbox    %s (%s)\ncontexts   %s\nports      %s\n",
+				w.Name, m.WSDir(w.Slug), w.Sandbox, state, orDash(strings.Join(w.Contexts, " ")), orDash(portList(w)))
+			fmt.Printf("repos      %s\nsessions   %s\n", orDash(repoList(w)), sessionList(cmd, m, w, state))
+			m.ImportFileRequests(cmd.Context(), w)
+			if pend, _ := m.Requests(w.Slug, jm.ReqPending); len(pend) > 0 {
+				fmt.Println("\npending requests (answer them in jm mcp)")
+				tw := newTable()
+				row(tw, "REPO", "MODE", "REASON")
+				for _, p := range pend {
+					row(tw, p.Repo, p.Mode, p.Reason)
+				}
+				tw.Flush()
+			}
+			fmt.Printf("\nrepo status: jm get repo -w %s\n", w.Name)
+			return nil
+		},
+	}
+}
+
+func (a *app) describeCtx() *cobra.Command {
+	var refresh bool
+	c := &cobra.Command{
+		Use:     "ctx <name>",
+		Aliases: ctxAliases,
+		Short:   "Show a context: settings and every repo it offers",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := a.noWS(cmd); err != nil {
+				return err
+			}
+			m, err := a.manager()
+			if err != nil {
+				return err
+			}
+			c, err := m.Home.LoadContext(args[0])
+			if err != nil {
+				return err
+			}
+			b, _ := yaml.Marshal(c)
+			fmt.Printf("context %s\n%s\n\nrepos it offers\n", c.Name, indent(string(b)))
+			tw := newTable()
+			row(tw, "REPO", "SOURCE")
+			n := 0
+			for _, r := range c.LocalRepos() {
+				row(tw, r.FullName, r.Description)
+				n++
+			}
+			if c.Remote != "" {
+				repos, err := m.Catalog(cmd.Context(), c, refresh)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "warning: repo list of %s unavailable: %s\n", c.Remote, firstLine(err))
+				}
+				for _, r := range jm.SearchCatalog(repos, "") {
+					row(tw, r.FullName, c.Remote)
+					n++
+				}
+			}
+			if n == 0 {
+				fmt.Println("  none")
+				return nil
 			}
 			return tw.Flush()
 		},
@@ -417,69 +573,12 @@ func (a *app) getCtx() *cobra.Command {
 	return c
 }
 
-func showCtx(cmd *cobra.Command, m *jm.Manager, name string, refresh bool) error {
-	c, err := m.Home.LoadContext(name)
+func sandboxStates(cmd *cobra.Command, m *jm.Manager) map[string]string {
+	states, err := m.Engine.List(cmd.Context())
 	if err != nil {
-		return err
+		fmt.Fprintln(os.Stderr, "warning: sbx ls:", firstLine(err))
 	}
-	b, _ := yaml.Marshal(c)
-	fmt.Printf("context %s\n%s\n\nrepos\n", name, indent(string(b)))
-	n := 0
-	for _, r := range c.LocalRepos() {
-		fmt.Printf("  %-38s %s\n", r.FullName, r.Description)
-		n++
-	}
-	if c.Remote != "" {
-		repos, err := m.Catalog(cmd.Context(), c, refresh)
-		if err != nil {
-			fmt.Printf("  (repo list of %s unavailable: %s)\n", c.Remote, firstLine(err))
-			return nil
-		}
-		for _, r := range jm.SearchCatalog(repos, "") {
-			fmt.Printf("  %-38s %s\n", r.FullName, r.Description)
-			n++
-		}
-	}
-	if n == 0 {
-		fmt.Println("  none")
-	}
-	return nil
-}
-
-func (a *app) getSessions() *cobra.Command {
-	return &cobra.Command{
-		Use:     "session -w <ws>",
-		Aliases: sessionAliases,
-		Short:   "List the sessions of a workspace",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			m, w, err := a.loadWS()
-			if err != nil {
-				return err
-			}
-			states, _ := m.Engine.List(cmd.Context())
-			printSessions(cmd, m, w, sandboxState(states, w), "")
-			return nil
-		},
-	}
-}
-
-func (a *app) getRepos() *cobra.Command {
-	return &cobra.Command{
-		Use:     "repo -w <ws>",
-		Aliases: repoAliases,
-		Short:   "List the repos of a workspace with branch, commits, uncommitted files, push state",
-		Args:    cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			m, w, err := a.loadWS()
-			if err != nil {
-				return err
-			}
-			states, _ := m.Engine.List(cmd.Context())
-			printRepos(cmd, m, w, sandboxState(states, w), "")
-			return nil
-		},
-	}
+	return states
 }
 
 // ---------- delete
