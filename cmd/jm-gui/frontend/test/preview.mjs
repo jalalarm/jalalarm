@@ -1,6 +1,6 @@
 // Serves the page to a normal browser with mock.js (sample data) in place of
 // the Go side, reloading on every change. Nothing real is read or changed.
-// Run with npm run preview:mock, or make gui-preview.
+// Run with npm run preview:mock, or make gui-preview; PORT=5200 picks another port.
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 import fs from 'node:fs'
@@ -18,7 +18,7 @@ const server = await createServer({
     },
     transformIndexHtml: () => [{ tag: 'script', children: fs.readFileSync(mock, 'utf8'), injectTo: 'head-prepend' }],
   }],
-  server: { host: '127.0.0.1', port: 5199, strictPort: true },
+  server: { host: '127.0.0.1', port: Number(process.env.PORT) || 5199, strictPort: true },
 })
 await server.listen()
 server.printUrls()

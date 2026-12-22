@@ -140,7 +140,7 @@
   window.runtime = {
     EventsOnMultiple(name, cb) { (listeners[name] = listeners[name] || []).push(cb); return () => { listeners[name] = listeners[name].filter(f => f !== cb) } },
     EventsEmit() {},
-    ClipboardSetText: async text => { window.mockClipboard = text; return true },
+    ClipboardSetText: async text => { window.mockClipboard = text; await navigator.clipboard?.writeText(text); return true },
   }
   const emit = (name, ...a) => (listeners[name] || []).forEach(f => f(...a))
   // Like Claude, it takes the mouse (1002, 1006).
