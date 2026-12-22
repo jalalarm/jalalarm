@@ -13,7 +13,7 @@ function menuItem(s: Selection): Selection {
     case 'feature-new': return { kind: 'ws', name: s.ws }
     case 'repo-add': case 'push': case 'diff': case 'session-new': return { kind: 'feature', name: s.feature }
     case 'window-new': return { kind: 'session', feature: s.feature, name: s.session }
-    case 'image': case 'image-new': return { kind: 'sandboxes' }
+    case 'image': case 'image-new': return { kind: 'kit' }
     case 'ctx-new': return { kind: 'contexts' }
     case 'ctx-edit': return { kind: 'ctx', name: s.name }
   }
@@ -94,7 +94,9 @@ export function Sidebar(props: {
       </div>
       <div className="side-bottom">
         {item({ kind: 'approvals' }, <>Requests{pending ? <span className="badge">{pending}</span> : null}</>)}
-        {item({ kind: 'sandboxes' }, 'Sandboxes')}
+        <div className="item" onClick={() => select({ kind: 'sandboxes' })}>Sandboxes</div>
+        {item({ kind: 'sandboxes' }, 'Usage', 'sub')}
+        {item({ kind: 'kit' }, 'sbx kit', 'sub')}
         {item({ kind: 'settings' }, <>Settings{snap && !snap.mcp.running ? <Dot state="warn" /> : null}</>)}
       </div>
     </div>

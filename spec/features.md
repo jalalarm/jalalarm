@@ -54,20 +54,20 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 
 | Function | CLI | App | App call | Code |
 |---|---|---|---|---|
-| List, with limits and disk use | `jm get sandbox` | Sandboxes | `Sandboxes` | `Manager.Sandboxes` |
-| Show, with the folders it sees | `jm describe sandbox` | missing: Sandboxes shows all but the folders | | `Manager.Mounts` |
-| Start | `jm start` | Sandboxes | `StartSandbox` | `Manager.StartSandbox` |
-| Stop | `jm stop` | Sandboxes | `StopSandbox` | `Manager.StopSandbox` |
-| Delete a leftover | `jm delete sandbox` | Sandboxes | `DeleteSandbox` | `Manager.RemoveSandbox` |
+| List, with limits and disk use | `jm get sandbox` | Sandboxes, Usage | `Sandboxes` | `Manager.Sandboxes` |
+| Show, with the folders it sees | `jm describe sandbox` | missing: Usage shows all but the folders | | `Manager.Mounts` |
+| Start | `jm start` | Sandboxes, Usage | `StartSandbox` | `Manager.StartSandbox` |
+| Stop | `jm stop` | Sandboxes, Usage | `StopSandbox` | `Manager.StopSandbox` |
+| Delete a leftover | `jm delete sandbox` | Sandboxes, Usage | `DeleteSandbox` | `Manager.RemoveSandbox` |
 
 ## Images
 
 | Function | CLI | App | App call | Code |
 |---|---|---|---|---|
-| Create | `jm create image` | Sandboxes, New image | `SaveImage` | `Home.SaveImage` |
-| Change | `jm set image` | Sandboxes, Image | `SaveImage` | `Home.SaveImage` |
-| List | `jm get image` | Sandboxes | `Snapshot` | `Home.Images` |
-| Delete | `jm delete image` | Sandboxes | `DeleteImage` | `Home.RemoveImage` |
+| Create | `jm create image` | Sandboxes, sbx kit, New image | `SaveImage` | `Home.SaveImage` |
+| Change | `jm set image` | Sandboxes, sbx kit, Image | `SaveImage` | `Home.SaveImage` |
+| List | `jm get image` | Sandboxes, sbx kit | `Snapshot` | `Home.Images` |
+| Delete | `jm delete image` | Sandboxes, sbx kit | `DeleteImage` | `Home.RemoveImage` |
 | Pick for a feature | `jm create feature` | New feature | `CreateFeature` | `Home.FindImage` |
 
 ## Contexts and servers

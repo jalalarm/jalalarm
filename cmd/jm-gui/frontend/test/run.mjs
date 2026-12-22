@@ -127,9 +127,10 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'ctx', name: 'org' }, 'Contexts/org', 'org'],
   [{ kind: 'ctx-edit', name: 'org' }, 'Contexts/org/Edit', 'org'],
   [{ kind: 'approvals' }, 'Requests', 'Requests'],
-  [{ kind: 'sandboxes' }, 'Sandboxes', 'Sandboxes'],
-  [{ kind: 'image-new' }, 'Sandboxes/New image', 'Sandboxes'],
-  [{ kind: 'image', name: 'go' }, 'Sandboxes/go', 'Sandboxes'],
+  [{ kind: 'sandboxes' }, 'Sandboxes/Usage', 'Usage'],
+  [{ kind: 'kit' }, 'Sandboxes/sbx kit', 'sbx kit'],
+  [{ kind: 'image-new' }, 'Sandboxes/sbx kit/New image', 'sbx kit'],
+  [{ kind: 'image', name: 'go' }, 'Sandboxes/sbx kit/go', 'sbx kit'],
   [{ kind: 'settings' }, 'Settings', 'Settings'],
 ]) {
   await check(`page ${crumbs}`, sel, async p => {

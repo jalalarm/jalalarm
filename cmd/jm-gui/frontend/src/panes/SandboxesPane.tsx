@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
 import { age, api, errText } from '../api'
 import type { FeatureView, SandboxList, SandboxView } from '../types'
 import { Btn, Dot, Empty, confirmAction, useNotices } from '../ui'
@@ -13,7 +12,7 @@ export function bytes(n: number): string {
 
 // SandboxesPane lists every sandbox on this computer. Only those of features
 // can be started and stopped, only leftovers deleted.
-export function SandboxesPane(props: { features: FeatureView[]; openFeature: (name: string) => void; children?: ReactNode }) {
+export function SandboxesPane(props: { features: FeatureView[]; openFeature: (name: string) => void }) {
   const [list, setList] = useState<SandboxList | null>(null)
   const [error, setError] = useState('')
   const { run } = useNotices()
@@ -53,7 +52,7 @@ export function SandboxesPane(props: { features: FeatureView[]; openFeature: (na
     <div className="pane scroll">
       <div className="pane-head">
         <div>
-          <h2>Sandboxes</h2>
+          <h2>Usage</h2>
           <div className="sub">Every sandbox on this computer. A feature has one, and it is deleted with the feature.</div>
         </div>
       </div>
@@ -82,7 +81,6 @@ export function SandboxesPane(props: { features: FeatureView[]; openFeature: (na
         </table>
       ) : <Empty>No sandboxes. Each new feature gets one.</Empty>}
       {list?.disk ? <p className="dim">Disk: {bytes(list.disk.total)} for all sandboxes and images, {bytes(list.disk.reclaimable)} of it container images no sandbox uses.</p> : null}
-      {props.children}
     </div>
   )
 }

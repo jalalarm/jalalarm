@@ -3,33 +3,41 @@ import { api } from '../api'
 import type { Image } from '../types'
 import { Btn, CreateBtn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
 
-// ImagesSection lists the user's own images on the Sandboxes page.
-export function ImagesSection(props: { images: Image[]; stock: string[]; open: (name: string) => void; create: () => void }) {
+// KitPane is what sandboxes are made from: the user's own images.
+export function KitPane(props: { images: Image[]; stock: string[]; open: (name: string) => void; create: () => void }) {
   const { run } = useNotices()
   return (
-    <section>
-      <h3>Images</h3>
-      <p className="dim">What the sandboxes of new features are made from. Your own come on top of the stock images: {props.stock.join(', ')}.</p>
-      {props.images.length ? (
-        <table>
-          <thead><tr><th>NAME</th><th>AGENT</th><th>CONTAINER IMAGE</th><th /></tr></thead>
-          <tbody>
-            {props.images.map(i => (
-              <tr key={i.name} className="click" onClick={() => props.open(i.name)}>
-                <td><b>{i.name}</b></td>
-                <td>{i.agent}</td>
-                <td className="mono">{i.template}</td>
-                <td onClick={e => e.stopPropagation()}><Btn small kind="danger" onClick={async () => {
-                  if (!await confirmAction(`Delete the image ${i.name} from this list? Features made from it keep their sandbox.`, 'Delete')) return
-                  await run(() => api.deleteImage(i.name), 'image deleted')
-                }}>Delete</Btn></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : <Empty>No images of your own yet.</Empty>}
-      <CreateBtn onClick={props.create}>New image</CreateBtn>
-    </section>
+    <div className="pane scroll">
+      <div className="pane-head">
+        <div>
+          <h2>sbx kit</h2>
+          <div className="sub">What the sandboxes of new features are made from.</div>
+        </div>
+      </div>
+      <section>
+        <h3>Images</h3>
+        <p className="dim">Your own come on top of the stock images: {props.stock.join(', ')}.</p>
+        {props.images.length ? (
+          <table>
+            <thead><tr><th>NAME</th><th>AGENT</th><th>CONTAINER IMAGE</th><th /></tr></thead>
+            <tbody>
+              {props.images.map(i => (
+                <tr key={i.name} className="click" onClick={() => props.open(i.name)}>
+                  <td><b>{i.name}</b></td>
+                  <td>{i.agent}</td>
+                  <td className="mono">{i.template}</td>
+                  <td onClick={e => e.stopPropagation()}><Btn small kind="danger" onClick={async () => {
+                    if (!await confirmAction(`Delete the image ${i.name} from this list? Features made from it keep their sandbox.`, 'Delete')) return
+                    await run(() => api.deleteImage(i.name), 'image deleted')
+                  }}>Delete</Btn></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <Empty>No images of your own yet.</Empty>}
+        <CreateBtn onClick={props.create}>New image</CreateBtn>
+      </section>
+    </div>
   )
 }
 

@@ -32,7 +32,7 @@ export function CreateFeature(props: { ws: string; contexts: ContextView[]; agen
       <Field label="Ports" hint="Sandbox ports to open on this computer, e.g. 3000 8080.">
         <input value={ports} onChange={e => setPorts(e.target.value)} />
       </Field>
-      <Field label="Image" hint="What the sandbox is made from. Add your own under Sandboxes.">
+      <Field label="Image" hint="What the sandbox is made from. Add your own under Sandboxes, sbx kit.">
         <select value={image} onChange={e => pickImage(e.target.value)}>
           <option value="">Stock image of the agent below</option>
           {props.images.map(i => <option key={i.name} value={i.name}>{i.name} ({i.agent}, {i.template})</option>)}
