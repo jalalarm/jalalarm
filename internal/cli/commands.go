@@ -366,15 +366,13 @@ func printSessions(cmd *cobra.Command, m *jm.Manager, w *jm.Workspace, state, pr
 }
 
 func (a *app) getCtx() *cobra.Command {
-	var query string
 	var refresh bool
 	c := &cobra.Command{
 		Use:     "ctx [name]",
 		Aliases: ctxAliases,
 		Short:   "List contexts, or show one with the repos it offers",
 		Example: `  jm get ctx
-  jm get ctx org
-  jm get ctx org --query billing`,
+  jm get ctx org`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noWS(cmd); err != nil {
@@ -385,7 +383,7 @@ func (a *app) getCtx() *cobra.Command {
 				return err
 			}
 			if len(args) == 1 {
-				return showCtx(cmd, m, args[0], query, refresh)
+				return showCtx(cmd, m, args[0], refresh)
 			}
 			names, err := m.Home.ListContexts()
 			if err != nil {
@@ -415,12 +413,11 @@ func (a *app) getCtx() *cobra.Command {
 			return tw.Flush()
 		},
 	}
-	c.Flags().StringVarP(&query, "query", "q", "", "only repos whose name or description contains this")
 	c.Flags().BoolVar(&refresh, "refresh", false, "reload the repo list from GitHub/GitLab")
 	return c
 }
 
-func showCtx(cmd *cobra.Command, m *jm.Manager, name, q string, refresh bool) error {
+func showCtx(cmd *cobra.Command, m *jm.Manager, name string, refresh bool) error {
 	c, err := m.Home.LoadContext(name)
 	if err != nil {
 		return err
@@ -428,7 +425,7 @@ func showCtx(cmd *cobra.Command, m *jm.Manager, name, q string, refresh bool) er
 	b, _ := yaml.Marshal(c)
 	fmt.Printf("context %s\n%s\n\nrepos\n", name, indent(string(b)))
 	n := 0
-	for _, r := range jm.SearchCatalog(c.LocalRepos(), q) {
+	for _, r := range c.LocalRepos() {
 		fmt.Printf("  %-38s %s\n", r.FullName, r.Description)
 		n++
 	}
@@ -438,7 +435,7 @@ func showCtx(cmd *cobra.Command, m *jm.Manager, name, q string, refresh bool) er
 			fmt.Printf("  (repo list of %s unavailable: %s)\n", c.Remote, firstLine(err))
 			return nil
 		}
-		for _, r := range jm.SearchCatalog(repos, q) {
+		for _, r := range jm.SearchCatalog(repos, "") {
 			fmt.Printf("  %-38s %s\n", r.FullName, r.Description)
 			n++
 		}

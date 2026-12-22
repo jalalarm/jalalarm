@@ -168,9 +168,6 @@ func TestContextLocalFlags(t *testing.T) {
 	if !strings.Contains(out, "api") || !strings.Contains(out, "local: ") {
 		t.Errorf("get ctx repos:\n%s", out)
 	}
-	if out, _ := runJM(t, "get", "ctx", "org", "-q", "zzz"); !strings.Contains(out, "none") {
-		t.Errorf("query:\n%s", out)
-	}
 	if out, code := runJM(t, "set", "ctx", "org", "--local", t.TempDir()); code == 0 {
 		t.Errorf("non-git local accepted: %s", out)
 	}
