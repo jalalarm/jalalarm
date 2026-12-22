@@ -25,12 +25,14 @@ type PortMap struct {
 
 // SandboxSpec describes a sandbox to create.
 type SandboxSpec struct {
-	Name   string
-	Agent  string // image flavour, e.g. claude, codex, shell
-	Mounts []Mount
-	Memory string
-	CPUs   int
-	Ports  []PortMap
+	Name  string
+	Agent string // image flavour, e.g. claude, codex, shell
+	// Template is a container image to use instead of the agent's own.
+	Template string
+	Mounts   []Mount
+	Memory   string
+	CPUs     int
+	Ports    []PortMap
 }
 
 // ExecOpts controls a command run inside a sandbox.
@@ -99,6 +101,9 @@ func (e Sbx) Create(ctx context.Context, s SandboxSpec) error {
 	agent := s.Agent
 	if agent == "" {
 		agent = "claude"
+	}
+	if s.Template != "" {
+		args = append(args, "--template", s.Template)
 	}
 	args = append(args, agent)
 	for _, m := range s.Mounts {

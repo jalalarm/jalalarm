@@ -29,6 +29,7 @@ type Home struct {
 // all workspaces share.
 type HomeConfig struct {
 	Agents []Agent `yaml:"agents,omitempty"` // see Home.Agents
+	Images []Image `yaml:"images,omitempty"` // see Home.Images
 }
 
 // ResolveHome picks the home: flag, then JALALARM_HOME, then the nearest

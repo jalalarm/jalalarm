@@ -75,7 +75,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 ## Sessions
 
 - **Agents** are a list of names and commands, kept in `home.yaml` (`agents: [{name, command}]`) and edited in the app's settings. By default Claude, which runs without asking before it acts (`claude --dangerously-skip-permissions`) because the sandbox is what limits it, and Codex.
-- A sandbox has only the agent its feature was created with. The app creates it for the agent picked for the first session.
+- A sandbox has only the agent its feature was created with. The app creates it from the image picked, or else for the agent picked for the first session.
 - The app runs exactly the command it shows. `jm run` gives a `claude` command without a permission option the one from the settings.
 - A session whose processes ended stays listed and can be resumed. Claude windows reopen the same conversation.
 - Closing a view or a terminal only detaches.
@@ -88,6 +88,13 @@ They are mounted read-only when a feature is created; later changes apply to new
 - Only leftovers can be deleted on their own. This is refused when it isn't certain that no feature owns the sandbox.
 - Looking at a stopped sandbox never starts it.
 
+## Images
+
+- An image is a name for an agent and a container image that replaces the agent's own. They are kept in `home.yaml` (`images: [{name, agent, template}]`).
+- The stock image of every agent `sbx` knows is always offered, under the agent's name. Those names can't be taken.
+- A container image is named with its registry.
+- A feature is created from one image and remembers its name. Changing or deleting an image affects new features only.
+
 ## Files
 
 - Everything lives in one home: `--home`, else `$JALALARM_HOME`, else the nearest `.jalalarm/`, else `~/.jalalarm`. The README describes its layout. Tokens are in `secret/` and nowhere else in the home; locks and the port of the agent tool server are in `runtime/`.
@@ -96,6 +103,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 
 ## Not wanted
 
+- Saving a sandbox as an image. `sbx template save` does it.
 - Repos that belong to a workspace, or are cloned into every feature by default.
 - Notifications, on the desktop or through webhooks.
 - Remote hosts that run `jm`. The code in `pkg/jm/hosts.go` and `rpc.go` is kept, but nothing in the CLI or the app uses it.

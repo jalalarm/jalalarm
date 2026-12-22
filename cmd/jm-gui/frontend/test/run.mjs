@@ -127,6 +127,8 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'ctx-edit', name: 'org' }, 'Contexts/org/Edit', 'org'],
   [{ kind: 'approvals' }, 'Requests', 'Requests'],
   [{ kind: 'sandboxes' }, 'Sandboxes', 'Sandboxes'],
+  [{ kind: 'image-new' }, 'Sandboxes/New image', 'Sandboxes'],
+  [{ kind: 'image', name: 'go' }, 'Sandboxes/go', 'Sandboxes'],
   [{ kind: 'settings' }, 'Settings', 'Settings'],
 ]) {
   await check(`page ${crumbs}`, sel, async p => {
@@ -164,6 +166,31 @@ await check('sandboxes: stop, start, delete a leftover', { kind: 'sandboxes' }, 
   await press('old-search', 'Delete')
   await p.answer('Delete')
   expect(!row('old-search'), 'the leftover is still there')
+})
+
+await check('images: create one', { kind: 'image-new' }, async p => {
+  const inputs = p.d.querySelectorAll('.form input')
+  await p.type(inputs[0], 'rust')
+  await p.type(inputs[1], 'docker.io/acme/rust:1')
+  await p.click('Create')
+  const c = p.calls.find(c => c.method === 'SaveImage')
+  expect(c && c.params.create && c.params.image.name === 'rust' && c.params.image.agent === 'claude' && c.params.image.template === 'docker.io/acme/rust:1', 'SaveImage ' + JSON.stringify(c))
+  await new Promise(r => setTimeout(r, 300))
+  has(p.text('.crumbs'), 'Sandboxes')
+  has(p.text('.main'), 'docker.io/acme/rust:1')
+})
+
+await check('new feature from an image', { kind: 'feature-new', ws: 'shop' }, async p => {
+  const image = [...p.d.querySelectorAll('.field')].find(f => f.textContent.startsWith('Image')).querySelector('select')
+  Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(image, 'codex-ci')
+  image.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  await new Promise(r => setTimeout(r, 50))
+  expect(p.d.querySelector('select[aria-label=Agent]').value === 'Codex', 'the agent of the image is not preselected')
+  await p.type(p.d.querySelector('.form input'), 'feature/ci')
+  await p.click('Create')
+  await new Promise(r => setTimeout(r, 300))
+  const c = p.calls.find(c => c.method === 'CreateFeature')
+  expect(c && c.params.image === 'codex-ci' && c.params.agent === '', 'CreateFeature ' + JSON.stringify(c))
 })
 
 await check('breadcrumb leads back', { kind: 'diff', ...login }, async p => {

@@ -26,6 +26,7 @@ type Feature struct {
 	Sandbox   string                `yaml:"sandbox"`
 	Engine    string                `yaml:"engine"`
 	Agent     string                `yaml:"agent"`
+	Image     string                `yaml:"image,omitempty"` // name of the Image it was made from
 	Ports     []PortMap             `yaml:"ports,omitempty"`
 	Memory    string                `yaml:"memory,omitempty"`
 	CPUs      int                   `yaml:"cpus,omitempty"`
@@ -185,7 +186,8 @@ type NewOpts struct {
 	Ports     []int
 	Memory    string // default: the workspace's, else its contexts'
 	CPUs      int
-	Agent     string
+	Agent     string // its stock image; not together with Image
+	Image     string // name of an image, see Home.FindImage
 	// AllowSSHAgent skips the check that sbx does not forward the host ssh-agent.
 	AllowSSHAgent bool
 }
@@ -247,6 +249,16 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 		}
 		return nil, fmt.Errorf("feature %q clashes with %q (same folder %s)", o.Name, other.Name, slug)
 	}
+	image := Image{Agent: o.Agent}
+	if o.Image != "" {
+		if o.Agent != "" {
+			return nil, errors.New("give an image or an agent, not both: an image has its agent")
+		}
+		var err error
+		if image, err = m.Home.FindImage(o.Image); err != nil {
+			return nil, err
+		}
+	}
 	ws, err := m.LoadWorkspace(o.Workspace)
 	if err != nil {
 		return nil, err
@@ -274,7 +286,7 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 	}
 	ft := &Feature{
 		Name: o.Name, Slug: slug, Workspace: ws.Name, Sandbox: m.sandboxName(slug), Engine: m.Engine.Name(),
-		Agent: o.Agent, Memory: o.Memory, CPUs: o.CPUs, Repos: map[string]*RepoEntry{}, Created: time.Now().UTC(),
+		Agent: image.Agent, Image: image.Name, Memory: o.Memory, CPUs: o.CPUs, Repos: map[string]*RepoEntry{}, Created: time.Now().UTC(),
 	}
 	if ft.Agent == "" {
 		ft.Agent = "claude"
@@ -350,7 +362,7 @@ func (m *Manager) NewFeature(ctx context.Context, o NewOpts) (*Feature, error) {
 	}
 
 	m.logf("creating sandbox %s ...", ft.Sandbox)
-	if err := m.Engine.Create(ctx, SandboxSpec{Name: ft.Sandbox, Agent: ft.Agent, Mounts: m.Mounts(ft), Memory: ft.Memory, CPUs: ft.CPUs, Ports: ft.Ports}); err != nil {
+	if err := m.Engine.Create(ctx, SandboxSpec{Name: ft.Sandbox, Agent: ft.Agent, Template: image.Template, Mounts: m.Mounts(ft), Memory: ft.Memory, CPUs: ft.CPUs, Ports: ft.Ports}); err != nil {
 		cleanup()
 		return nil, err
 	}

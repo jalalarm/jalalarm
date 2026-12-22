@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import { age, api, errText } from '../api'
 import type { FeatureView, SandboxList, SandboxView } from '../types'
 import { Btn, Dot, Empty, confirmAction, useNotices } from '../ui'
@@ -12,7 +13,7 @@ export function bytes(n: number): string {
 
 // SandboxesPane lists every sandbox on this computer. Only those of features
 // can be started and stopped, only leftovers deleted.
-export function SandboxesPane(props: { features: FeatureView[]; openFeature: (name: string) => void }) {
+export function SandboxesPane(props: { features: FeatureView[]; openFeature: (name: string) => void; children?: ReactNode }) {
   const [list, setList] = useState<SandboxList | null>(null)
   const [error, setError] = useState('')
   const { run } = useNotices()
@@ -59,7 +60,7 @@ export function SandboxesPane(props: { features: FeatureView[]; openFeature: (na
       {error ? <div className="banner error">{error}</div> : null}
       {!list ? (error ? null : <Empty>Loading…</Empty>) : rows.length ? (
         <table>
-          <thead><tr><th>FEATURE</th><th>STATE</th><th>AGENT</th><th>CPUS</th><th>MEMORY</th><th>DISK</th><th>PORTS</th><th>USED</th><th /></tr></thead>
+          <thead><tr><th>FEATURE</th><th>STATE</th><th>AGENT</th><th>IMAGE</th><th>CPUS</th><th>MEMORY</th><th>DISK</th><th>PORTS</th><th>USED</th><th /></tr></thead>
           <tbody>
             {rows.map(s => (
               <tr key={s.name} title={s.name}>
@@ -68,6 +69,7 @@ export function SandboxesPane(props: { features: FeatureView[]; openFeature: (na
                   : <><span className="mono">{s.name}</span> <span className="dim">{s.owner === 'leftover' ? 'feature is gone' : 'not from this jm home'}</span></>}</td>
                 <td className="nowrap"><Dot state={s.state === 'running' ? 'run' : s.state === 'missing' ? 'warn' : 'off'} /> {s.state}</td>
                 <td>{s.agent}</td>
+                <td>{s.image}</td>
                 <td>{s.cpus || ''}</td>
                 <td>{s.memory}</td>
                 <td className="nowrap">{list.disk && s.state !== 'missing' ? bytes(s.disk) : ''}</td>
@@ -79,7 +81,8 @@ export function SandboxesPane(props: { features: FeatureView[]; openFeature: (na
           </tbody>
         </table>
       ) : <Empty>No sandboxes. Each new feature gets one.</Empty>}
-      {list?.disk ? <p className="dim">Disk: {bytes(list.disk.total)} for all sandboxes and images, {bytes(list.disk.reclaimable)} of it images no sandbox uses.</p> : null}
+      {list?.disk ? <p className="dim">Disk: {bytes(list.disk.total)} for all sandboxes and images, {bytes(list.disk.reclaimable)} of it container images no sandbox uses.</p> : null}
+      {props.children}
     </div>
   )
 }

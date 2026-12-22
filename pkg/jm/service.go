@@ -81,6 +81,8 @@ type Snapshot struct {
 	Requests    []*Request      `json:"requests"` // pending, oldest first
 	MCP         MCPStatus       `json:"mcp"`
 	Agents      []Agent         `json:"agents"`
+	Images      []Image         `json:"images"`       // the user's own
+	StockAgents []string        `json:"stock_agents"` // agents sbx has an image for
 	ClaudeToken bool            `json:"claude_token"`
 	Warnings    []Warning       `json:"warnings"` // the last ones, oldest first
 }
@@ -172,7 +174,8 @@ type CreateFeatureParams struct {
 	Repos         []string `json:"repos"`      // to work on, full paths
 	ReadRepos     []string `json:"read_repos"` // read-only references, full paths
 	Ports         []int    `json:"ports"`
-	Agent         string   `json:"agent"`
+	Agent         string   `json:"agent"` // a program; only without an image
+	Image         string   `json:"image"`
 	AllowSSHAgent bool     `json:"allow_ssh_agent"`
 }
 
@@ -283,9 +286,12 @@ type ServerLoginParams struct {
 // sandboxes are read in parallel.
 func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	m := s.M
-	snap := &Snapshot{Home: m.Home.Dir, Version: Version, OS: runtime.GOOS}
+	snap := &Snapshot{Home: m.Home.Dir, Version: Version, OS: runtime.GOOS, StockAgents: StockAgents}
 	var err error
 	if snap.Agents, err = m.Home.Agents(); err != nil {
+		return nil, err
+	}
+	if snap.Images, err = m.Home.Images(); err != nil {
 		return nil, err
 	}
 	wss, err := m.Workspaces()
@@ -383,8 +389,12 @@ func (s *Service) DeleteWorkspace(_ context.Context, p NameParams) (Empty, error
 }
 
 func (s *Service) CreateFeature(ctx context.Context, p CreateFeatureParams) (string, error) {
+	agent := ""
+	if p.Image == "" {
+		agent = sandboxAgent(p.Agent)
+	}
 	ft, err := s.M.NewFeature(ctx, NewOpts{Name: p.Name, Workspace: p.WS, Repos: p.Repos, ReadRepos: p.ReadRepos, Ports: p.Ports,
-		Agent: sandboxAgent(p.Agent), AllowSSHAgent: p.AllowSSHAgent})
+		Agent: agent, Image: p.Image, AllowSSHAgent: p.AllowSSHAgent})
 	if err != nil {
 		return "", err
 	}
@@ -421,6 +431,20 @@ func (s *Service) StopSandbox(ctx context.Context, p FeatureParams) (Empty, erro
 // DeleteSandbox deletes a leftover one, see Manager.RemoveSandbox.
 func (s *Service) DeleteSandbox(ctx context.Context, p NameParams) (Empty, error) {
 	return Empty{}, s.M.RemoveSandbox(ctx, p.Name)
+}
+
+// SaveImageParams are an image and whether it is new.
+type SaveImageParams struct {
+	Image  Image `json:"image"`
+	Create bool  `json:"create"`
+}
+
+func (s *Service) SaveImage(_ context.Context, p SaveImageParams) (Empty, error) {
+	return Empty{}, s.M.Home.SaveImage(p.Image, p.Create)
+}
+
+func (s *Service) DeleteImage(_ context.Context, p NameParams) (Empty, error) {
+	return Empty{}, s.M.Home.RemoveImage(p.Name)
 }
 
 func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, error) {
@@ -825,6 +849,8 @@ func (s *Service) Handlers() map[string]Handler {
 		"StartSandbox":      handler(s.StartSandbox),
 		"StopSandbox":       handler(s.StopSandbox),
 		"DeleteSandbox":     handler(s.DeleteSandbox),
+		"SaveImage":         handler(s.SaveImage),
+		"DeleteImage":       handler(s.DeleteImage),
 		"SaveContext":       handler(s.SaveContext),
 		"DeleteContext":     handler(s.DeleteContext),
 		"ContextRepos":      handler(s.ContextRepos),

@@ -166,21 +166,21 @@ func (a *app) inScope() string {
 // ---------- create / set
 
 func (a *app) cmdCreate() *cobra.Command {
-	return group("create", "Create a workspace, a feature or a context",
+	return group("create", "Create a workspace, a feature, a context or an image",
 		`Create a workspace (a group of features), a feature in it (a sandbox plus a
-branch in a clone of each of its repos), or a context (where agents can get
-more repos, and docs).`,
+branch in a clone of each of its repos), a context (where agents can get more
+repos, and docs), or an image (what sandboxes are made from).`,
 		`  jm create ws shop -c org
   jm create feature feature/1 -w shop -r ~/code/api -r github.com/acme/web
   jm create ctx org --server gl.company.com --type gitlab --local-root ~/code`,
-		a.createWS(), a.createFeature(), a.createCtx())
+		a.createWS(), a.createFeature(), a.createCtx(), a.createImage())
 }
 
 func (a *app) cmdSet() *cobra.Command {
-	return group("set", "Change a context",
-		`Change a context. Only the flags you give change.`,
+	return group("set", "Change a context or an image",
+		`Change a context or an image. Only the flags you give change.`,
 		`  jm set ctx org --local ~/code/web`,
-		a.setCtx())
+		a.setCtx(), a.setImage())
 }
 
 func (a *app) createWS() *cobra.Command {
@@ -233,7 +233,10 @@ other commands need only -f <name>.`,
 		Example: `  jm create feature feature/1 -w shop -r ~/code/api -r github.com/acme/web
 
   # publish port 3000 of the sandbox, and use the codex image
-  jm create feature feature/1 -w shop -r ~/code/api -p 3000 --agent codex`,
+  jm create feature feature/1 -w shop -r ~/code/api -p 3000 --agent codex
+
+  # use an image of your own (jm create image)
+  jm create feature feature/1 -w shop --image go`,
 		Args: needArgs("feature name"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if a.feature != "" {
@@ -263,7 +266,8 @@ other commands need only -f <name>.`,
 	fl.StringArrayVarP(&o.Repos, "repo", "r", nil, "repo to clone, by full path: folder, github.com/owner/name or git URL (repeatable)")
 	fl.StringArrayVar(&o.ReadRepos, "read", nil, "repo to clone as a read-only reference under _ref/, by full path (repeatable)")
 	fl.IntSliceVarP(&o.Ports, "publish", "p", nil, "sandbox port to publish on a free host port (repeatable)")
-	fl.StringVar(&o.Agent, "agent", "claude", "sbx agent image (claude, codex, shell, ...)")
+	fl.StringVar(&o.Agent, "agent", "", "agent whose stock image to use: claude (default), codex, shell, ...")
+	fl.StringVar(&o.Image, "image", "", "image to make the sandbox from, see jm get image (instead of --agent)")
 	fl.BoolVar(&o.AllowSSHAgent, "allow-ssh-agent", false, "allow sbx to forward your ssh-agent (not recommended)")
 	return c
 }
@@ -476,15 +480,15 @@ features mount.`,
 // ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List workspaces, features, contexts, sessions, repos or sandboxes as a table",
-		`List workspaces, features, contexts, sessions, repos or sandboxes as a table.
+	return group("get", "List workspaces, features, contexts, sessions, repos, sandboxes or images as a table",
+		`List workspaces, features, contexts, sessions, repos, sandboxes or images as a table.
 -w limits features, sessions, repos and sandboxes to one workspace, -f limits
 sessions, repos and sandboxes to one feature.`,
 		`  jm get ws
   jm get feature -w shop
   jm get session
   jm get repo -f feature/1`,
-		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes())
+		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes(), a.getImages())
 }
 
 // scopeFeatures returns the features a get works on: the one named by -f,
@@ -935,15 +939,15 @@ servers (cached for an hour; --refresh reloads them).`,
 // ---------- delete
 
 func (a *app) cmdDelete() *cobra.Command {
-	return group("delete", "Delete a workspace, feature, context, session, repo or leftover sandbox",
-		`Delete a workspace, a feature, a context, a session of a feature, a repo, or
+	return group("delete", "Delete a workspace, feature, context, session, repo, image or leftover sandbox",
+		`Delete a workspace, a feature, a context, a session of a feature, a repo, an image, or
 a sandbox whose feature is gone.
 Deleting a feature or its clone refuses while there is unsaved work (use
 --force); deleting a workspace refuses while it has features.`,
 		`  jm delete session main -f feature/1
   jm delete feature feature/1
   jm delete ws shop`,
-		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox())
+		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox(), a.deleteImage())
 }
 
 func (a *app) deleteWS() *cobra.Command {

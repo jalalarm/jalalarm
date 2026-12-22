@@ -36,7 +36,7 @@ jm delete feature feature/123
 ## Commands
 
 Commands are `jm <verb> <type> [name] [flags]`, like kubectl.
-Types: `ws` (workspace), `feature`, `ctx` (context), `session`, `repo`, `sandbox`; plurals and full names work too (`workspaces`, `contexts`).
+Types: `ws` (workspace), `feature`, `ctx` (context), `session`, `repo`, `sandbox`, `image`; plurals and full names work too (`workspaces`, `contexts`).
 Name the workspace with `-w` and the feature with `-f`; there are no defaults. Feature names are unique in a home. `get` always prints a table; `describe` shows one object in detail.
 
 Repos are always given and shown by **full path**: a folder (`/home/me/code/api`, `~/code/api`), `gl.company.com/team/api`, or a git URL. A short name like `api` is refused, with the full path it could mean. (Agents still request repos by name: they never get to pass paths or URLs.)
@@ -44,7 +44,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | Command | What it does |
 |---|---|
 | `jm create ws <name> [-c ctx]...` | create a workspace |
-| `jm create feature <name> -w <ws> [-r repo]... [--read repo]... [-p port] [--agent codex]` | create a feature: sandbox plus branch `<name>` in a clone of each `-r` repo; `--read` repos are read-only references under `_ref/` |
+| `jm create feature <name> -w <ws> [-r repo]... [--read repo]... [-p port] [--agent codex \| --image name]` | create a feature: sandbox plus branch `<name>` in a clone of each `-r` repo; `--read` repos are read-only references under `_ref/` |
 | `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github]] [--archived] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
 | `jm get ws [name]` | table of workspaces |
@@ -63,6 +63,8 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | `jm describe sandbox -f <feature>` | one sandbox in detail, with the folders it sees |
 | `jm start -f <feature>` / `jm stop -f <feature>` | start or stop a feature's sandbox; stopping ends its processes and keeps its files (reopen sessions with `jm resume`) |
 | `jm delete sandbox <name>` | delete a leftover sandbox, whose feature is gone |
+| `jm create image <name> --template <container image> [--agent a]` / `jm set image` | name a container image to make sandboxes from, see [Images](#images) |
+| `jm get image` / `jm delete image <name>` | your images and the stock ones / delete one |
 | `jm delete ws <name>` | delete a workspace (refused while it has features) |
 | `jm delete feature <name> [--force]` | delete a feature (refuses unsaved work) |
 | `jm delete ctx <name>` | delete a context (refused while a workspace links it) |
@@ -120,6 +122,17 @@ jm link ctx org -w shop                # for a workspace created without it
 - **Push:** pushing sends the branch back into your local checkout.
 - **Refused:** paths inside the jm home, and symlinked folders inside a root.
 
+## Images
+
+A sandbox is made from its agent's stock image (`--agent claude`, `codex`, `shell`, ...). To have your own tools in every new sandbox, name a container image and use it:
+
+```sh
+jm create image go --template docker.io/acme/claude-go:1
+jm create feature feature/1 -w shop --image go
+```
+
+The container image must contain the agent. Build it `FROM docker/sandbox-templates:claude-code`, or save a sandbox you set up: `sbx stop <sandbox>`, then `sbx template save <sandbox> docker.io/me/claude-go:1` (kept on this computer, nothing is uploaded). Changing or deleting an image affects new features only.
+
 ## Sessions
 
 A session is a tmux session in the sandbox; each `jm run` adds a window. jm also records every window on the host (`ws-meta/<slug>/sessions/`), so a session whose processes exited, or whose sandbox stopped, stays listed as `exited` in `jm get session`.
@@ -167,7 +180,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), fetch, new session.
 - **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
 - **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
-- **Sandboxes:** what runs on this computer and what it takes; start, stop, and delete leftovers.
+- **Sandboxes:** what runs on this computer and what it takes; start, stop, and delete leftovers. Below them your images.
 - **Settings:** light, dark or system colors, the agent tool server, the Claude token and the activity log.
 
 ```sh

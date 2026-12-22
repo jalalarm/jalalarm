@@ -1,6 +1,6 @@
 # Command line
 
-- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`.
+- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`, `image`.
 - **No defaults:** commands name their workspace with `-w` or their feature with `-f`.
 - Repos are given by full path (see [core.md](core.md)).
 - `get` always prints a table; `describe` shows one object in detail.
@@ -12,13 +12,15 @@
 | Command | Requirement |
 |---|---|
 | `create ws <name> [-c ctx]...` | A name and contexts, nothing else |
-| `create feature <name> -w <ws> [-r repo]... [--read repo]...` | `-r` for writing, `--read` for read-only; also `-p port` and `--agent` |
+| `create feature <name> -w <ws> [-r repo]... [--read repo]...` | `-r` for writing, `--read` for read-only; also `-p port`, and `--image` or `--agent` |
 | `add repo` / `delete repo <repo>... -f <feature>` | Repos belong to features, so `-w` is refused |
 | `create ctx` / `set ctx <name>` | `--prompt`, `--server` with `--type`, `--archived` (for all servers), `--local`, `--local-root`, `--local-depth`, `--docs`, `--ssh-key`, `--policy`; `set` changes only what is given |
 | `push -f <feature> [--pr]` | Pushes commits only; repos without new ones are skipped. `--upstream` pushes local repos to their origin too |
 | `get sandbox` / `describe sandbox -f <feature>` | All sandboxes of the computer; one with the folders it sees |
 | `start` / `stop -f <feature>` | The feature's sandbox. `stop` doesn't ask |
 | `delete sandbox <name>` | Leftovers only (see [core.md](core.md)) |
+| `create image <name> --template <container image> [--agent a]` / `set image` | `set` changes only what is given |
+| `get image` | The user's images, then the stock ones |
 | `mcp` | Serves the agent tools and asks the user about requests |
 
 - `--server`, `--local` and `--local-root` add to their lists; `--clear-servers` and `--clear-local` empty them first. `--docs` replaces its list.

@@ -35,6 +35,7 @@ type SandboxView struct {
 	Owner     string    `json:"owner"`
 	Feature   string    `json:"feature"`
 	Workspace string    `json:"workspace"`
+	Image     string    `json:"image"` // name of the image it was made from, if any
 	Ports     []PortMap `json:"ports"`
 }
 
@@ -83,7 +84,7 @@ func (m *Manager) Sandboxes(ctx context.Context) (SandboxList, error) {
 			i = SandboxInfo{Name: ft.Sandbox, Agent: ft.Agent, State: StateMissing, CPUs: ft.CPUs, Memory: ft.Memory, Created: ft.Created}
 		}
 		delete(byName, ft.Sandbox)
-		res.Sandboxes = append(res.Sandboxes, SandboxView{SandboxInfo: i, Owner: OwnerFeature, Feature: ft.Name, Workspace: ft.Workspace, Ports: ft.Ports})
+		res.Sandboxes = append(res.Sandboxes, SandboxView{SandboxInfo: i, Owner: OwnerFeature, Feature: ft.Name, Workspace: ft.Workspace, Image: ft.Image, Ports: ft.Ports})
 	}
 	var rest []SandboxView
 	for _, i := range byName {

@@ -87,6 +87,7 @@ var helpSections = []struct {
 	{"Repos of a feature", []string{"add repo", "get repo", "delete repo", "diff", "push", "fetch"}},
 	{"Sessions (processes like claude inside a feature)", []string{"run", "attach", "resume", "get session", "delete session"}},
 	{"Sandboxes (one per feature)", []string{"get sandbox", "describe sandbox", "start", "stop", "delete sandbox"}},
+	{"Images (what sandboxes are made from)", []string{"create image", "set image", "get image", "delete image"}},
 	{"Contexts (where repos come from, and docs)", []string{"create ctx", "set ctx", "get ctx", "describe ctx", "delete ctx", "link ctx", "unlink ctx"}},
 	{"Setup", []string{"mcp", "auth claude", "auth codex", "auth status", "init", "cache prune", "cache path"}},
 }

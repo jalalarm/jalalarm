@@ -50,6 +50,8 @@
         files: ['billing-client-2.1.0.gem', 'money-1.0.3.gem', 'auth-0.9.gem', 'log-1.0.gem', 'http-3.0.gem', 'kit-1.1.gem'].map(f => 'projects/7/packages/rubygems/gems/' + f) }],
     mcp: { running: true, owner: 'this app', port: 7777 },
     agents: [{ name: 'Claude', command: 'claude --dangerously-skip-permissions' }, { name: 'Codex', command: 'codex' }],
+    images: [{ name: 'go', agent: 'claude', template: 'docker.io/acme/claude-go:1' }, { name: 'codex-ci', agent: 'codex', template: 'docker.io/acme/codex-ci:4' }],
+    stock_agents: ['claude', 'codex', 'copilot', 'cursor', 'devin', 'docker-agent', 'droid', 'kiro', 'opencode', 'shell'],
     claude_token: true,
     warnings: [],
   }
@@ -87,7 +89,7 @@
     DeleteWorkspace: p => without(snap.workspaces, w => w.name === p.name),
     CreateFeature: p => { ws(p.ws).features.push({
       name: p.name, workspace: p.ws, folder: '/Users/me/.jalalarm/ws/' + p.name.replace(/\W/g, '-'), sandbox: 'jm-139031-' + p.name.replace(/\W/g, '-'),
-      state: 'running', agent: p.agent, ports: p.ports.map(n => ({ host: n, sandbox: n })), pending: 0, created: fresh(), repos: [...p.repos.map(r => repo(r)), ...p.read_repos.map(r => repo(r, 'read'))], sessions: [] }) },
+      state: 'running', agent: p.agent || (snap.images.find(i => i.name === p.image)?.agent ?? p.image), image: p.image, ports: p.ports.map(n => ({ host: n, sandbox: n })), pending: 0, created: fresh(), repos: [...p.repos.map(r => repo(r)), ...p.read_repos.map(r => repo(r, 'read'))], sessions: [] }) },
     DeleteFeature: p => snap.workspaces.forEach(w => without(w.features, f => f.name === p.name)),
     AddRepo: p => feature(p.feature).repos.push(repo(p.ref, p.read_only ? 'read' : 'write')),
     Link: p => { ws(p.ws).contexts.push(p.context); snap.contexts.find(c => c.name === p.context).workspaces.push(p.ws) },
@@ -134,9 +136,11 @@
     { name: 'playground', owner: 'other', feature: '', workspace: '', agent: 'shell', state: 'running', cpus: 2, memory: '2g', disk: 40e6, ports: null, created: ago(700), last_used: ago(3) },
   ]
   const sandboxes = () => ({
-    sandboxes: [...features().map(f => ({ name: f.sandbox, owner: 'feature', feature: f.name, workspace: f.workspace, agent: f.agent, state: f.state, cpus: 4, memory: '4g', disk: 1.34e9, ports: f.ports, created: f.created, last_used: ago(f.state === 'running' ? 0.2 : 1500) })), ...others],
+    sandboxes: [...features().map(f => ({ name: f.sandbox, owner: 'feature', feature: f.name, workspace: f.workspace, agent: f.agent, image: f.image || '', state: f.state, cpus: 4, memory: '4g', disk: 1.34e9, ports: f.ports, created: f.created, last_used: ago(f.state === 'running' ? 0.2 : 1500) })), ...others],
     disk: { total: 6.2e9, reclaimable: 2.45e9 },
   })
+  actions.SaveImage = p => { without(snap.images, i => i.name === p.image.name); snap.images.push(p.image) }
+  actions.DeleteImage = p => without(snap.images, i => i.name === p.name)
   actions.StartSandbox = p => { feature(p.feature).state = 'running' }
   actions.StopSandbox = p => { const f = feature(p.feature); f.state = 'stopped'; f.sessions.forEach(s => { s.running = 0; s.wins.forEach(w => { w.running = false }) }) }
   actions.DeleteSandbox = p => without(others, s => s.name === p.name)

@@ -8,6 +8,7 @@ import { Breadcrumbs, crumbsOf, sameSel, savedSelection } from './nav'
 import { ContextForm, ContextPane, blankContext } from './panes/ContextPane'
 import { DiffPane, FeaturePane, PushPane } from './panes/FeaturePane'
 import { ContextsPane, WorkspacesPane } from './panes/ListPanes'
+import { ImageForm, ImagesSection } from './panes/ImagePane'
 import { NewSession, NewWindow, SessionPane } from './panes/SessionPane'
 import { SandboxesPane } from './panes/SandboxesPane'
 import { SettingsPane } from './panes/SettingsPane'
@@ -82,7 +83,15 @@ export default function App() {
         return <ApprovalsPane requests={requests} after={refresh}
           mcpNote={snap.mcp.running ? '' : 'The agent tool server is not running: agents cannot ask for repos. Start it in Settings.'} />
       case 'sandboxes':
-        return <SandboxesPane features={workspaces.flatMap(w => w.features ?? [])} openFeature={name => select({ kind: 'feature', name })} />
+        return <SandboxesPane features={workspaces.flatMap(w => w.features ?? [])} openFeature={name => select({ kind: 'feature', name })}>
+          <ImagesSection images={snap.images ?? []} stock={snap.stock_agents} open={name => select({ kind: 'image', name })} create={() => select({ kind: 'image-new' })} />
+        </SandboxesPane>
+      case 'image':
+      case 'image-new': {
+        const initial = sel.kind === 'image' ? (snap.images ?? []).find(i => i.name === sel.name) : undefined
+        if (sel.kind === 'image' && !initial) return <Empty>Image {sel.name} is gone.</Empty>
+        return <ImageForm initial={initial} stock={snap.stock_agents} onCancel={() => select({ kind: 'sandboxes' })} onDone={() => leave({ kind: 'sandboxes' })} />
+      }
       case 'settings':
         return <SettingsPane snap={snap} />
       case 'ctx':
@@ -103,7 +112,7 @@ export default function App() {
         const back: Selection = { kind: 'ws', name }
         if (sel.kind === 'ws-rules') return <RulesForm ws={w} onCancel={() => select(back)} onDone={() => leave(back)} />
         if (sel.kind === 'feature-new') {
-          return <CreateFeature ws={name} agents={snap.agents} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
+          return <CreateFeature ws={name} agents={snap.agents} images={snap.images ?? []} stock={snap.stock_agents} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
         }
         return <WorkspacePane ws={w} contexts={contexts} onGone={() => leave({ kind: 'workspaces' })}
           editRules={() => select({ kind: 'ws-rules', name })}

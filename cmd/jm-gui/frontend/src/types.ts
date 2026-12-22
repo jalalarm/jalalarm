@@ -91,6 +91,7 @@ export interface SandboxView {
   owner: 'feature' | 'leftover' | 'other'
   feature: string
   workspace: string
+  image: string // name of the image it was made from
   agent: string
   state: string
   cpus: number
@@ -123,6 +124,10 @@ export interface MCPStatus { running: boolean; owner: string; port: number; erro
 
 export interface Agent { name: string; command: string }
 
+// Image is what sandboxes are made from: an agent, and a container image that
+// replaces the agent's own.
+export interface Image { name: string; agent: string; template: string }
+
 export interface Snapshot {
   home: string
   version: string
@@ -132,6 +137,8 @@ export interface Snapshot {
   requests: Request[] | null
   mcp: MCPStatus
   agents: Agent[]
+  images: Image[] | null
+  stock_agents: string[]
   claude_token: boolean
   warnings: { id: number; text: string }[] | null // the last ones, oldest first
 }
@@ -153,7 +160,8 @@ export interface CatalogRepo { full_name: string; source: string; description?: 
 // Selection is the page shown.
 export type Selection =
   | { kind: 'ws-rules'; name: string }
-  | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'sandboxes' | 'settings' }
+  | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'sandboxes' | 'image-new' | 'settings' }
+  | { kind: 'image'; name: string }
   | { kind: 'ws' | 'ctx' | 'ctx-edit'; name: string }
   | { kind: 'feature'; name: string }
   | { kind: 'feature-new'; ws: string }

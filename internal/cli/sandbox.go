@@ -20,7 +20,8 @@ one feature with -f.
 
 Columns: FEATURE is the feature it belongs to, "leftover" when this home made it
 but its feature is gone (jm delete sandbox removes it), or "other" when another
-home or tool made it; CPUS and MEMORY are its limits; DISK is what it takes
+home or tool made it; IMAGE is the one of jm get image it was made from;
+CPUS and MEMORY are its limits; DISK is what it takes
 itself, without the image that sandboxes share.`,
 		Example: `  jm get sandbox
   jm get sandbox -w shop`,
@@ -45,7 +46,7 @@ itself, without the image that sandboxes share.`,
 			if err != nil {
 				return err
 			}
-			t := newTable("NAME", "FEATURE", "WORKSPACE", "STATE", "AGENT", "CPUS", "MEMORY", "DISK", "PORTS", "USED")
+			t := newTable("NAME", "FEATURE", "WORKSPACE", "STATE", "AGENT", "IMAGE", "CPUS", "MEMORY", "DISK", "PORTS", "USED")
 			for _, s := range list.Sandboxes {
 				if scoped && !wanted[s.Feature] {
 					continue
@@ -54,13 +55,13 @@ itself, without the image that sandboxes share.`,
 				if s.Owner != jm.OwnerFeature {
 					feature = "<" + s.Owner + ">"
 				}
-				t.add(s.Name, feature, s.Workspace, s.State, s.Agent, cpus(s.CPUs), s.Memory, disk(list, s), ports(s.Ports), used(s))
+				t.add(s.Name, feature, s.Workspace, s.State, s.Agent, s.Image, cpus(s.CPUs), s.Memory, disk(list, s), ports(s.Ports), used(s))
 			}
 			if err := t.print("No sandboxes found" + a.inScope() + "."); err != nil {
 				return err
 			}
 			if list.Disk != nil && !scoped {
-				fmt.Printf("\nDisk: %s for all sandboxes and images, %s of it images no sandbox uses\n", size(list.Disk.Total), size(list.Disk.Reclaimable))
+				fmt.Printf("\nDisk: %s for all sandboxes and images, %s of it container images no sandbox uses\n", size(list.Disk.Total), size(list.Disk.Reclaimable))
 			}
 			return nil
 		},
@@ -89,8 +90,8 @@ the folders of this computer it can see.`,
 				if s.Feature != ft.Name {
 					continue
 				}
-				fmt.Printf("Name:      %s\nFeature:   %s\nWorkspace: %s\nState:     %s\nAgent:     %s\nCPUs:      %s\nMemory:    %s\nDisk:      %s\nPorts:     %s\nCreated:   %s ago\nUsed:      %s\n",
-					s.Name, s.Feature, s.Workspace, s.State, s.Agent, orNone(cpus(s.CPUs)), orNone(s.Memory), orNone(disk(list, s)),
+				fmt.Printf("Name:      %s\nFeature:   %s\nWorkspace: %s\nState:     %s\nAgent:     %s\nImage:     %s\nCPUs:      %s\nMemory:    %s\nDisk:      %s\nPorts:     %s\nCreated:   %s ago\nUsed:      %s\n",
+					s.Name, s.Feature, s.Workspace, s.State, s.Agent, orNone(s.Image), orNone(cpus(s.CPUs)), orNone(s.Memory), orNone(disk(list, s)),
 					orNone(ports(s.Ports)), age(s.Created), used(s))
 			}
 			fmt.Println("\nFolders:")

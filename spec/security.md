@@ -9,6 +9,12 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 - The one exception is the Claude token: it is passed to Claude in the sandbox over stdin, never on a command line. Agents can read it.
 - Tokens `jm` keeps are in `secret/` of the home, readable only by the user and never mounted.
 
+## Images
+
+- Only the user chooses what a sandbox is made from, never an agent.
+- An image changes only what is installed in the sandbox: folders, logins and limits stay as `jm` sets them.
+- `jm` doesn't take sandbox kits. A kit can ask for the host's SSH agent, logins and folders, and `sbx kit inspect` doesn't report all of that.
+
 ## Git
 
 - The host never runs git inside a feature's clone once an agent could have changed it: its config and hooks could run code. Status, diff and fetch run in the sandbox.

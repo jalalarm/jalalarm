@@ -12,6 +12,7 @@ function menuItem(s: Selection): Selection {
     case 'feature-new': return { kind: 'ws', name: s.ws }
     case 'repo-add': case 'push': case 'diff': case 'session-new': return { kind: 'feature', name: s.feature }
     case 'window-new': return { kind: 'session', feature: s.feature, name: s.session }
+    case 'image': case 'image-new': return { kind: 'sandboxes' }
     case 'ctx-new': return { kind: 'contexts' }
     case 'ctx-edit': return { kind: 'ctx', name: s.name }
   }

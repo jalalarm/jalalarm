@@ -402,6 +402,26 @@ echo wip > api/wip.txt`, wsDir)
 	got = inside(t, sb, `sh /tmp/mcp.sh list_repos '{"query":"bill"}'`)
 	mustContain(t, "list_repos after a restart", got, "acme/billing")
 
+	// --- an image of our own: this sandbox, saved, with a marker in it
+	inside(t, sb, `echo from-image > "$HOME/marker"`)
+	e.jm("stop", "-f", ft)
+	template := "docker.io/jm-e2e/claude:" + hex.EncodeToString(buf)
+	t.Cleanup(func() { exec.Command("sbx", "--no-input", "template", "rm", "--force", template).Run() })
+	if out, err := exec.Command("sbx", "--no-input", "template", "save", sb, template).CombinedOutput(); err != nil {
+		t.Fatalf("template save: %v\n%s", err, out)
+	}
+	e.jm("create", "image", "mine", "--template", template)
+	ft2 := ft + "-image"
+	sb2 := sb + "-image"
+	t.Cleanup(func() {
+		e.cmd("delete", "feature", ft2, "--force").Run()
+		exec.Command("sbx", "--no-input", "rm", "--force", sb2).Run()
+	})
+	e.jm("create", "feature", ft2, "-w", "shop", "--image", "mine")
+	mustRow(t, e.jm("get", "sandbox", "-f", ft2), sb2, ft2, "shop", "running", "claude", "mine")
+	mustContain(t, "marker of the image", inside(t, sb2, `cat "$HOME/marker"; command -v claude`), "from-image", "claude")
+	e.jm("delete", "feature", ft2)
+
 	// --- sessions end, feature and workspace go away
 	e.jm("delete", "session", "agent", "-f", ft)
 	if s := e.jm("get", "session", "-f", ft); !strings.Contains(s, "No sessions found in feature "+ft) {

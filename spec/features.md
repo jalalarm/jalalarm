@@ -60,6 +60,16 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Stop | `jm stop` | Sandboxes | `StopSandbox` | `Manager.StopSandbox` |
 | Delete a leftover | `jm delete sandbox` | Sandboxes | `DeleteSandbox` | `Manager.RemoveSandbox` |
 
+## Images
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Create | `jm create image` | Sandboxes, New image | `SaveImage` | `Home.SaveImage` |
+| Change | `jm set image` | Sandboxes, Image | `SaveImage` | `Home.SaveImage` |
+| List | `jm get image` | Sandboxes | `Snapshot` | `Home.Images` |
+| Delete | `jm delete image` | Sandboxes | `DeleteImage` | `Home.RemoveImage` |
+| Pick for a feature | `jm create feature` | New feature | `CreateFeature` | `Home.FindImage` |
+
 ## Contexts and servers
 
 | Function | CLI | App | App call | Code |
