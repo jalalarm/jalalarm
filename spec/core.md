@@ -19,6 +19,7 @@ Workspace ── links ──► Context
   - local repos: single git folders
   - local folders with multiple repos: every git repo inside, down to a max depth of 1 (directly inside) to 10, 4 by default. Nothing inside a repo, a hidden folder or `node_modules` is offered
   - docs folders, any number
+  - request rules (see below)
 - **Session:** a tmux session in the feature's sandbox. Each window runs one process.
 
 A workspace with features and a context that is linked can't be deleted.
@@ -48,8 +49,8 @@ A workspace with features and a context that is linked can't be deleted.
 - The user answers write, read-only or deny. The approved repo is exactly the one the user saw, and it is added to the requesting feature only.
 - The agent's call waits up to 50 seconds, then returns "pending" so the agent can go on working.
 - Every answered request is kept, with its answer and time, also after its feature is deleted.
-- **A workspace has masks that answer repo requests without asking:** auto-approve, auto-approve read-only and auto-deny. Deny wins. All other requests wait for the user. Rules in a context's file (`auto_approve`) approve too.
-- A mask is a repo's path like `team/api`; `*` stands for a part of a name, `**` for everything below. It can start with the server. A mask without a slash means repos of that name in every group, so `*` is every repo. Case doesn't matter. All three lists and the rules of contexts read masks the same way; the one exception is in [security.md](security.md).
+- **A workspace and each context have masks that answer repo requests without asking:** auto-approve, auto-approve read-only and auto-deny. Those of a context hold in every workspace that links it, for all repos requested there. Deny wins, wherever it is set. All other requests wait for the user.
+- A mask is a repo's path like `team/api`; `*` stands for a part of a name, `**` for everything below. It can start with the server. A mask without a slash means repos of that name in every group, so `*` is every repo. Case doesn't matter. All lists read masks the same way; the one exception is in [security.md](security.md).
 - Masks answer only agents' repo requests. They do not limit what the user adds, or package downloads.
 
 ## Private packages
@@ -99,7 +100,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 
 - Everything lives in one home: `--home`, else `$JALALARM_HOME`, else the nearest `.jalalarm/`, else `~/.jalalarm`. The README describes its layout. Tokens are in `secret/` and nowhere else in the home; locks and the port of the agent tool server are in `runtime/`.
 - Homes and context files of older versions keep working. Settings that no longer exist are ignored.
-- `memory` and `cpus`, and `auto_approve` of a context, have no form or flag. A workspace's masks (`auto_approve`, `auto_deny`) are edited in the app. Values in files still apply, stay visible and survive edits made in the app or the CLI.
+- `memory` and `cpus` have no form or flag. The masks of a workspace or context (`auto_approve`, `auto_deny`) are edited in the app. Values in files still apply, stay visible and survive edits made in the app or the CLI.
 
 ## Not wanted
 

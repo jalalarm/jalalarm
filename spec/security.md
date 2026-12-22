@@ -27,7 +27,7 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 - Package files need the user's yes for that server, once per feature. Only downloads from the package registry are possible: never other API data, uploads, or registries that hand out the code of repos (Go, Composer), which would get around repo approval.
 - They can get only what the workspace's contexts offer, even if a wrong name would lead elsewhere.
 - An approval adds exactly the repo the user saw. If its name means another local repo by then, the approval fails.
-- A deny mask of a workspace wins over every approval rule and ignores case. Agents are told that the repo is not allowed.
+- A deny mask of a workspace or of one of its contexts wins over every approval rule and ignores case. Agents are told that the repo is not allowed.
 - An auto-approve rule covers a repo in a nested local folder only by its full path, so `*` doesn't cover it.
 - Approvals are stored outside the sandbox, so an agent can't approve itself.
 - Agents see names and descriptions of repos and packages, never the lists' raw answers or logins.

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { ListField, useList } from '../ListField'
+import { RulesSection } from '../Rules'
 import { RepoSearchBar, ServerLine, ServersField, serverName } from '../Servers'
 import type { Context, ContextView } from '../types'
 import { Btn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
@@ -9,7 +10,7 @@ import { repoOrigins, useRepoSearch } from '../useRepoSearch'
 const DEFAULT_DEPTH = 4 // as DefaultLocalDepth in pkg/jm
 
 export function blankContext(name = ''): Context {
-  return { name, prompt: '', docs: [], servers: [], archived: false, local: [], local_roots: [], local_depth: DEFAULT_DEPTH, auto_approve: [], policy: '', ssh_key: '', memory: '', cpus: 0 }
+  return { name, prompt: '', docs: [], servers: [], archived: false, local: [], local_roots: [], local_depth: DEFAULT_DEPTH, auto_approve: [], auto_deny: [], policy: '', ssh_key: '', memory: '', cpus: 0 }
 }
 
 // ContextForm edits a context: its servers and its lists.
@@ -62,7 +63,7 @@ const GROUPS: [type: string, title: string][] = [
   ['local', 'Local repos'], ['local-root', 'Local folder with multiple repos'], ['docs', 'Docs folders'],
 ]
 
-export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone: () => void }) {
+export function ContextPane(props: { ctx: ContextView; edit: () => void; editRules: () => void; onGone: () => void }) {
   const { ctx } = props
   const { run } = useNotices()
   const [filter, setFilter] = useState('')
@@ -70,7 +71,7 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
   const linkedWS = (ctx.workspaces ?? [])
   const servers = ctx.settings.servers ?? []
   const { repos, failed, more, error, loading, reload } = useRepoSearch([ctx.name], filter, from)
-  const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && it.type !== 'archived' && it.type !== 'prompt' && it.type !== 'local-depth' && !GROUPS.some(([t]) => t === it.type))
+  const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && it.type !== 'archived' && it.type !== 'prompt' && it.type !== 'local-depth' && !it.type.startsWith('auto-') && !GROUPS.some(([t]) => t === it.type))
 
   return (
     <div className="pane scroll">
@@ -103,6 +104,7 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
           </section>
         )
       })}
+      <RulesSection rules={ctx.rules} edit={props.editRules} />
       {others.length ? (
         <section>
           <h3>Other settings</h3>

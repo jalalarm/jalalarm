@@ -95,12 +95,17 @@ export default function App() {
       case 'settings':
         return <SettingsPane snap={snap} />
       case 'ctx':
-      case 'ctx-edit': {
+      case 'ctx-edit':
+      case 'ctx-rules': {
         const c = contexts.find(x => x.name === sel.name)
         if (!c) return <Empty>Context {sel.name} is gone.</Empty>
         const back: Selection = { kind: 'ctx', name: c.name }
+        if (sel.kind === 'ctx-rules') {
+          return <RulesForm name={c.name} rules={c.rules} scope="They hold in every workspace this context is linked to."
+            save={r => api.setContextRules(c.name, r)} onCancel={() => select(back)} onDone={() => leave(back)} />
+        }
         return sel.kind === 'ctx'
-          ? <ContextPane ctx={c} edit={() => select({ kind: 'ctx-edit', name: c.name })} onGone={() => leave({ kind: 'contexts' })} />
+          ? <ContextPane ctx={c} edit={() => select({ kind: 'ctx-edit', name: c.name })} editRules={() => select({ kind: 'ctx-rules', name: c.name })} onGone={() => leave({ kind: 'contexts' })} />
           : <ContextForm initial={c.settings} create={false} onCancel={() => select(back)} onSaved={() => leave(back)} />
       }
       case 'ws':
@@ -112,7 +117,8 @@ export default function App() {
         if (!w) return <Empty>Workspace {name} is gone.</Empty>
         const back: Selection = { kind: 'ws', name }
         if (sel.kind === 'ws-edit') return <EditWorkspace ws={w} contexts={contexts} onCancel={() => select(back)} onDone={() => leave(back)} />
-        if (sel.kind === 'ws-rules') return <RulesForm ws={w} onCancel={() => select(back)} onDone={() => leave(back)} />
+        if (sel.kind === 'ws-rules') return <RulesForm name={w.name} rules={w.rules} scope="The rules of its contexts hold too."
+          save={r => api.setRules(w.name, r)} onCancel={() => select(back)} onDone={() => leave(back)} />
         if (sel.kind === 'feature-new') {
           return <CreateFeature ws={name} agents={snap.agents} images={snap.images ?? []} stock={snap.stock_agents} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
         }

@@ -15,7 +15,8 @@ function menuItem(s: Selection): Selection {
     case 'window-new': return { kind: 'session', feature: s.feature, name: s.session }
     case 'image': case 'image-new': return { kind: 'kit' }
     case 'ctx-new': return { kind: 'contexts' }
-    case 'ctx-edit': return { kind: 'ctx', name: s.name }
+    case 'ctx-edit':
+    case 'ctx-rules': return { kind: 'ctx', name: s.name }
   }
   return s
 }

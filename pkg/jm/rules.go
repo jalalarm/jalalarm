@@ -85,23 +85,26 @@ func approveNames(ctxs []*Context, src RepoSource) repoNames {
 	return r
 }
 
-// autoDenied checks the workspace's deny masks.
+// autoDenied checks the deny masks of the workspace and its contexts.
 func autoDenied(ws *Workspace, ctxs []*Context, src RepoSource) bool {
-	return slices.ContainsFunc(ws.AutoDeny, denyNames(ctxs, src).in)
+	names := denyNames(ctxs, src)
+	return slices.ContainsFunc(ws.AutoDeny, names.in) ||
+		slices.ContainsFunc(ctxs, func(c *Context) bool { return slices.ContainsFunc(c.AutoDeny, names.in) })
 }
 
-// WorkspaceRules are the masks of repos whose requests are answered without
-// asking the user. Deny wins over the others, and over rules of contexts.
-type WorkspaceRules struct {
+// RequestRules are the masks of repos whose requests are answered without
+// asking the user. A workspace and each context have their own; those of a
+// context hold in every workspace that links it. Deny wins over the others,
+// wherever it is set.
+type RequestRules struct {
 	Write []string `json:"write"`
 	Read  []string `json:"read"`
 	Deny  []string `json:"deny"`
 }
 
-// Rules lists the masks of a workspace.
-func (ws *Workspace) Rules() WorkspaceRules {
-	r := WorkspaceRules{Write: []string{}, Read: []string{}, Deny: append([]string{}, ws.AutoDeny...)}
-	for _, a := range ws.AutoApprove {
+func requestRules(approve []RuleSpec, deny []string) RequestRules {
+	r := RequestRules{Write: []string{}, Read: []string{}, Deny: append([]string{}, deny...)}
+	for _, a := range approve {
 		if a.Mode == "read" {
 			r.Read = append(r.Read, a.Repos...)
 		} else {
@@ -111,14 +114,20 @@ func (ws *Workspace) Rules() WorkspaceRules {
 	return r
 }
 
-// SetRules replaces the masks of a workspace. They hold for new requests.
-func (m *Manager) SetRules(name string, r WorkspaceRules) error {
+// Rules lists the masks of a workspace.
+func (ws *Workspace) Rules() RequestRules { return requestRules(ws.AutoApprove, ws.AutoDeny) }
+
+// Rules lists the masks of a context.
+func (c *Context) Rules() RequestRules { return requestRules(c.AutoApprove, c.AutoDeny) }
+
+// specs checks the masks and returns them as they are saved.
+func (r RequestRules) specs() (approve []RuleSpec, deny []string, err error) {
 	for _, list := range []*[]string{&r.Write, &r.Read, &r.Deny} {
 		var out []string
 		for _, mask := range *list {
 			mask, err := checkMask(mask)
 			if err != nil {
-				return err
+				return nil, nil, err
 			}
 			if mask != "" && !slices.Contains(out, mask) {
 				out = append(out, mask)
@@ -126,16 +135,39 @@ func (m *Manager) SetRules(name string, r WorkspaceRules) error {
 		}
 		*list = out
 	}
-	_, err := m.updateWorkspace(name, func(ws *Workspace) error {
-		ws.AutoApprove, ws.AutoDeny = nil, r.Deny
-		for _, a := range []RuleSpec{{Mode: "write", Repos: r.Write}, {Mode: "read", Repos: r.Read}} {
-			if len(a.Repos) > 0 {
-				ws.AutoApprove = append(ws.AutoApprove, a)
-			}
+	for _, a := range []RuleSpec{{Mode: "write", Repos: r.Write}, {Mode: "read", Repos: r.Read}} {
+		if len(a.Repos) > 0 {
+			approve = append(approve, a)
 		}
+	}
+	return approve, r.Deny, nil
+}
+
+// SetRules replaces the masks of a workspace. They hold for new requests.
+func (m *Manager) SetRules(name string, r RequestRules) error {
+	approve, deny, err := r.specs()
+	if err != nil {
+		return err
+	}
+	_, err = m.updateWorkspace(name, func(ws *Workspace) error {
+		ws.AutoApprove, ws.AutoDeny = approve, deny
 		return nil
 	})
 	return err
+}
+
+// SetContextRules is SetRules for a context.
+func (m *Manager) SetContextRules(name string, r RequestRules) error {
+	approve, deny, err := r.specs()
+	if err != nil {
+		return err
+	}
+	c, err := m.Home.LoadContext(name)
+	if err != nil {
+		return err
+	}
+	c.AutoApprove, c.AutoDeny = approve, deny
+	return m.SaveContext(c)
 }
 
 func checkMask(mask string) (string, error) {

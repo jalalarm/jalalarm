@@ -26,6 +26,7 @@ type Context struct {
 	LocalRoots  []string   `yaml:"local_roots,omitempty" json:"local_roots"` // folders whose git subfolders can be requested
 	LocalDepth  int        `yaml:"local_depth,omitempty" json:"local_depth"` // how deep to look in LocalRoots, see localDepth; 1: directly inside
 	AutoApprove []RuleSpec `yaml:"auto_approve,omitempty" json:"auto_approve"`
+	AutoDeny    []string   `yaml:"auto_deny,omitempty" json:"auto_deny"` // see SetContextRules
 	Policy      string     `yaml:"policy,omitempty" json:"policy"`
 	SSHKey      string     `yaml:"ssh_key,omitempty" json:"ssh_key"` // used for git on the host for repos of this context
 	Memory      string     `yaml:"memory,omitempty" json:"memory"`
@@ -391,7 +392,7 @@ type ContextItem struct {
 }
 
 // Items lists what a context holds: prompt, servers, local repos and roots, docs,
-// auto-approve rules, settings, then the given workspaces
+// request rules, settings, then the given workspaces
 // that link it.
 func (c *Context) Items(workspaces []string) []ContextItem {
 	var out []ContextItem
@@ -422,6 +423,7 @@ func (c *Context) Items(workspaces []string) []ContextItem {
 		}
 		add(typ, r.Repos...)
 	}
+	add("auto-deny", c.AutoDeny...)
 	add("ssh-key", c.SSHKey)
 	add("policy", c.Policy)
 	add("memory", c.Memory)

@@ -16,11 +16,12 @@
         { type: 'local-root', address: '/Users/me/work' },
         { type: 'docs', address: '/Users/me/acme-docs' },
         { type: 'docs', address: '/Users/me/handbook' },
-        { type: 'auto-approve', address: 'read: *' },
+        { type: 'auto-approve-read', address: '*' },
+        { type: 'memory', address: '8g' },
         { type: 'workspace', address: 'shop' },
       ],
-      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
-      workspaces: ['shop'],
+      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], auto_deny: [], policy: '', ssh_key: '', memory: '8g', cpus: 0 },
+      rules: { write: [], read: ['*'], deny: [] }, workspaces: ['shop'],
     }],
     workspaces: [{
       name: 'shop', contexts: ['org'], rules: { write: ['team/lib-*'], read: [], deny: ['*-secrets'] }, created: ago(4000),
@@ -117,13 +118,14 @@
       const old = snap.contexts.find(x => x.name === c.name)
       const list = (type, l) => (l || []).map(address => ({ type, address }))
       const items = [...list('server', c.servers.map(s => s.group ? s.host + '/' + s.group : s.host)), ...list('local', c.local), ...list('local-root', c.local_roots),
-        ...list('docs', c.docs), ...(old ? old.items.filter(i => i.type === 'auto-approve' || i.type === 'workspace') : [])]
+        ...list('docs', c.docs), ...(old ? old.items.filter(i => i.type === 'auto-approve-read' || i.type === 'memory' || i.type === 'workspace') : [])]
       if (old) Object.assign(old, { items, settings: c })
-      else snap.contexts.push({ name: c.name, items, settings: c, workspaces: [] })
+      else snap.contexts.push({ name: c.name, items, settings: c, rules: { write: [], read: [], deny: [] }, workspaces: [] })
     },
     DeleteContext: p => without(snap.contexts, c => c.name === p.name),
     Decide: p => { const r = snap.requests.find(r => r.id === p.id); answered.unshift({ ...r, status: p.mode === 'deny' ? 'denied' : 'approved', mode: p.mode === 'deny' ? r.mode : p.mode, decided: new Date().toISOString(), auto: false }); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny' && !r.kind) feature(r.feature).repos.push(repo(r.repo, p.mode)) },
     SetRules: p => { ws(p.ws).rules = p.rules },
+    SetContextRules: p => { snap.contexts.find(c => c.name === p.context).rules = p.rules },
     SaveAgents: p => { snap.agents = results.SaveAgents = p.agents },
     StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },
     StartMCP: () => { snap.mcp = { running: true, owner: 'this app', port: 7777 } },

@@ -26,7 +26,7 @@ func (a *app) cmdMCP() *cobra.Command {
 approval loop in this terminal. Keep it running in its own terminal tab.
 
 Agents call list_repos to see what their contexts offer and request_repo to
-ask for a repo. Requests that a context's auto-approve rules allow are
+ask for a repo. Requests that auto-approve rules allow are
 cloned at once; for the others jm asks here: y (clone for writing), r
 (read-only reference), n (deny) or s (decide later). Ctrl-C stops it. Only
 one jm mcp runs per home.`,

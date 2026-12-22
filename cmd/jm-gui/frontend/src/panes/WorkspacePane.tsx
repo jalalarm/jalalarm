@@ -1,6 +1,6 @@
 import { api, age } from '../api'
 import type { WorkspaceView } from '../types'
-import { RULES } from '../Rules'
+import { RulesSection } from '../Rules'
 import { Btn, CreateBtn, Dot, Empty, confirmAction, useNotices } from '../ui'
 
 // WorkspacePane shows a workspace: its features and contexts.
@@ -63,20 +63,7 @@ export function WorkspacePane(props: {
         {linked.length ? <div>{linked.join(', ')}</div> : <span className="dim">None. Edit the workspace to add some.</span>}
       </section>
 
-      <section>
-        <h3>Request rules</h3>
-        <table className="rules">
-          <tbody>
-            {RULES.map(r => (
-              <tr key={r.key}>
-                <td className="nowrap">{r.title}</td>
-                <td>{ws.rules[r.key].length ? <span className="mono">{ws.rules[r.key].join(', ')}</span> : <span className="dim">None</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="create"><Btn onClick={props.editRules}>Edit rules</Btn></div>
-      </section>
+      <RulesSection rules={ws.rules} edit={props.editRules} />
     </div>
   )
 }

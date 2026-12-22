@@ -72,17 +72,32 @@ async function open(sel, change) {
   return { w, d, errors, calls, text, click, answer, type, systemLight, close: () => w.close() }
 }
 
+// Checks mostly wait, and each has a page of its own, so several run at once.
+const AT_ONCE = 8
+const LIMIT = 45_000 // ms for one check, so that none hangs the run
+const running = new Set()
+
+// check starts a check. It resolves when that has begun, not when it is done.
 async function check(name, sel, fn, change) {
-  const p = await open(sel, change)
+  while (running.size >= AT_ONCE) await Promise.race(running)
+  const one = runCheck(name, sel, fn, change).finally(() => running.delete(one))
+  running.add(one)
+}
+
+async function runCheck(name, sel, fn, change) {
+  let p, timer
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`not done after ${LIMIT / 1000} s`)), LIMIT) })
   try {
-    await fn(p)
+    p = await open(sel, change)
+    await Promise.race([fn(p), late])
     if (p.errors.length) throw new Error(p.errors.join('\n'))
     console.log('ok  ', name)
   } catch (e) {
     failed++
     console.log('FAIL', name, '\n     ', String(e.stack || e).split('\n').slice(0, 6).join('\n      '))
   } finally {
-    p.close()
+    clearTimeout(timer)
+    p?.close()
   }
 }
 
@@ -126,6 +141,7 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'ctx-new' }, 'Contexts/New context', 'Contexts'],
   [{ kind: 'ctx', name: 'org' }, 'Contexts/org', 'org'],
   [{ kind: 'ctx-edit', name: 'org' }, 'Contexts/org/Edit', 'org'],
+  [{ kind: 'ctx-rules', name: 'org' }, 'Contexts/org/Request rules', 'org'],
   [{ kind: 'approvals' }, 'Requests', 'Requests'],
   [{ kind: 'sandboxes' }, 'Sandboxes/Usage', 'Usage'],
   [{ kind: 'kit' }, 'Sandboxes/sbx kit', 'sbx kit'],
@@ -428,7 +444,8 @@ await check('closed session: resume', { kind: 'session', feature: 'feature/login
 
 await check('context: items, editor, offered repos', { kind: 'ctx', name: 'org' }, async p => {
   const m = p.text('.main')
-  for (const s of ['read the acme-docs folder.', 'gl.company.com', 'logged in as me', '/Users/me/code/web', 'Local folder with multiple repos', '/Users/me/work', 'Docs folders', '/Users/me/handbook', 'Other settings', 'auto-approve']) has(m, s)
+  for (const s of ['read the acme-docs folder.', 'gl.company.com', 'logged in as me', '/Users/me/code/web', 'Local folder with multiple repos', '/Users/me/work', 'Docs folders', '/Users/me/handbook', 'Other settings', '8gmemory', 'Auto-approve read-only*']) has(m, s)
+  expect(!m.includes('auto-approve'), 'rules under other settings too')
   expect(![...p.d.querySelectorAll('.main button')].some(b => /List repos|Refresh|Reload/.test(b.textContent)), 'a load button')
   has(p.text('.main'), 'github.com/acme/billing')
   has(m, 'max depth 3')
@@ -556,7 +573,7 @@ await check('server group: picked from the groups on the server', { kind: 'ctx-e
 await check('repo list: only local, only remote, or one server', { kind: 'ctx', name: 'org' }, async p => {
   const from = p.d.querySelector('select[aria-label="Show repos from"]')
   expect([...from.options].map(o => o.textContent).join() === 'All repos,Local,Remote,gl.company.com', 'choices ' + from.textContent)
-  const rows = () => [...p.d.querySelectorAll('.main table tr td:first-child')].map(t => t.textContent).join()
+  const rows = () => [...p.d.querySelectorAll('.main table:not(.rules) tr td:first-child')].map(t => t.textContent).join()
   const choose = async v => {
     Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(from, v)
     from.dispatchEvent(new p.w.Event('change', { bubbles: true }))
@@ -610,6 +627,17 @@ await check('workspace: request rules', { kind: 'ws', name: 'shop' }, async p =>
   const c = p.calls.find(c => c.method === 'SetRules')
   expect(c && JSON.stringify(c.params) === '{"ws":"shop","rules":{"write":[],"read":["team/**"],"deny":["*-secrets"]}}', 'SetRules ' + JSON.stringify(c))
   await until('shown', () => p.text('.rules')?.includes('Auto-approve read-onlyteam/**'))
+})
+
+await check('context: request rules', { kind: 'ctx', name: 'org' }, async p => {
+  has(p.text('.rules'), 'Auto-approveNoneAuto-approve read-only*Auto-denyNone')
+  await p.click('Edit rules')
+  has(p.text('.pane-head'), 'every workspace this context is linked to')
+  await p.type(p.d.querySelector('input[aria-label="Add to Auto-deny"]'), '*-secrets')
+  await p.click('Save')
+  const c = p.calls.find(c => c.method === 'SetContextRules')
+  expect(c && JSON.stringify(c.params) === '{"context":"org","rules":{"write":[],"read":["*"],"deny":["*-secrets"]}}', 'SetContextRules ' + JSON.stringify(c))
+  await until('shown', () => p.text('.rules')?.includes('Auto-deny*-secrets'))
 })
 
 await check('messages: a queue at the bottom that disappears', { kind: 'settings' }, async p => {
@@ -819,5 +847,6 @@ await check('selection saved by a version with hosts', { kind: 'host', host: 'lo
   has(p.text('.main h2'), 'Workspaces')
 })
 
+await Promise.all(running)
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

@@ -90,17 +90,18 @@ type Snapshot struct {
 type ContextView struct {
 	Name       string        `json:"name"`
 	Items      []ContextItem `json:"items"`
+	Rules      RequestRules  `json:"rules"`
 	Settings   *Context      `json:"settings"`
 	Workspaces []string      `json:"workspaces"`
 }
 
 // WorkspaceView is a workspace with its features.
 type WorkspaceView struct {
-	Name     string         `json:"name"`
-	Contexts []string       `json:"contexts"`
-	Rules    WorkspaceRules `json:"rules"`
-	Features []FeatureView  `json:"features"`
-	Created  time.Time      `json:"created"`
+	Name     string        `json:"name"`
+	Contexts []string      `json:"contexts"`
+	Rules    RequestRules  `json:"rules"`
+	Features []FeatureView `json:"features"`
+	Created  time.Time     `json:"created"`
 }
 
 type FeatureView struct {
@@ -317,7 +318,7 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 		if err != nil {
 			continue
 		}
-		snap.Contexts = append(snap.Contexts, ContextView{Name: n, Items: c.Items(used[n]), Settings: c, Workspaces: used[n]})
+		snap.Contexts = append(snap.Contexts, ContextView{Name: n, Items: c.Items(used[n]), Rules: c.Rules(), Settings: c, Workspaces: used[n]})
 	}
 	s.reading.RLock()
 	states, _ := m.Engine.List(ctx)
@@ -526,12 +527,22 @@ func (s *Service) Unlink(_ context.Context, p LinkParams) (Empty, error) {
 
 // SetRulesParams are the masks of a workspace.
 type SetRulesParams struct {
-	WS    string         `json:"ws"`
-	Rules WorkspaceRules `json:"rules"`
+	WS    string       `json:"ws"`
+	Rules RequestRules `json:"rules"`
 }
 
 func (s *Service) SetRules(_ context.Context, p SetRulesParams) (Empty, error) {
 	return Empty{}, s.M.SetRules(p.WS, p.Rules)
+}
+
+// SetContextRulesParams are the masks of a context.
+type SetContextRulesParams struct {
+	Context string       `json:"context"`
+	Rules   RequestRules `json:"rules"`
+}
+
+func (s *Service) SetContextRules(_ context.Context, p SetContextRulesParams) (Empty, error) {
+	return Empty{}, s.M.SetContextRules(p.Context, p.Rules)
 }
 
 // AddRepo clones a repo into a feature and returns its folder name.
@@ -873,6 +884,7 @@ func (s *Service) Handlers() map[string]Handler {
 		"Decide":            handler(s.Decide),
 		"RequestLog":        handler(s.RequestLog),
 		"SetRules":          handler(s.SetRules),
+		"SetContextRules":   handler(s.SetContextRules),
 		"SaveAgents":        handler(s.SaveAgents),
 		"SetClaudeToken":    handler(s.SetClaudeToken),
 		"RemoveClaudeToken": handler(s.RemoveClaudeToken),

@@ -79,6 +79,7 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Change | `jm set ctx` | Context, Edit | `SaveContext` | `Manager.SaveContext` |
 | List | `jm get ctx` | Contexts, left menu | `Snapshot` | `Home.ListContexts` |
 | Show, with the repos it offers | `jm describe ctx` | Context | `ContextRepos` | `Manager.Offered`, `Manager.SearchOffered` |
+| Request rules (auto-approve, auto-deny) | missing | Context, Edit rules | `SetContextRules` | `Manager.SetContextRules` |
 | Delete | `jm delete ctx` | Context | `DeleteContext` | `Manager.RemoveContext` |
 | Login state of a server | on purpose: noted by `jm create ctx` and `jm set ctx`, with the command to run | Context, Log in, Install | `ServerLogin` | `Manager.ServerLogin` |
 | Pick a group of a server | on purpose: typed as part of the address | Context form | `ServerGroups` | `Manager.ServerGroups` |

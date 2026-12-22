@@ -25,6 +25,7 @@ export interface Context {
   local_roots: string[] | null
   local_depth: number // levels to look for repos in local_roots; 0 is the default
   auto_approve: RuleSpec[] | null
+  auto_deny: string[] | null
   policy: string
   ssh_key: string
   memory: string
@@ -34,6 +35,7 @@ export interface Context {
 export interface ContextView {
   name: string
   items: ContextItem[] | null
+  rules: RequestRules
   settings: Context
   workspaces: string[] | null
 }
@@ -59,13 +61,13 @@ export interface SessionInfo {
 export interface RepoView { name: string; mode: string; source: string; pr?: string }
 export interface PortMap { host: number; sandbox: number }
 
-// WorkspaceRules are masks of repos whose requests are answered without asking.
-export interface WorkspaceRules { write: string[]; read: string[]; deny: string[] }
+// RequestRules are masks of repos whose requests are answered without asking.
+export interface RequestRules { write: string[]; read: string[]; deny: string[] }
 
 export interface WorkspaceView {
   name: string
   contexts: string[] | null
-  rules: WorkspaceRules
+  rules: RequestRules
   features: FeatureView[] | null
   created: string
 }
@@ -162,7 +164,7 @@ export type Selection =
   | { kind: 'ws-edit' | 'ws-rules'; name: string }
   | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'sandboxes' | 'kit' | 'image-new' | 'settings' }
   | { kind: 'image'; name: string }
-  | { kind: 'ws' | 'ctx' | 'ctx-edit'; name: string }
+  | { kind: 'ws' | 'ctx' | 'ctx-edit' | 'ctx-rules'; name: string }
   | { kind: 'feature'; name: string }
   | { kind: 'feature-new'; ws: string }
   | { kind: 'push'; feature: string; repos: string[] }

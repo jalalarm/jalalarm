@@ -605,7 +605,7 @@ func (a *app) getCtx() *cobra.Command {
 		Long: `List contexts, or one by name, with a row for each thing a context holds.
 
 TYPE is one of: prompt, server, archived, local, local-root, local-depth, docs,
-auto-approve, auto-approve-read, ssh-key, policy, memory, cpus,
+auto-approve, auto-approve-read, auto-deny, ssh-key, policy, memory, cpus,
 workspace (a workspace that links the context). The repos a context offers:
 jm describe ctx <name>.`,
 		Example: `  jm get ctx
