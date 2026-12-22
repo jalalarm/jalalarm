@@ -112,7 +112,7 @@ jm link ctx org -w shop                # for a workspace created without it
 
 - **Name lookup order (agent requests):** `--local` repos, then git folders in each `--local-root`, then the servers. A name that fits several server repos is refused with their full names.
 - **Nested folders:** repos in a `--local-root` are offered down to 4 levels deep; `--local-depth` (1 to 10) changes that, and 1 means directly inside. `~/work/platform/api` is offered as `work/platform/api`; just `api` works too if no other local repo has that name. Repos inside other repos, hidden folders and `node_modules` are skipped.
-- **Request rules:** a workspace can answer repo requests without asking you. In the app, open it and click **Edit rules**: masks like `team/api`, `team/lib-*` or `team/**` to auto-approve, auto-approve read-only, or auto-deny. Deny wins. Rules in a context file (`auto_approve: ["acme/lib-*"]`) still apply too; `jm get ctx` shows them. `memory` and `cpus` can also only be set in files.
+- **Request rules:** a workspace can answer repo requests without asking you. In the app, open it and click **Edit rules**: masks like `team/api`, `team/lib-*`, `team/**` or `*` for every repo to auto-approve, auto-approve read-only, or auto-deny. Deny wins. Rules in a context file (`auto_approve: ["acme/lib-*"]`) still apply too; `jm get ctx` shows them. `memory` and `cpus` can also only be set in files.
 - **Push:** pushing sends the branch back into your local checkout.
 - **Refused:** paths inside the jm home, and symlinked folders inside a root.
 

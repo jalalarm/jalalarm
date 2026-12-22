@@ -7,10 +7,11 @@ import (
 	"strings"
 )
 
-// Masks name repos by their full path without the server, like team/api. A *
-// stands for a part of a name, a ** for any groups and names below. A mask
-// can start with the server. Local repos go by folder name, those deeper in
-// a local folder only by their full path.
+// Masks name repos by their path, like team/api, and can start with the
+// server. A * stands for a part of a name, a ** for any groups and names
+// below. A mask without a slash means repos of that name anywhere, so * is
+// every repo. Case does not matter. All lists read masks the same way; only
+// approving is stricter for local repos deep in a folder, see approveNames.
 
 // maskMatches compares a mask with a repo's path. A full path on this
 // computer needs a mask that is one too: masks for other repos must not
@@ -33,30 +34,60 @@ func partsMatch(mask, repo []string) bool {
 	return ok && partsMatch(mask[1:], repo[1:])
 }
 
-// autoDenied checks the workspace's deny masks. They are read generously: in
-// any case, and a mask without a slash means repos of that name anywhere.
+// repoNames is what masks are compared with: the paths of a repo, and its
+// names for masks without a slash.
+type repoNames struct{ paths, names []string }
+
+func (r repoNames) in(mask string) bool {
+	mask = strings.ToLower(mask)
+	fits := func(n string) bool { return maskMatches(mask, strings.ToLower(n)) }
+	return slices.ContainsFunc(r.paths, fits) || !strings.Contains(mask, "/") && slices.ContainsFunc(r.names, fits)
+}
+
+func remoteNames(src RepoSource) repoNames {
+	return repoNames{[]string{src.FullName, src.String()}, []string{path.Base(src.FullName)}}
+}
+
+// denyNames are all names a repo has.
+func denyNames(ctxs []*Context, src RepoSource) repoNames {
+	if src.Kind != "local" {
+		return remoteNames(src)
+	}
+	r := repoNames{[]string{src.Path}, []string{path.Base(src.Path)}}
+	for _, c := range ctxs {
+		for _, o := range c.LocalRepos() {
+			if o.Source == src.Path {
+				r.paths, r.names = append(r.paths, o.FullName), append(r.names, path.Base(o.FullName))
+			}
+		}
+	}
+	return r
+}
+
+// approveNames are the same for a remote repo. A local one has its path and,
+// unless it is deeper in a local folder, its name: a mask for other repos
+// must not approve one the user may not know is offered.
+func approveNames(ctxs []*Context, src RepoSource) repoNames {
+	if src.Kind != "local" {
+		return remoteNames(src)
+	}
+	r := repoNames{paths: []string{src.Path}}
+	for _, c := range ctxs {
+		if c.Name != src.Context {
+			continue
+		}
+		for _, o := range c.LocalRepos() {
+			if o.Source == src.Path && !strings.Contains(o.FullName, "/") {
+				r.names = append(r.names, o.FullName)
+			}
+		}
+	}
+	return r
+}
+
+// autoDenied checks the workspace's deny masks.
 func autoDenied(ws *Workspace, ctxs []*Context, src RepoSource) bool {
-	names := []string{src.FullName, src.String()}
-	if src.Kind == "local" {
-		names = []string{src.Path}
-		for _, c := range ctxs {
-			for _, r := range c.LocalRepos() {
-				if r.Source == src.Path {
-					names = append(names, r.FullName)
-				}
-			}
-		}
-	}
-	for _, mask := range ws.AutoDeny {
-		mask = strings.ToLower(mask)
-		for _, n := range names {
-			n = strings.ToLower(n)
-			if maskMatches(mask, n) || !strings.Contains(mask, "/") && maskMatches(mask, path.Base(n)) {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(ws.AutoDeny, denyNames(ctxs, src).in)
 }
 
 // WorkspaceRules are the masks of repos whose requests are answered without

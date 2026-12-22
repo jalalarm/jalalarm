@@ -2,6 +2,7 @@ package jm
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -95,15 +96,16 @@ func TestRuleExamples(t *testing.T) {
 	repos := []string{"team/api", "team/lib-a", "team/sub/lib-b", "team/devops", "team/devops-tools", "devops/terraform", "team/devops/x"}
 	for _, c := range []struct {
 		mask, want string
-		denyOnly   bool
 	}{
-		{"team/api", "team/api", false},
-		{"team/lib-*", "team/lib-a", false},
-		{"team/**", "team/api team/lib-a team/sub/lib-b team/devops team/devops-tools team/devops/x", false},
-		{"gl.company.com/team/**", "team/api team/lib-a team/sub/lib-b team/devops team/devops-tools team/devops/x", false},
-		{"devops", "team/devops", true},
-		{"*devops*", "team/devops team/devops-tools", true},
-		{"**/devops/**", "devops/terraform team/devops/x", true},
+		{"*", strings.Join(repos, " ")},
+		{"team/api", "team/api"},
+		{"Team/Api", "team/api"},
+		{"team/lib-*", "team/lib-a"},
+		{"team/**", "team/api team/lib-a team/sub/lib-b team/devops team/devops-tools team/devops/x"},
+		{"gl.company.com/team/**", "team/api team/lib-a team/sub/lib-b team/devops team/devops-tools team/devops/x"},
+		{"devops", "team/devops"},
+		{"*devops*", "team/devops team/devops-tools"},
+		{"**/devops/**", "devops/terraform team/devops/x"},
 	} {
 		var denied, approved []string
 		for _, r := range repos {
@@ -118,12 +120,35 @@ func TestRuleExamples(t *testing.T) {
 		if got := strings.Join(denied, " "); got != c.want {
 			t.Errorf("deny %s: %s", c.mask, got)
 		}
-		if got := strings.Join(approved, " "); !c.denyOnly && got != c.want {
+		if got := strings.Join(approved, " "); got != c.want {
 			t.Errorf("approve %s: %s", c.mask, got)
 		}
 	}
 	src := RepoSource{Kind: "gitlab", Host: "gl.other.com", FullName: "team/api"}
 	if autoDenied(&Workspace{AutoDeny: []string{"gl.company.com/team/**"}}, nil, src) {
 		t.Error("a mask with a server covers another one")
+	}
+
+	// Local repos: one directly in a local folder, one deeper.
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	testutil.NewRepo(t, filepath.Join(root, "tool"), false)
+	testutil.NewRepo(t, filepath.Join(root, "sub", "deep"), false)
+	ctxs := []*Context{{Name: "loc", LocalRoots: []string{root}}}
+	for _, c := range []struct {
+		mask, repo    string
+		deny, approve bool
+	}{
+		{"*", "tool", true, true},
+		{"*", "sub/deep", true, false},
+		{root + "/**", "tool", true, true},
+		{root + "/**", "sub/deep", true, true},
+	} {
+		src := RepoSource{Kind: "local", Path: filepath.Join(root, c.repo), Context: "loc"}
+		if got := autoDenied(&Workspace{AutoDeny: []string{c.mask}}, ctxs, src); got != c.deny {
+			t.Errorf("deny %s on %s: %v", c.mask, c.repo, got)
+		}
+		if got := m.autoApproved(&Workspace{AutoApprove: []RuleSpec{{Mode: "write", Repos: []string{c.mask}}}}, ctxs, src, "write"); got != c.approve {
+			t.Errorf("approve %s on %s: %v", c.mask, c.repo, got)
+		}
 	}
 }

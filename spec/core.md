@@ -49,7 +49,7 @@ A workspace with features and a context that is linked can't be deleted.
 - The agent's call waits up to 50 seconds, then returns "pending" so the agent can go on working.
 - Every answered request is kept, with its answer and time, also after its feature is deleted.
 - **A workspace has masks that answer repo requests without asking:** auto-approve, auto-approve read-only and auto-deny. Deny wins. All other requests wait for the user. Rules in a context's file (`auto_approve`) approve too.
-- A mask is a repo's path like `team/api`; `*` stands for a part of a name, `**` for everything below. It can start with the server. A deny mask without a slash means repos of that name in every group.
+- A mask is a repo's path like `team/api`; `*` stands for a part of a name, `**` for everything below. It can start with the server. A mask without a slash means repos of that name in every group, so `*` is every repo. Case doesn't matter. All three lists and the rules of contexts read masks the same way; the one exception is in [security.md](security.md).
 - Masks answer only agents' repo requests. They do not limit what the user adds, or package downloads.
 
 ## Private packages

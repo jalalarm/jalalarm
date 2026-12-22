@@ -139,32 +139,16 @@ func (m *Manager) dropRequests(slug string) error {
 
 // autoApproved checks the rules of the workspace and its contexts.
 func (m *Manager) autoApproved(ws *Workspace, ctxs []*Context, src RepoSource, mode string) bool {
-	// Remote repos match "owner/repo"; local repos match their folder name,
-	// and ones deeper in a local folder only their full path: a rule for
-	// other repos must not cover them.
-	key := src.FullName
-	if src.Kind == "local" {
-		if src.Context == "" {
-			return false
-		}
-		key = src.Path
-		for _, c := range ctxs {
-			if c.Name != src.Context {
-				continue
-			}
-			for _, r := range c.LocalRepos() {
-				if r.Source == src.Path && !strings.Contains(r.FullName, "/") {
-					key = r.FullName
-				}
-			}
-		}
+	if src.Kind == "local" && src.Context == "" {
+		return false
 	}
+	names := approveNames(ctxs, src)
 	rules := append([]RuleSpec{}, ws.AutoApprove...)
 	for _, c := range ctxs {
 		rules = append(rules, c.AutoApprove...)
 	}
 	for _, r := range rules {
-		if r.Allows(key, mode) || src.Kind != "local" && r.onServer(src.Host).Allows(src.String(), mode) {
+		if r.Allows(names, mode) {
 			return true
 		}
 	}

@@ -199,13 +199,13 @@ auto_approve:
 		t.Fatalf("rules: %+v", c.AutoApprove)
 	}
 	w, r := c.AutoApprove[0], c.AutoApprove[1]
-	if !w.Allows("acme/lib-auth", "write") || !w.Allows("acme/lib-auth", "read") || w.Allows("acme/api", "write") {
+	if !w.Allows(repoNames{paths: []string{"acme/lib-auth"}}, "write") || !w.Allows(repoNames{paths: []string{"acme/lib-auth"}}, "read") || w.Allows(repoNames{paths: []string{"acme/api"}}, "write") {
 		t.Error("write rule")
 	}
-	if !r.Allows("acme/api", "read") || r.Allows("acme/api", "write") || r.Allows("other/x", "read") {
+	if !r.Allows(repoNames{paths: []string{"acme/api"}}, "read") || r.Allows(repoNames{paths: []string{"acme/api"}}, "write") || r.Allows(repoNames{paths: []string{"other/x"}}, "read") {
 		t.Error("read rule")
 	}
-	if r.Allows("acme/a/b", "read") {
+	if r.Allows(repoNames{paths: []string{"acme/a/b"}}, "read") {
 		t.Error("glob * must not cross /")
 	}
 }

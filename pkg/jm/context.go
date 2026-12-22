@@ -83,29 +83,13 @@ func (r RuleSpec) MarshalYAML() (any, error) {
 	return plain(r), nil
 }
 
-// Allows reports whether the rule approves repo (owner/name) in mode.
-// A write rule also approves read requests.
-func (r RuleSpec) Allows(repo, mode string) bool {
+// Allows reports whether the rule approves a repo in mode. A write rule also
+// approves read requests.
+func (r RuleSpec) Allows(repo repoNames, mode string) bool {
 	if r.Mode == "read" && mode != "read" {
 		return false
 	}
-	for _, g := range r.Repos {
-		if maskMatches(g, repo) {
-			return true
-		}
-	}
-	return false
-}
-
-// onServer is the part of a rule whose masks start with a server.
-func (r RuleSpec) onServer(host string) RuleSpec {
-	var masks []string
-	for _, g := range r.Repos {
-		if strings.HasPrefix(g, host+"/") {
-			masks = append(masks, g)
-		}
-	}
-	return RuleSpec{Mode: r.Mode, Repos: masks}
+	return slices.ContainsFunc(r.Repos, repo.in)
 }
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)

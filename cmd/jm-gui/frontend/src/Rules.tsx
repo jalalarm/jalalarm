@@ -11,18 +11,16 @@ export const RULES = [
 ] as const
 
 // EXAMPLES are masks and what they cover; TestRuleExamples in pkg/jm checks them.
-const EXAMPLES: { title: string; masks: [mask: string, covers: string][] }[] = [
-  { title: 'In every list', masks: [
-    ['team/api', 'only this repo'],
-    ['team/lib-*', 'repos directly in team whose name starts with lib-'],
-    ['team/**', 'everything in team and its subgroups'],
-    ['gl.company.com/team/**', 'the same, but only on this server'],
-  ] },
-  { title: 'Only in Auto-deny', masks: [
-    ['devops', 'repos named devops in any group, but not the repos inside a group called devops'],
-    ['*devops*', 'repos with devops in their name, in any group'],
-    ['**/devops/**', 'everything inside a group called devops, at any level'],
-  ] },
+const EXAMPLES: [mask: string, covers: string][] = [
+  ['*', 'every repo'],
+  ['team/api', 'only this repo'],
+  ['team/lib-*', 'repos directly in team whose name starts with lib-'],
+  ['team/**', 'everything in team and its subgroups'],
+  ['gl.company.com/team/**', 'the same, but only on this server'],
+  ['devops', 'repos named devops in any group, but not the repos inside a group called devops'],
+  ['*devops*', 'repos with devops in their name, in any group'],
+  ['**/devops/**', 'everything inside a group called devops, at any level'],
+  ['~/work/**', 'every local repo below this folder'],
 ]
 
 // RulesForm edits which repo requests are answered without asking.
@@ -35,13 +33,11 @@ export function RulesForm(props: { ws: WorkspaceView; onCancel: () => void; onDo
       {RULES.map(r => <ListField key={r.key} label={r.title} hint={r.hint} placeholder={r.example} list={lists[r.key]} />)}
       <section>
         <h3>Examples</h3>
+        <p className="dim">They work the same in every list. One exception: local repos in nested folders are auto-approved only by a mask with their path, like the last one.</p>
         <table>
-          {EXAMPLES.map(e => (
-            <tbody key={e.title}>
-              <tr><th colSpan={2}>{e.title}</th></tr>
-              {e.masks.map(([mask, covers]) => <tr key={mask}><td className="mono nowrap">{mask}</td><td>{covers}</td></tr>)}
-            </tbody>
-          ))}
+          <tbody>
+            {EXAMPLES.map(([mask, covers]) => <tr key={mask}><td className="mono nowrap">{mask}</td><td>{covers}</td></tr>)}
+          </tbody>
         </table>
       </section>
       <div className="form-actions">

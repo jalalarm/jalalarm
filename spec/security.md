@@ -21,7 +21,7 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 - They can get only what the workspace's contexts offer, even if a wrong name would lead elsewhere.
 - An approval adds exactly the repo the user saw. If its name means another local repo by then, the approval fails.
 - A deny mask of a workspace wins over every approval rule and ignores case. Agents are told that the repo is not allowed.
-- An auto-approve rule covers a repo in a nested local folder only by its full path.
+- An auto-approve rule covers a repo in a nested local folder only by its full path, so `*` doesn't cover it.
 - Approvals are stored outside the sandbox, so an agent can't approve itself.
 - Agents see names and descriptions of repos and packages, never the lists' raw answers or logins.
 
