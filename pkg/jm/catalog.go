@@ -72,7 +72,11 @@ func (m *Manager) catalogProblem(ctx context.Context, s Server, err error) Serve
 }
 
 func (m *Manager) catalogPath(s Server) string {
-	return m.Home.Path("cache", "catalog", s.Type+"_"+strings.ReplaceAll(s.String(), "/", "_")+".json")
+	name := s.Type + "_" + strings.ReplaceAll(s.String(), "/", "_")
+	if s.Archived {
+		name += "+archived"
+	}
+	return m.Home.Path("cache", "catalog", name+".json")
 }
 
 // cachedCatalog is the saved list of a server, if it is at most maxAge old.
@@ -89,8 +93,7 @@ func (m *Manager) cachedCatalog(s Server, maxAge time.Duration) (catalogFile, bo
 // pageSize of each server, and whether there are more. Without a query these
 // are the ones changed last. Servers that could not be asked are returned
 // with the reason. from limits where to look: local, remote or one server.
-// archived finds only archived repos, which are left out otherwise.
-func (m *Manager) SearchOffered(ctx context.Context, c *Context, query, from string, archived bool) (out []CatalogRepo, more bool, failed []ServerStatus) {
+func (m *Manager) SearchOffered(ctx context.Context, c *Context, query, from string) (out []CatalogRepo, more bool, failed []ServerStatus) {
 	var servers []Server
 	for _, s := range c.Servers {
 		if from == "" || from == "remote" || from == s.String() {
@@ -102,11 +105,11 @@ func (m *Manager) SearchOffered(ctx context.Context, c *Context, query, from str
 	errs := make([]error, len(servers))
 	var wg sync.WaitGroup
 	for i, s := range servers {
-		wg.Go(func() { lists[i], full[i], errs[i] = m.SearchServer(ctx, s, query, archived) })
+		wg.Go(func() { lists[i], full[i], errs[i] = m.SearchServer(ctx, s, query) })
 	}
 	wg.Wait()
 	if from == "" || from == "local" {
-		out = searchCatalog(c.LocalRepos(), query, archived)
+		out = SearchCatalog(c.LocalRepos(), query)
 	}
 	for i, s := range servers {
 		if errs[i] != nil {
@@ -122,16 +125,15 @@ func (m *Manager) SearchOffered(ctx context.Context, c *Context, query, from str
 // SearchServer finds up to pageSize repos a server offers, and whether there
 // may be more. GitLab does the searching itself. GitHub can't search only the
 // user's repos, so there the list is loaded once an hour and searched here.
-// The repos are either all archived or all not.
-func (m *Manager) SearchServer(ctx context.Context, s Server, query string, archived bool) ([]CatalogRepo, bool, error) {
+func (m *Manager) SearchServer(ctx context.Context, s Server, query string) ([]CatalogRepo, bool, error) {
 	q := strings.TrimPrefix(strings.TrimSpace(query), "https://")
 	q = strings.Trim(strings.TrimPrefix(q, s.Host), "/")
 	if s.Type == "github" {
 		all, err := m.Catalog(ctx, s, catalogTTL)
-		found := searchCatalog(all, q, archived)
+		found := SearchCatalog(all, q)
 		if err == nil && len(found) == 0 && q != "" {
 			if all, err = m.Catalog(ctx, s, catalogMiss); err == nil { // maybe a new repo
-				found = searchCatalog(all, q, archived)
+				found = SearchCatalog(all, q)
 			}
 		}
 		if len(found) > pageSize {
@@ -144,17 +146,20 @@ func (m *Manager) SearchServer(ctx context.Context, s Server, query string, arch
 	if len(q) >= 3 {
 		search += "search_namespaces=true&search=" + url.QueryEscape(q) + "&"
 	}
-	repos, err := m.gitlabRepos(ctx, s, search, archived, false)
+	repos, err := m.gitlabRepos(ctx, s, search, false)
 	if err != nil {
 		return nil, false, err
 	}
-	more := len(repos) >= pageSize
-	repos = s.offers(repos)
-	for i := range repos {
-		repos[i].Archived = archived // short records do not say
+	old := 0
+	for _, r := range repos {
+		if r.Archived {
+			old++
+		}
 	}
+	more := old >= pageSize || len(repos)-old >= pageSize // they are separate lists
+	repos = s.offers(repos)
 	if len(q) < 3 {
-		repos = searchCatalog(repos, q, archived)
+		repos = SearchCatalog(repos, q)
 	}
 	return repos, more, nil
 }
@@ -169,16 +174,17 @@ func (m *Manager) named(ctx context.Context, s Server, name string, maxAge time.
 	if strings.Contains(name, "/") {
 		search = "search_namespaces=true&" + search
 	}
-	repos, err := m.gitlabRepos(ctx, s, search, false, true)
+	repos, err := m.gitlabRepos(ctx, s, search, true)
 	return s.offers(repos), err
 }
 
 // offers completes the repos of a server's answer with their full path.
-// Names that jm could not clone or that are outside the group are left out.
+// Names that jm could not clone or that are outside the group are left out,
+// and archived repos unless the server is set to offer them.
 func (s Server) offers(all []CatalogRepo) []CatalogRepo {
 	var repos []CatalogRepo
 	for _, r := range all {
-		if src, err := remoteSource(s.Type, s.Host, r.FullName, ""); err == nil && s.has(r.FullName) {
+		if src, err := remoteSource(s.Type, s.Host, r.FullName, ""); err == nil && s.has(r.FullName) && (s.Archived || !r.Archived) {
 			r.Source = src.String()
 			repos = append(repos, r)
 		}
@@ -205,7 +211,7 @@ func (m *Manager) Catalog(ctx context.Context, s Server, maxAge time.Duration) (
 	if s.Type == "github" {
 		all, err = m.githubRepos(ctx, s)
 	} else {
-		all, err = m.gitlabRepos(ctx, s, "", false, true)
+		all, err = m.gitlabRepos(ctx, s, "", true)
 	}
 	if err != nil {
 		return nil, err
@@ -240,8 +246,28 @@ func (m *Manager) githubRepos(ctx context.Context, s Server) ([]CatalogRepo, err
 }
 
 // gitlabRepos reads a server's repos that fit the search parameters: all, or
-// only the first page. They are either all archived or all not.
-func (m *Manager) gitlabRepos(ctx context.Context, s Server, search string, archived, all bool) ([]CatalogRepo, error) {
+// only the first page. Archived ones come last, if the server offers them.
+func (m *Manager) gitlabRepos(ctx context.Context, s Server, search string, all bool) ([]CatalogRepo, error) {
+	if !s.Archived {
+		return m.gitlabList(ctx, s, search, false, all)
+	}
+	var old []CatalogRepo
+	var oldErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { old, oldErr = m.gitlabList(ctx, s, search, true, all) })
+	repos, err := m.gitlabList(ctx, s, search, false, all)
+	wg.Wait()
+	if err = errors.Join(err, oldErr); err != nil {
+		return nil, err
+	}
+	for i := range old {
+		old[i].Archived = true // short records do not say
+	}
+	return append(repos, old...), nil
+}
+
+// gitlabList reads either the archived repos or the others.
+func (m *Manager) gitlabList(ctx context.Context, s Server, search string, archived, all bool) ([]CatalogRepo, error) {
 	// Short records: full ones take GitLab several times as long.
 	params := fmt.Sprintf("simple=true&archived=%t&%s", archived, search)
 	if s.Group == "" {
@@ -418,19 +444,11 @@ func (m *Manager) ResolveRequest(ctx context.Context, ref string, ctxs []*Contex
 	return RepoSource{}, notOffered(ref)
 }
 
-// SearchCatalog filters repos by a case-insensitive substring of name or
-// description. Archived ones are left out.
+// SearchCatalog filters repos by a case-insensitive substring of name or description.
 func SearchCatalog(repos []CatalogRepo, q string) []CatalogRepo {
-	return searchCatalog(repos, q, false)
-}
-
-func searchCatalog(repos []CatalogRepo, q string, archived bool) []CatalogRepo {
 	q = strings.ToLower(strings.TrimSpace(q))
 	var out []CatalogRepo
 	for _, r := range repos {
-		if r.Archived != archived {
-			continue
-		}
 		if q == "" || strings.Contains(strings.ToLower(r.FullName), q) || strings.Contains(strings.ToLower(r.Description), q) {
 			out = append(out, r)
 		}

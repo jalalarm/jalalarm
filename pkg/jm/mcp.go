@@ -182,6 +182,7 @@ type catRepo struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	InFeature   bool   `json:"in_feature,omitempty"`
+	Archived    bool   `json:"archived,omitempty" jsonschema:"nothing can be pushed to it: request it with mode read"`
 }
 
 type listReposOut struct {

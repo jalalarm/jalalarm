@@ -254,6 +254,7 @@ func gitlabServers(ctxs []*Context) []Server {
 	var out []Server
 	for _, c := range ctxs {
 		for _, s := range c.Servers {
+			s.Archived = false // no difference here
 			if s.Type == "gitlab" && !slices.Contains(out, s) {
 				out = append(out, s)
 			}
@@ -389,7 +390,7 @@ func (m *Manager) offeredRepos(ctx context.Context, ft *Feature, ctxs []*Context
 	var notes noteSet
 	for _, c := range ctxs {
 		for _, sv := range c.Servers {
-			found, more, err := m.SearchServer(ctx, sv, query, false)
+			found, more, err := m.SearchServer(ctx, sv, query)
 			if err != nil {
 				notes.add(firstLine(m.catalogProblem(ctx, sv, err).Problem()))
 				continue
@@ -399,7 +400,7 @@ func (m *Manager) offeredRepos(ctx context.Context, ft *Feature, ctxs []*Context
 				if servers > 1 || local[name] {
 					name = r.Source // the same name can be elsewhere too
 				}
-				repos = append(repos, catRepo{Name: name, Description: r.Description, InFeature: have[r.Source]})
+				repos = append(repos, catRepo{Name: name, Description: r.Description, Archived: r.Archived, InFeature: have[r.Source]})
 			}
 			if more {
 				notes.add(fmt.Sprintf("%s has more matching repos; refine the query", sv))

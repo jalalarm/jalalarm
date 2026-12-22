@@ -45,7 +45,7 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 |---|---|
 | `jm create ws <name> [-c ctx]...` | create a workspace |
 | `jm create feature <name> -w <ws> [-r repo]... [--read repo]... [-p port] [--agent codex]` | create a feature: sandbox plus branch `<name>` in a clone of each `-r` repo; `--read` repos are read-only references under `_ref/` |
-| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github]] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
+| `jm create ctx <name> [--prompt text] [--server host[/group] [--type gitlab\|github] [--archived]] [--local] [--local-root [--local-depth n]] [--docs]` | create a context; the lists can be repeated |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
 | `jm get ws [name]` | table of workspaces |
 | `jm get feature [name] [-w ws]` | table of features |
@@ -80,6 +80,7 @@ A context offers repos from your company's GitLab or GitHub. You only give the a
 glab auth login --hostname gl.company.com                    # once; gh auth login --hostname … for GitHub
 jm create ctx company --server gl.company.com                # every repo you are a member of
 jm create ctx team --server gl.company.com/team              # only one group
+jm set ctx team --server gl.company.com/team --archived      # its archived repos too
 ```
 
 - **Logins:** jm stores none. It uses those of `glab` and `gh` on your computer to list, clone, fetch and push repos and to open merge requests. The app shows each server's login and has **Log in** and **Install** buttons.
@@ -158,7 +159,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches.
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), sync, new session.
-- **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers (**Archived** shows the archived ones).
+- **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
 - **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
 - **Settings:** the agent tool server, the Claude token and the activity log.
 

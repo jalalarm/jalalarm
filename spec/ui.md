@@ -27,7 +27,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 
 ## Pages
 
-- **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server. A button next to that switches to archived repos.
+- **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
 - **Workspace:** its features and contexts; link and unlink contexts.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.
 - **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal.

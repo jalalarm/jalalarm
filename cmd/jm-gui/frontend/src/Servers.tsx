@@ -81,7 +81,7 @@ export function ServerLine({ server, onLogin }: { server: Server; onLogin: () =>
   }, [status?.state])
   return (
     <div className="server">
-      <div className="server-row"><span className="mono">{serverName(server)}</span><span className="dim">{server.type === 'github' ? 'GitHub' : 'GitLab'}</span></div>
+      <div className="server-row"><span className="mono">{serverName(server)}</span><span className="dim">{server.type === 'github' ? 'GitHub' : 'GitLab'}{server.archived ? ', with archived repos' : ''}</span></div>
       <LoginLine status={status} recheck={() => check(true)} />
     </div>
   )
@@ -103,6 +103,7 @@ function ServerRow(props: { value: Server; onChange: (s: Server) => void; onRemo
         </select>
         <button type="button" className="x" title={`Remove server ${value.host}`} onClick={props.onRemove}>×</button>
       </div>
+      <label className="check"><input type="checkbox" checked={!!value.archived} onChange={e => props.onChange({ ...value, archived: e.target.checked })} />Include archived repos</label>
       {value.host.trim() ? <LoginLine status={status} recheck={() => check(true)} /> : null}
     </div>
   )
@@ -125,33 +126,27 @@ export function ServersField(props: { value: Server[]; onChange: (change: (old: 
         <div className="list-add"><Btn small onClick={() => {
           const key = next.current++
           setKeys(k => [...k, key])
-          props.onChange(old => [...old, { host: '', type: '', group: '' }])
+          props.onChange(old => [...old, { host: '', type: '', group: '', archived: false }])
         }}>+ Add server</Btn></div>
       </div>
     </div>
   )
 }
 
-// RepoSearchBar is the search box of a repo list, with a choice of where to look
-// and a button for archived repos. Only servers have those.
+// RepoSearchBar is the search box of a repo list, with a choice of where to look.
 export function RepoSearchBar(props: {
   origins: [string, string][]
   query: string
   setQuery: (q: string) => void
   from: string
   setFrom: (f: string) => void
-  archived: boolean
-  setArchived: (on: boolean) => void
 }) {
-  const { archived } = props
   return (
     <div className="search-bar">
       <input aria-label="Search repos" placeholder="Search repos" value={props.query} onChange={e => props.setQuery(e.target.value)} />
       <select aria-label="Show repos from" value={props.from} onChange={e => props.setFrom(e.target.value)}>
         {props.origins.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select>
-      <button type="button" className={`btn ${archived ? 'primary' : 'plain'}`} aria-pressed={archived} title={archived ? 'Show the other repos again' : 'Show only archived repos'}
-        onClick={() => props.setArchived(!archived)}>Archived</button>
     </div>
   )
 }

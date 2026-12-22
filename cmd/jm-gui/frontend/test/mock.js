@@ -19,7 +19,7 @@
         { type: 'auto-approve', address: 'read: *' },
         { type: 'workspace', address: 'shop' },
       ],
-      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '' }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
+      settings: { name: 'org', prompt: 'API contracts: get the team/api-specs repo.\nArchitecture: read the acme-docs folder.', docs: ['/Users/me/acme-docs', '/Users/me/handbook'], servers: [{ host: 'gl.company.com', type: 'gitlab', group: '', archived: false }], local: ['/Users/me/code/web'], local_roots: ['/Users/me/work'], local_depth: 3, auto_approve: [{ mode: 'read', repos: ['*'] }], policy: '', ssh_key: '', memory: '', cpus: 0 },
       workspaces: ['shop'],
     }],
     workspaces: [{
@@ -155,10 +155,11 @@
       }
       if (method === 'ServerLogin') return JSON.stringify(login(JSON.parse(params)))
       if (method === 'ContextRepos') {
-        const { query, from, archived } = JSON.parse(params), q = query.toLowerCase()
+        const { query, from } = JSON.parse(params), q = query.toLowerCase()
         await new Promise(r => setTimeout(r, 150))
-        const old = [{ full_name: 'platform/legacy-billing', source: 'gl.company.com/platform/legacy-billing', description: 'Replaced by billing', archived: true }]
-        const repos = archived ? old.filter(r => r.source.includes(q) && from !== 'local') : [...results.ContextRepos.repos, ...(q ? [{ full_name: 'platform/tools/deploy', source: 'gl.company.com/platform/tools/deploy', description: 'Only found by searching' }] : [])]
+        const old = snap.contexts.some(c => c.name === JSON.parse(params).name && c.settings.servers.some(s => s.archived))
+          ? [{ full_name: 'platform/legacy-billing', source: 'gl.company.com/platform/legacy-billing', description: 'Replaced by billing', archived: true }] : []
+        const repos = [...results.ContextRepos.repos, ...old, ...(q ? [{ full_name: 'platform/tools/deploy', source: 'gl.company.com/platform/tools/deploy', description: 'Only found by searching' }] : [])]
           .filter(r => (r.source + r.description).toLowerCase().includes(q))
           .filter(r => { const local = r.source.startsWith('/'); return !from || (from === 'local' ? local : from === 'remote' ? !local : r.source.startsWith(from + '/')) })
         const c = snap.contexts.find(c => c.name === JSON.parse(params).name)

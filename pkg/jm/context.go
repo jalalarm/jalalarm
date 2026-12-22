@@ -154,9 +154,12 @@ func (h *Home) SaveContext(c *Context) error {
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(servers, s) {
-			servers = append(servers, s)
+		same := func(o Server) bool { return o.Type == s.Type && o.String() == s.String() }
+		if i := slices.IndexFunc(servers, same); i >= 0 {
+			servers[i].Archived = servers[i].Archived || s.Archived
+			continue
 		}
+		servers = append(servers, s)
 	}
 	c.Servers = servers
 	c.Prompt = strings.TrimSpace(c.Prompt)

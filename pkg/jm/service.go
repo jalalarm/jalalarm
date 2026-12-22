@@ -239,10 +239,9 @@ type MCPParams struct {
 }
 
 type ContextReposParams struct {
-	Name     string `json:"name"`
-	Query    string `json:"query"`
-	From     string `json:"from"`     // "" (all), "local", "remote", or a server as in Server.String
-	Archived bool   `json:"archived"` // only archived repos, else none of them
+	Name  string `json:"name"`
+	Query string `json:"query"`
+	From  string `json:"from"` // "" (all), "local", "remote", or a server as in Server.String
 }
 
 // ContextReposResult has the repos found, and the servers that could not be
@@ -402,7 +401,7 @@ func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) (Conte
 		return ContextReposResult{}, err
 	}
 	var res ContextReposResult
-	res.Repos, res.More, res.Failed = s.M.SearchOffered(ctx, c, p.Query, p.From, p.Archived)
+	res.Repos, res.More, res.Failed = s.M.SearchOffered(ctx, c, p.Query, p.From)
 	return res, nil
 }
 

@@ -7,8 +7,7 @@ import type { CatalogRepo, ContextView, ServerStatus } from './types'
 // right away, then those matching the query once typing pauses. The servers
 // do the searching, so it works with any number of repos.
 // from limits where to look: '' (everywhere), local, remote or one server.
-// archived shows only the archived repos, which are left out otherwise.
-export function useRepoSearch(contexts: string[], query: string, from: string, archived: boolean) {
+export function useRepoSearch(contexts: string[], query: string, from: string) {
   const [found, setFound] = useState<CatalogRepo[]>([])
   const [failed, setFailed] = useState<ServerStatus[]>([])
   const [more, setMore] = useState(false)
@@ -24,7 +23,7 @@ export function useRepoSearch(contexts: string[], query: string, from: string, a
     setLoading(true)
     const t = setTimeout(async () => {
       try {
-        const all = await Promise.all(names.split('\n').filter(Boolean).map(n => api.contextRepos(n, q, from, archived)))
+        const all = await Promise.all(names.split('\n').filter(Boolean).map(n => api.contextRepos(n, q, from)))
         if (gone) return
         const once = <T,>(list: T[], key: (t: T) => string) => [...new Map(list.map(x => [key(x), x])).values()]
         setFound(once(all.flatMap(r => r.repos ?? []), r => r.source))
@@ -38,14 +37,14 @@ export function useRepoSearch(contexts: string[], query: string, from: string, a
     }, started.current ? 300 : 0)
     started.current = true
     return () => { gone = true; clearTimeout(t) }
-  }, [names, q, from, archived, round])
+  }, [names, q, from, round])
 
   // While a search runs, narrow down what is already there.
   const isFrom = (source: string) => {
     const local = source.startsWith('/')
     return !from || (from === 'local' ? local : from === 'remote' ? !local : source.startsWith(from + '/'))
   }
-  const repos = loading ? found.filter(r => !!r.archived === archived && isFrom(r.source) && r.source.toLowerCase().includes(q.toLowerCase())) : found
+  const repos = loading ? found.filter(r => isFrom(r.source) && r.source.toLowerCase().includes(q.toLowerCase())) : found
   return { repos, failed, setFailed, more, error, loading, reload: () => setRound(n => n + 1) }
 }
 

@@ -26,8 +26,7 @@ export function RepoPicker(props: {
   const [added, setAdded] = useState<string[]>([])
   const [filter, setFilter] = useState('')
   const [from, setFrom] = useState('')
-  const [archived, setArchived] = useState(false)
-  const { repos, failed, setFailed, more, error, loading, reload } = useRepoSearch(props.contexts.map(c => c.name), filter, from, archived)
+  const { repos, failed, setFailed, more, error, loading, reload } = useRepoSearch(props.contexts.map(c => c.name), filter, from)
 
   const about = new Map(repos.map(r => [r.source, r]))
   const have = new Set(props.have ?? [])
@@ -51,7 +50,7 @@ export function RepoPicker(props: {
     <div className="field">
       <span className="label">Repos</span>
       <span className="hint">Write: cloned on the feature's branch, to work on and push. Read: a read-only copy for reference.</span>
-      <RepoSearchBar origins={repoOrigins(props.contexts)} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} archived={archived} setArchived={setArchived} />
+      <RepoSearchBar origins={repoOrigins(props.contexts)} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} />
       <div className="repo-table">
         <table>
           <thead><tr><th className="tick">WRITE</th><th className="tick">READ</th><th>REPO</th><th /></tr></thead>
@@ -68,7 +67,7 @@ export function RepoPicker(props: {
                 </tr>
               )
             })}
-            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : archived ? 'No archived repos match.' : filter.trim() || from ? 'No repos match.' : 'No repos offered. Add one by path below.'}</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : filter.trim() || from ? 'No repos match.' : 'No repos offered. Add one by path below.'}</td></tr> : null}
           </tbody>
         </table>
       </div>

@@ -170,7 +170,7 @@ func TestCatalogCache(t *testing.T) {
 	s := Server{Host: "github.com", Type: "github", Group: "acme"}
 
 	repos, err := m.Catalog(ctx, s, catalogTTL)
-	if err != nil || len(repos) != 3 {
+	if err != nil || len(repos) != 2 {
 		t.Fatalf("catalog: %v %+v", err, repos)
 	}
 	if _, err := m.Catalog(ctx, s, catalogTTL); err != nil {
@@ -186,8 +186,9 @@ func TestCatalogCache(t *testing.T) {
 	if got := SearchCatalog(repos, "invoice"); len(got) != 1 || got[0].FullName != "acme/billing" {
 		t.Errorf("search: %+v", got)
 	}
-	if got := SearchCatalog(repos, ""); len(got) != 2 {
-		t.Errorf("archived not hidden: %+v", got)
+	s.Archived = true // must not use the list without them
+	if repos, err := m.Catalog(ctx, s, catalogTTL); err != nil || len(repos) != 3 || !repos[2].Archived {
+		t.Errorf("with archived: %+v %v", repos, err)
 	}
 }
 

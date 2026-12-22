@@ -148,7 +148,7 @@ func TestNestedLocalRepos(t *testing.T) {
 		if err := m.SaveContext(c); err != nil {
 			t.Fatal(err)
 		}
-		found, _, _ := m.SearchOffered(ctx, c, q, "", false)
+		found, _, _ := m.SearchOffered(ctx, c, q, "")
 		var out []string
 		for _, r := range found {
 			out = append(out, r.FullName)

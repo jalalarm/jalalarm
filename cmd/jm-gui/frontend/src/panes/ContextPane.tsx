@@ -66,10 +66,9 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
   const { run } = useNotices()
   const [filter, setFilter] = useState('')
   const [from, setFrom] = useState('')
-  const [archived, setArchived] = useState(false)
   const linkedWS = (ctx.workspaces ?? [])
   const servers = ctx.settings.servers ?? []
-  const { repos, failed, more, error, loading, reload } = useRepoSearch([ctx.name], filter, from, archived)
+  const { repos, failed, more, error, loading, reload } = useRepoSearch([ctx.name], filter, from)
   const others = (ctx.items ?? []).filter(it => it.type !== 'workspace' && it.type !== 'server' && it.type !== 'prompt' && it.type !== 'local-depth' && !GROUPS.some(([t]) => t === it.type))
 
   return (
@@ -112,7 +111,7 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
       <section>
         <h3>Repos it offers</h3>
         <div className="row">
-          <RepoSearchBar origins={repoOrigins([ctx])} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} archived={archived} setArchived={setArchived} />
+          <RepoSearchBar origins={repoOrigins([ctx])} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} />
         </div>
         <table>
           <tbody>
@@ -124,7 +123,7 @@ export function ContextPane(props: { ctx: ContextView; edit: () => void; onGone:
             ))}
           </tbody>
         </table>
-        {!repos.length && !loading ? <Empty>{archived ? 'No archived repos match.' : filter.trim() || from ? 'No repos match.' : 'No repos.'}</Empty> : null}
+        {!repos.length && !loading ? <Empty>{filter.trim() || from ? 'No repos match.' : 'No repos.'}</Empty> : null}
         <div className="hint">{loading ? 'Searching…' : more ? 'There are more repos; type to search all of them.' : ''}&nbsp;</div>
         {error ? <div className="error-text">{error}</div> : null}
         {failed.map(st => <div key={st.host} className="error-text">{st.host}: {st.state === 'error' ? st.detail : 'its repos are not listed; see Servers above'}</div>)}

@@ -22,6 +22,8 @@ type Server struct {
 	Host  string `yaml:"host" json:"host"`
 	Type  string `yaml:"type" json:"type"`             // gitlab | github
 	Group string `yaml:"group,omitempty" json:"group"` // GitLab group or GitHub owner; empty: every repo the user is a member of
+	// Archived offers archived repos too.
+	Archived bool `yaml:"archived,omitempty" json:"archived"`
 }
 
 func (s Server) String() string {
@@ -77,6 +79,7 @@ func (s Server) check() (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
+	out.Archived = s.Archived
 	if out.Type == "" {
 		out.Type = s.Type
 	}
