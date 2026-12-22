@@ -21,7 +21,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 | New session, new window | Name (session only), Agent, Command: picking an agent fills in its full command, which can be changed for this time |
 | New context | Name, Prompt, Servers (with one checkbox to include archived repos), Local repos, Local folder with multiple repos (with max depth), Docs folders |
 
-- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It shows repos the workspace's contexts offer, with a search box; what is ticked stays in view. The new feature form offers only those; Add repos on a feature also takes other repos by address or folder.
+- **Repos of a feature are a table** with a **write** and a **read** checkbox per repo; ticking one clears the other. It shows repos the workspace's contexts offer, with a search box; what is ticked stays in view. No other repos can be added there: a repo has to be in one of the workspace's contexts.
 - **Anything that can have several values is a list:** one row per item with a × and a way to add more. Text areas are only for free text, never for one item per line.
 - **Folders are chosen with the system's folder dialog,** several at once on macOS. A path can also be typed.
 - Text typed into an "add" box but not added yet is saved too.
@@ -50,7 +50,7 @@ The chosen colors apply to every page and to the embedded terminals, whose text 
 ## Not wanted
 
 - Adding repos to a feature from the context page.
-- Adding repos by address or folder in the new feature form.
+- Adding repos by address or folder in the new feature form or on Add repos.
 - An activity log.
 - A choice to push with uncommitted changes.
 - Memory and CPU fields, and auto-approve fields in the context form.

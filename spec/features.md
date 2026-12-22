@@ -31,7 +31,7 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 
 | Function | CLI | App | App call | Code |
 |---|---|---|---|---|
-| Add | `jm add repo` | Feature, Add repos | `AddRepo` | `Manager.AddFullRepo` |
+| Add | `jm add repo` | Feature, Add repos; on purpose only repos the contexts offer | `AddRepo` | `Manager.AddFullRepo` |
 | List with git status | `jm get repo` | Feature | `RepoStatus` | `Manager.Status` |
 | Delete | `jm delete repo` | Feature | `DeleteClone` | `Manager.RemoveRepo` |
 | Diff | `jm diff` | Feature, Diff | `Diff` | `Manager.Diff`, `Manager.DiffText` |

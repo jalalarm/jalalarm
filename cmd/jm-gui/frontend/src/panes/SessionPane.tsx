@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { OpenExternal, OpenTerminal } from '../../wailsjs/go/main/App'
 import { CommandField, firstCommand } from '../Agents'
 import { api, age, splitArgs } from '../api'
@@ -6,6 +6,8 @@ import { COPY_HINT, Terminal } from '../Terminal'
 import { savedTerminal } from '../terminalApp'
 import type { Agent, FeatureView, SessionInfo, WindowInfo } from '../types'
 import { Btn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
+
+const TAB_WAIT_MS = 5000 // longer than one reload of the state
 
 export function SessionPane(props: {
   feature: FeatureView
@@ -18,6 +20,25 @@ export function SessionPane(props: {
   const { run } = useNotices()
   const [attempt, setAttempt] = useState(0)
   const [detached, setDetached] = useState(false)
+
+  // A clicked tab is shown as active at once. That ends when the state says
+  // so too, when switching failed, or after a while: the window may have been
+  // switched again in the terminal meanwhile.
+  const here = `${ft.name}/${name}`
+  const [clicked, setClicked] = useState<{ at: string; index: number } | null>(null)
+  const active = session?.wins?.find(w => w.active)?.index
+  const shown = clicked?.at === here ? clicked.index : active
+  useEffect(() => {
+    if (!clicked) return
+    if (clicked.at !== here || clicked.index === active) { setClicked(null); return }
+    const t = setTimeout(() => setClicked(null), TAB_WAIT_MS)
+    return () => clearTimeout(t)
+  }, [clicked, here, active])
+  const selectTab = async (w: WindowInfo) => {
+    const mine = { at: here, index: w.index }
+    setClicked(mine)
+    if (!await run(() => api.selectWindow(ft.name, name, String(w.index)))) setClicked(c => c === mine ? null : c)
+  }
 
   if (!session) {
     return <Empty>Session {name} is gone from {ft.name}.</Empty>
@@ -66,11 +87,11 @@ export function SessionPane(props: {
 
       <div className="tabs">
         {wins.map(w => (
-          <div key={`${w.index}/${w.name}`} className={'tab' + (w.active ? ' active' : '') + (w.running ? '' : ' exited')}>
+          <div key={`${w.index}/${w.name}`} className={'tab' + (w.running && w.index === shown ? ' active' : '') + (w.running ? '' : ' exited')}>
             <button className="tab-name"
               title={(w.argv ?? []).join(' ') + (w.running ? '' : ' (exited)')}
               disabled={!w.running || !running}
-              onClick={() => run(() => api.selectWindow(ft.name, session.name, String(w.index)))}>
+              onClick={() => selectTab(w)}>
               {w.running ? <span className="tab-num">{w.index}</span> : null}{w.name}
             </button>
             <button className="tab-x" title={`Close ${w.name}`} onClick={() => closeWindow(w)}>×</button>

@@ -1,37 +1,29 @@
 import { useState } from 'react'
-import { api, pickFolders } from './api'
+import { api } from './api'
 import { LoginLine, RepoSearchBar } from './Servers'
 import type { ContextView } from './types'
-import { Btn, useNotices } from './ui'
 import { repoOrigins, useRepoSearch } from './useRepoSearch'
 
 // Picks is what the user ticked: full repo path -> how to clone it.
 export type Picks = Record<string, 'write' | 'read'>
 
-// withDraft counts a path left in the box as ticked for writing.
-export const withDraft = (p: Picks, draft: string): Picks => draft.trim() && !p[draft.trim()] ? { ...p, [draft.trim()]: 'write' } : p
-
 // RepoPicker is a table of the repos the contexts offer, each with a write
-// and a read checkbox. With setDraft, other repos can be added by full path.
+// and a read checkbox.
 export function RepoPicker(props: {
   contexts: ContextView[]
   have?: string[] // repos the feature already has: not listed
   value: Picks
-  draft?: string // a path typed but not added yet
-  setDraft?: (text: string) => void
   onChange: (change: (old: Picks) => Picks) => void
 }) {
-  const { value, draft: path = '', setDraft: setPath } = props
-  const { run } = useNotices()
-  const [added, setAdded] = useState<string[]>([])
+  const { value } = props
   const [filter, setFilter] = useState('')
   const [from, setFrom] = useState('')
   const { repos, failed, setFailed, more, error, loading, reload } = useRepoSearch(props.contexts.map(c => c.name), filter, from)
 
   const about = new Map(repos.map(r => [r.source, r]))
   const have = new Set(props.have ?? [])
-  // What is ticked or was added stays in view, whatever the search finds.
-  const kept = [...new Set([...added, ...Object.keys(value)])].filter(s => !about.has(s))
+  // What is ticked stays in view, whatever the search finds.
+  const kept = Object.keys(value).filter(s => !about.has(s))
   const rows = [...kept, ...about.keys()].filter(s => !have.has(s))
 
   const set = (source: string, mode: 'write' | 'read', on: boolean) => props.onChange(old => {
@@ -40,12 +32,6 @@ export function RepoPicker(props: {
     else delete next[source]
     return next
   })
-  const add = (source: string) => {
-    if (!source) return
-    if (!added.includes(source)) setAdded(a => [...a, source])
-    set(source, 'write', true)
-  }
-
   return (
     <div className="field">
       <span className="label">Repos</span>
@@ -67,7 +53,7 @@ export function RepoPicker(props: {
                 </tr>
               )
             })}
-            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : filter.trim() || from ? 'No repos match.' : setPath ? 'No repos offered. Add one by path below.' : 'No repos offered. They come from the contexts of the workspace.'}</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : filter.trim() || from ? 'No repos match.' : 'No repos offered. They come from the contexts of the workspace.'}</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -83,14 +69,6 @@ export function RepoPicker(props: {
           }} />
         </div>
       ))}
-      {setPath ? (
-        <div className="row">
-          <input className="repo-path mono" placeholder="Another repo: /Users/me/code/api, gl.company.com/team/api or a git URL" value={path} onChange={e => setPath(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(path.trim()); setPath('') } }} />
-          <Btn small disabled={!path.trim()} onClick={() => { add(path.trim()); setPath('') }}>Add to list</Btn>
-          <Btn small onClick={() => run(async () => (await pickFolders('Choose repo folders')).forEach(add))}>Choose folders…</Btn>
-        </div>
-      ) : null}
     </div>
   )
 }

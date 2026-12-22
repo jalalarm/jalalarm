@@ -84,9 +84,13 @@ a { color: var(--accent); }
 section { margin: 14px 0; }
 h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; }
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; color: var(--dim); font-weight: 600; font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+th { text-align: left; color: var(--text); font-weight: 700; font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--line); }
 td { padding: 5px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 td .dot { margin-right: 6px; }
+th:first-child, td:first-child { padding-left: 0; } /* in line with the heading above */
+/* a checkbox that is part of the name after it */
+.check-name { display: flex; align-items: flex-start; gap: 8px; }
+.check-name input { flex: none; margin: 2px 0 0; }
 tr.click { cursor: pointer; } tr.click:hover { background: var(--panel2); }
 .mono { font-family: Menlo, "DejaVu Sans Mono", monospace; font-size: 12px; }
 .dim { color: var(--dim); }
@@ -169,9 +173,10 @@ textarea { resize: vertical; font-family: Menlo, monospace; font-size: 12px; }
 .repo-table { border: 1px solid var(--line); border-radius: 6px; max-height: 320px; overflow-y: auto; }
 .repo-table th { position: sticky; top: 0; background: var(--panel); }
 .repo-table tr:last-child td { border-bottom: 0; }
-.repo-table .tick { width: 58px; text-align: center; }
+.repo-table .tick { width: 50px; }
+.repo-table .tick input { margin: 2px 0 0; }
+.repo-table th:first-child, .repo-table td:first-child { padding-left: 8px; } /* it has a border */
 .field .repo-table input { width: auto; }
-.field input.repo-path { flex: 1; width: auto; }
 
 /* editable and plain lists */
 .list-field { margin-bottom: 18px; }

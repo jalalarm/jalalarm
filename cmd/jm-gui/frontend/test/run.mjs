@@ -235,6 +235,15 @@ await check('settings: the Claude token is set or can be added', { kind: 'settin
   expect(c.params.token === 'sk-ant-oat01-new', 'SetClaudeToken ' + JSON.stringify(c))
 })
 
+await check('feature: the checkbox is part of the repo name', { kind: 'feature', name: 'feature/login' }, async p => {
+  const box = name => p.d.querySelector(`input[aria-label="Select ${name}"]`)
+  const cell = box('github.com/acme/api').closest('td')
+  expect(cell.cellIndex === 0 && cell.textContent.includes('github.com/acme/api') && cell.closest('table').tHead.rows[0].cells[0].textContent === 'REPO', 'not in the REPO column')
+  expect(box('github.com/acme/lib-auth').disabled, 'a read-only repo can be ticked')
+  box('github.com/acme/api').click()
+  await until('picked', () => [...p.d.querySelectorAll('button')].some(b => b.textContent === 'Push 1'))
+})
+
 await check('settings: the terminal app that sessions open in', { kind: 'settings' }, async p => {
   const radio = id => p.d.querySelector(`input[name=terminal][value=${id}]`)
   await until('listed', () => radio('ghostty'))
@@ -324,6 +333,27 @@ await check('running session: tabs and terminal', { kind: 'session', feature: 'f
   expect(c && c.params.window === '1' && c.params.session === 'main', 'SelectWindow ' + JSON.stringify(c))
   for (const s of ['Open in Terminal', 'Delete']) has(p.text('.pane-head'), s)
   expect(p.d.querySelector('.tabs').lastElementChild.textContent === 'New window', 'New window is not after the tabs')
+})
+
+await check('tabs: a clicked one is active at once', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
+  const active = () => [...p.d.querySelectorAll('.tab.active .tab-name')].map(t => t.textContent).join()
+  const tab = name => [...p.d.querySelectorAll('.tab-name')].find(t => t.textContent === name)
+  const real = p.w.go.main.App.Call
+  let finish
+  p.w.go.main.App.Call = (method, params) => method === 'SelectWindow'
+    ? new Promise((ok, fail) => { finish = { ok: () => ok(real(method, params)), fail } }) : real(method, params)
+  expect(active() === '0claude', 'at first ' + active())
+  tab('1bash').click()
+  await sleep(50)
+  expect(active() === '1bash', 'waits for the sandbox: ' + active())
+  finish.ok()
+  await sleep(300)
+  expect(active() === '1bash', 'after the switch ' + active())
+  tab('0claude').click()
+  await sleep(50)
+  expect(active() === '0claude', 'back ' + active())
+  finish.fail('sandbox is gone')
+  await until('failed switch undone', () => active() === '1bash')
 })
 
 await check('terminal: select and copy while a program has the mouse', { kind: 'session', feature: 'feature/login', name: 'main' }, async p => {
@@ -659,16 +689,11 @@ await check('add repos to a feature', { kind: 'feature', name: 'feature/login' }
   await p.click('Add repos')
   expect(!p.text('.repo-table').includes('github.com/acme/api'), 'lists a repo the feature has')
   await tick(p, 'Read github.com/acme/billing')
-  await p.click('Choose folders…')
-  expect(ticked(p) === 'Write /Users/me/My Code/tool,Write /Users/me/My Code/site,Read github.com/acme/billing', 'ticked: ' + ticked(p))
-  await tick(p, 'Write /Users/me/My Code/tool')
-  await tick(p, 'Write /Users/me/My Code/site')
-  await p.type(p.d.querySelector('.repo-path'), 'github.com/other/tool')
+  expect(!p.d.querySelector('.repo-path') && !p.text('.form').includes('Choose folders'), 'other repos can be added')
   await p.click('Add')
   await sleep(100)
   const adds = p.calls.filter(c => c.method === 'AddRepo').map(c => `${c.params.feature} ${c.params.ref} ${c.params.read_only}`)
-  expect(adds.join() === 'feature/login github.com/acme/billing true,feature/login github.com/other/tool false', 'AddRepo ' + adds)
-  has(p.text('.main'), 'github.com/other/tool')
+  expect(adds.join() === 'feature/login github.com/acme/billing true', 'AddRepo ' + adds)
 })
 
 await check('workspace page: features and contexts, no repos', { kind: 'ws', name: 'shop' }, async p => {

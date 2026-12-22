@@ -89,16 +89,19 @@ export function FeaturePane(props: {
         <h3>Repos</h3>
         {repos.length ? (
           <table>
-            <thead><tr><th /><th>REPO</th><th>MODE</th><th>BRANCH</th><th>COMMITS</th><th>UNCOMMITTED</th><th>PUSHED</th><th>FOLDER</th><th /></tr></thead>
+            <thead><tr><th>REPO</th><th>MODE</th><th>BRANCH</th><th>COMMITS</th><th>UNCOMMITTED</th><th>PUSHED</th><th>FOLDER</th><th /></tr></thead>
             <tbody>
               {repos.map(r => {
                 const st = status?.find(s => s.name === r.name)
                 const write = r.mode === 'write'
                 return (
                   <tr key={r.name}>
-                    <td>{write ? <input type="checkbox" checked={picked.includes(r.name)}
-                      onChange={e => setPicked(p => e.target.checked ? [...p, r.name] : p.filter(x => x !== r.name))} /> : null}</td>
-                    <td className="mono">{r.source}{r.pr ? <a className="pr" href={r.pr} target="_blank" rel="noreferrer"> PR</a> : null}</td>
+                    <td className="mono"><div className="check-name">
+                      <input type="checkbox" aria-label={`Select ${r.source}`} checked={picked.includes(r.name)}
+                        disabled={!write} title={write ? undefined : 'Read-only: not fetched or pushed'}
+                        onChange={e => setPicked(p => e.target.checked ? [...p, r.name] : p.filter(x => x !== r.name))} />
+                      <span>{r.source}{r.pr ? <a className="pr" href={r.pr} target="_blank" rel="noreferrer"> PR</a> : null}</span>
+                    </div></td>
                     <td>{r.mode}</td>
                     <td>{write ? (st?.branch ?? '…') : ''}</td>
                     <td>{write && st ? st.commits : ''}</td>

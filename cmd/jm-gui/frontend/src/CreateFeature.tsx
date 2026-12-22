@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AgentSelect, program } from './Agents'
 import { api, splitArgs } from './api'
-import { Picks, RepoPicker, withDraft } from './RepoPicker'
+import { Picks, RepoPicker } from './RepoPicker'
 import type { Agent, ContextView, Image } from './types'
 import { Btn, Field, FormPage, useNotices } from './ui'
 
@@ -64,17 +64,15 @@ export function CreateFeature(props: { ws: string; contexts: ContextView[]; agen
 // AddRepos clones more repos into an existing feature.
 export function AddRepos(props: { feature: string; have: string[]; contexts: ContextView[]; onCancel: () => void; onDone: () => void }) {
   const [repos, setRepos] = useState<Picks>({})
-  const [draft, setDraft] = useState('')
-  const all = withDraft(repos, draft)
   const { run } = useNotices()
-  const list = Object.keys(all)
+  const list = Object.keys(repos)
   return (
     <FormPage title={`Add repos to ${props.feature}`} intro="They are cloned into the feature's folder; a running agent sees them at once.">
-      <RepoPicker contexts={props.contexts} have={props.have} value={repos} onChange={setRepos} draft={draft} setDraft={setDraft} />
+      <RepoPicker contexts={props.contexts} have={props.have} value={repos} onChange={setRepos} />
       <div className="form-actions">
         <Btn kind="primary" disabled={!list.length} onClick={async () => {
           const ok = await run(async () => {
-            for (const r of list) await api.addRepo(props.feature, r, '', all[r] === 'read')
+            for (const r of list) await api.addRepo(props.feature, r, '', repos[r] === 'read')
           }, list.length === 1 ? 'repo added' : `${list.length} repos added`)
           if (ok) props.onDone()
         }}>Add</Btn>
