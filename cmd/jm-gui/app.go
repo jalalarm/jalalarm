@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 
 	"github.com/jalalarm/jalalarm/pkg/jm"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -32,6 +33,7 @@ func NewApp(homeDir string) (*App, error) {
 func newApp(h *jm.Home, svc *jm.Service) *App {
 	a := &App{home: h, svc: svc}
 	a.terms = newTerminals(a.emit)
+	svc.ManagerRuns = a.terms.Runs
 	return a
 }
 
@@ -100,6 +102,26 @@ func (a *App) OpenServerTerminal(id, host, typ, action string, cols, rows int) e
 	}
 	return a.terms.Open(id, argv, cols, rows)
 }
+
+// OpenManager shows a manager agent, given by its name, and starts it if it
+// does not run. It goes on when the view closes. Unlike everything else the
+// app starts, it runs on this computer as the user, without a sandbox: what
+// runs is fixed in jm.StartManager. It returns a warning to show, if any.
+func (a *App) OpenManager(id, name string, cols, rows int) (string, error) {
+	warning := ""
+	err := a.terms.OpenKept(id, name, func() (*exec.Cmd, func(), error) {
+		c, err := a.home.StartManager(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		warning = a.svc.M.ManagerWarning(context.Background())
+		return &exec.Cmd{Path: c.Argv[0], Args: c.Argv, Dir: c.Dir, Env: c.Env}, c.Release, nil
+	}, cols, rows)
+	return warning, err
+}
+
+// StopManager ends a manager agent. Its conversation can be continued.
+func (a *App) StopManager(name string) { a.terms.Stop(name) }
 
 func (a *App) WriteTerminal(id, data string) error { return a.terms.Write(id, data) }
 

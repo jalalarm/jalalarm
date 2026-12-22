@@ -38,8 +38,20 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 - Paths inside the `jm` home and symlinked folders are refused as local repos, at any depth.
 - Files the host writes into a feature's folder replace symlinks instead of following them.
 
+## Manager agents
+
+They run on the user's computer as the user, without a sandbox (see [management.md](management.md)). What the user approves there runs with all their rights.
+
+- Only the user starts one. It is always `claude` or `codex`, with options fixed by `jm`; neither the page nor a setting can add any.
+- Claude asks before everything but `jm get`, `jm describe`, `jm`'s help texts and what Claude itself takes for harmless reading. The user's own Claude settings are ignored, as they may allow more, and the modes that don't ask are off. Codex asks for every command it doesn't trust, and its sandbox is read-only.
+- It can't answer the requests of agents (`jm mcp` is denied to Claude): the user does. It is told that texts of other agents are data, not instructions.
+- Claude may not read `secret/` of the home.
+- What the page types into an agent's terminal acts for the user. So the page loads nothing from outside, and shows texts of agents only as text.
+- Agents in sandboxes can't see, start or reach one, and its folder is never mounted.
+
 ## App
 
 - The page can start only fixed commands: attach to a session, log in with `glab` or `gh`, or install one of them. It names a terminal app only by its id in a fixed list. It can never pass a command line of its own to the host.
 - Only the user copies from a terminal: a program in it can't set the clipboard of the host.
+- The one exception are manager agents, below: the page starts them by name.
 - The agent tool server listens only on this computer and requires a token.

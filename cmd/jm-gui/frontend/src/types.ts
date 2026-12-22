@@ -32,6 +32,9 @@ export interface Context {
   cpus: number
 }
 
+// ManagerView is an agent that manages jm. It runs on this computer.
+export interface ManagerView { name: string; agent: string; created: string; running: boolean }
+
 export interface ContextView {
   name: string
   items: ContextItem[] | null
@@ -139,6 +142,7 @@ export interface Snapshot {
   requests: Request[] | null
   mcp: MCPStatus
   agents: Agent[]
+  managers: ManagerView[] | null
   images: Image[] | null
   stock_agents: string[]
   claude_token: boolean
@@ -163,6 +167,8 @@ export interface CatalogRepo { full_name: string; source: string; description?: 
 export type Selection =
   | { kind: 'ws-edit' | 'ws-rules'; name: string }
   | { kind: 'workspaces' | 'ws-new' | 'contexts' | 'ctx-new' | 'approvals' | 'sandboxes' | 'kit' | 'image-new' | 'settings' }
+  | { kind: 'managers' | 'manager-new' }
+  | { kind: 'manager'; name: string }
   | { kind: 'image'; name: string }
   | { kind: 'ws' | 'ctx' | 'ctx-edit' | 'ctx-rules'; name: string }
   | { kind: 'feature'; name: string }

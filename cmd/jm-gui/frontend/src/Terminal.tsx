@@ -29,7 +29,8 @@ function decode(b64: string): Uint8Array {
 
 // Terminal shows with xterm.js what start opens under the given terminal id.
 // It starts once: give it another key to start again. Closing the view ends
-// the command; for a session that is only its attachment.
+// the command; for a session that is only its attachment, and an agent under
+// Management goes on.
 export function Terminal(props: {
   start: (id: string, cols: number, rows: number) => Promise<void>
   onExit: (code: number) => void

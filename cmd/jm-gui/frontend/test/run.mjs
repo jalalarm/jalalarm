@@ -44,6 +44,11 @@ async function open(sel, change) {
     const res = await plain(method, params)
     return method === 'Snapshot' && change ? JSON.stringify({ ...JSON.parse(res), ...change }) : res
   }
+  // Calls of the app itself, not of jm, are noted the same way.
+  for (const m of ['OpenManager', 'StopManager', 'CloseTerminal']) {
+    const f = w.go.main.App[m]
+    w.go.main.App[m] = (...params) => { calls.push({ method: m, params }); return f(...params) }
+  }
   w.go.main.App.Call = (method, params) => { calls.push({ method, params: JSON.parse(params || '{}') }); return real(method, params) }
   w.eval(appJS)
   await sleep(600)
@@ -112,7 +117,7 @@ const until = async (what, cond) => {
 await check('left menu: workspaces first, then contexts, requests, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
   let at = -1
-  for (const s of ['Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Requests', 'Sandboxes', 'Settings']) {
+  for (const s of ['Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Management', 'main', 'ops', 'Requests', 'Sandboxes', 'Settings']) {
     const i = side.indexOf(s, at + 1)
     expect(i > at, `"${s}" missing or out of order in: ${side}`)
     at = i
@@ -142,6 +147,9 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'ctx', name: 'org' }, 'Contexts/org', 'org'],
   [{ kind: 'ctx-edit', name: 'org' }, 'Contexts/org/Edit', 'org'],
   [{ kind: 'ctx-rules', name: 'org' }, 'Contexts/org/Request rules', 'org'],
+  [{ kind: 'managers' }, 'Management', 'Management'],
+  [{ kind: 'manager-new' }, 'Management/New agent', 'Management'],
+  [{ kind: 'manager', name: 'main' }, 'Management/main', 'main'],
   [{ kind: 'approvals' }, 'Requests', 'Requests'],
   [{ kind: 'sandboxes' }, 'Sandboxes/Usage', 'Usage'],
   [{ kind: 'kit' }, 'Sandboxes/sbx kit', 'sbx kit'],
@@ -607,7 +615,7 @@ await check('servers: include archived repos of all', { kind: 'ctx-edit', name: 
 })
 
 for (const [page, labels] of [
-  [{ kind: 'workspaces' }, ['New workspace']], [{ kind: 'contexts' }, ['New context']],
+  [{ kind: 'workspaces' }, ['New workspace']], [{ kind: 'contexts' }, ['New context']], [{ kind: 'managers' }, ['New agent']],
   [{ kind: 'ws', name: 'shop' }, ['New feature']], [{ kind: 'feature', name: 'feature/login' }, ['New session', 'Add repos,Refresh,Diff,Fetch,Push']],
 ]) await check('create buttons are below their table: ' + labels.join(', '), page, async p => {
   const got = [...p.d.querySelectorAll('.main table:not(.rules) + .create')].map(e => [...e.querySelectorAll('button')].map(b => b.textContent.trim()).join())
@@ -627,6 +635,40 @@ await check('workspace: request rules', { kind: 'ws', name: 'shop' }, async p =>
   const c = p.calls.find(c => c.method === 'SetRules')
   expect(c && JSON.stringify(c.params) === '{"ws":"shop","rules":{"write":[],"read":["team/**"],"deny":["*-secrets"]}}', 'SetRules ' + JSON.stringify(c))
   await until('shown', () => p.text('.rules')?.includes('Auto-approve read-onlyteam/**'))
+})
+
+await check('management: create an agent, leave its page, stop and delete it', { kind: 'manager-new' }, async p => {
+  const count = m => p.calls.filter(c => c.method === m).length
+  has(p.text('.form'), 'on your computer as you, without a sandbox')
+  const agent = p.d.querySelector('select[aria-label="Agent"]')
+  expect([...agent.options].map(o => o.value).join() === 'claude,codex', 'agents ' + agent.textContent)
+  expect(p.d.querySelectorAll('.form input').length === 1 && p.d.querySelector('.form input').value === 'main-2', 'fields ' + p.text('.form'))
+  p.w.mockWarning = 'The agent uses the jm command of another version'
+  await p.click('Start')
+  const c = p.calls.find(c => c.method === 'CreateManager')
+  expect(c && JSON.stringify(c.params) === '{"name":"main-2","agent":"claude"}', 'CreateManager ' + JSON.stringify(c))
+  await until('started', () => count('OpenManager') === 1)
+  expect(p.calls.find(c => c.method === 'OpenManager').params[1] === 'main-2', 'opened another')
+  await until('warning', () => p.text('.notice.alert').includes('another version'))
+  // Leaving the page keeps it running.
+  await p.click('Management')
+  await until('left', () => p.text('.main tbody').includes('main-2'))
+  expect(count('CloseTerminal') === 1 && count('StopManager') === 0, 'stopped by leaving')
+  await until('running', () => [...p.d.querySelectorAll('.main tbody tr')].pop().textContent.includes('running'))
+  ;[...p.d.querySelectorAll('.main tbody tr')].pop().dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+  await until('shown again', () => count('OpenManager') === 2)
+  await p.click('Stop')
+  await until('stopped', () => p.text('.main').includes('This agent is stopped'))
+  await p.click('Delete')
+  await p.answer('Delete')
+  await until('deleted', () => p.text('.crumbs') === 'Management' && !p.text('.main tbody').includes('main-2'))
+})
+
+await check('management: a stopped agent starts only by a click', { kind: 'manager', name: 'ops' }, async p => {
+  has(p.text('.main'), 'This agent is stopped')
+  expect(!p.calls.some(c => c.method === 'OpenManager'), 'started by opening the app')
+  await p.click('Start')
+  await until('started', () => p.calls.some(c => c.method === 'OpenManager'))
 })
 
 await check('context: request rules', { kind: 'ctx', name: 'org' }, async p => {

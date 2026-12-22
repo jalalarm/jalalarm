@@ -100,7 +100,7 @@ They are mounted read-only when a feature is created; later changes apply to new
 
 - Everything lives in one home: `--home`, else `$JALALARM_HOME`, else the nearest `.jalalarm/`, else `~/.jalalarm`. The README describes its layout. Tokens are in `secret/` and nowhere else in the home; locks and the port of the agent tool server are in `runtime/`.
 - Homes and context files of older versions keep working. Settings that no longer exist are ignored.
-- `memory` and `cpus` have no form or flag. The masks of a workspace or context (`auto_approve`, `auto_deny`) are edited in the app. Values in files still apply, stay visible and survive edits made in the app or the CLI.
+- `memory` and `cpus` have no form or flag. The masks of a workspace or context (`auto_approve`, `auto_deny`) are edited in the app or with `jm set rules`. Values in files still apply, stay visible and survive edits made in the app or the CLI.
 
 ## Not wanted
 

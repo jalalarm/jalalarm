@@ -73,10 +73,19 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | `jm diff -f <feature>` | diff across all repos |
 | `jm push -f <feature> [repo...] [--pr] [--upstream]` | push the feature's branch back to each repo's source: commits only, repos without new ones are skipped; `--upstream` pushes local repos to their origin too |
 | `jm fetch -f <feature> [repo...]` | refresh `origin/*` inside the sandbox |
+| `jm get rules [ws/name \| ctx/name]` / `jm set rules <ws/name \| ctx/name> [--approve mask] [--approve-read mask] [--deny mask]` | which repo requests are answered without asking you |
+| `jm manage [name] [--agent codex]` | talk to an agent that manages jm for you, see [Management](#management) |
+| `jm get manager` / `jm delete manager <name>` | list these agents / delete one |
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
 | `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
 | `jm init [dir]` / `jm cache prune` | create a `.jalalarm/` home in a folder / remove unused mirrors |
 | `--home` | global flag: which jm home to use |
+
+### Management
+
+Instead of typing commands, tell an agent what you want: *"Create a project shop with our GitLab group team and start Claude on a feature login."* Start one with **Management** in the app or with `jm manage`. It is Claude or Codex and must be installed on your computer, together with the `jm` command.
+
+**It runs on your computer as you, not in a sandbox.** Claude asks before every command except `jm get`, `jm describe` and help texts, and ignores your own Claude settings, so nothing you allowed elsewhere counts here; Codex asks for all commands it doesn't trust. Read what you approve: it runs with your rights. An agent keeps running when you leave its page and stops with the app; started again, it continues its conversation.
 
 ### Git servers
 
@@ -118,7 +127,7 @@ jm link ctx org -w shop                # for a workspace created without it
 
 - **Name lookup order (agent requests):** `--local` repos, then git folders in each `--local-root`, then the servers. A name that fits several server repos is refused with their full names.
 - **Nested folders:** repos in a `--local-root` are offered down to 4 levels deep; `--local-depth` (1 to 10) changes that, and 1 means directly inside. `~/work/platform/api` is offered as `work/platform/api`; just `api` works too if no other local repo has that name. Repos inside other repos, hidden folders and `node_modules` are skipped.
-- **Request rules:** a workspace or a context can answer repo requests without asking you; a context's rules hold in every workspace it is linked to. In the app, open it and click **Edit rules**: masks like `team/api`, `team/lib-*`, `team/**` or `*` for every repo to auto-approve, auto-approve read-only, or auto-deny. Deny wins, wherever it is set. In files they are `auto_approve` and `auto_deny`; `jm get ctx` shows those of contexts. `memory` and `cpus` can only be set in files.
+- **Request rules:** a workspace or a context can answer repo requests without asking you; a context's rules hold in every workspace it is linked to. In the app, open it and click **Edit rules**, or use `jm set rules`: masks like `team/api`, `team/lib-*`, `team/**` or `*` for every repo to auto-approve, auto-approve read-only, or auto-deny. Deny wins, wherever it is set. In files they are `auto_approve` and `auto_deny`; `jm get ctx` shows those of contexts. `memory` and `cpus` can only be set in files.
 - **Push:** pushing sends the branch back into your local checkout.
 - **Refused:** paths inside the jm home, and symlinked folders inside a root.
 
@@ -149,6 +158,8 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
   home.yaml                 marks the folder as a jm home; agents and their commands
   contexts/<name>.yaml
   workspaces/<name>.yaml    contexts of a workspace
+  managers.yaml             the agents under Management
+  manager/<name>/           folder of such an agent, with its instructions
   mirrors/<host>/<path>.git bare mirrors of remote repos (fetched with your logins)
   cache/catalog/*.json      repo lists of the servers (1h)
   ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/
@@ -168,6 +179,8 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Claude auth:** the one deliberate exception is the `claude setup-token` token (`jm auth claude`). It's stored in `<home>/secret` (0600) and passed to `claude` processes as `CLAUDE_CODE_OAUTH_TOKEN` over stdin, never on a host command line. The agent can read it, because sbx's proxy doesn't intercept api.anthropic.com. It only allows inference and is revocable. To keep the credential out of the sandbox entirely, use `jm auth claude --api-key`, which stores the key in sbx secrets for the proxy to inject.
 - **The host never runs git inside a feature's clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and fetch run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
 - **Agent requests accept names only**, never URLs or paths, and are checked against what the workspace's contexts offer. Approvals are stored outside the mount, so an agent can't approve itself.
+
+- **Manager agents are the exception:** they run on your computer without a sandbox, see [Management](#management). Agents in sandboxes can't reach them.
 
 ## GUI
 

@@ -177,10 +177,10 @@ repos, and docs), or an image (what sandboxes are made from).`,
 }
 
 func (a *app) cmdSet() *cobra.Command {
-	return group("set", "Change a context or an image",
-		`Change a context or an image. Only the flags you give change.`,
+	return group("set", "Change a context, an image or request rules",
+		`Change a context, an image or request rules. Only the flags you give change.`,
 		`  jm set ctx org --local ~/code/web`,
-		a.setCtx(), a.setImage())
+		a.setCtx(), a.setImage(), a.setRules())
 }
 
 func (a *app) createWS() *cobra.Command {
@@ -480,15 +480,16 @@ features mount.`,
 // ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List workspaces, features, contexts, sessions, repos, sandboxes or images as a table",
-		`List workspaces, features, contexts, sessions, repos, sandboxes or images as a table.
+	return group("get", "List workspaces, features, contexts, sessions, repos, sandboxes, images, rules or manager agents as a table",
+		`List workspaces, features, contexts, sessions, repos, sandboxes, images, request
+rules or manager agents as a table.
 -w limits features, sessions, repos and sandboxes to one workspace, -f limits
 sessions, repos and sandboxes to one feature.`,
 		`  jm get ws
   jm get feature -w shop
   jm get session
   jm get repo -f feature/1`,
-		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes(), a.getImages())
+		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes(), a.getImages(), a.getRules(), a.getManagers())
 }
 
 // scopeFeatures returns the features a get works on: the one named by -f,
@@ -949,15 +950,15 @@ servers (cached for an hour; --refresh reloads them).`,
 // ---------- delete
 
 func (a *app) cmdDelete() *cobra.Command {
-	return group("delete", "Delete a workspace, feature, context, session, repo, image or leftover sandbox",
-		`Delete a workspace, a feature, a context, a session of a feature, a repo, an image, or
-a sandbox whose feature is gone.
+	return group("delete", "Delete a workspace, feature, context, session, repo, image, manager agent or leftover sandbox",
+		`Delete a workspace, a feature, a context, a session of a feature, a repo, an image, a
+manager agent, or a sandbox whose feature is gone.
 Deleting a feature or its clone refuses while there is unsaved work (use
 --force); deleting a workspace refuses while it has features.`,
 		`  jm delete session main -f feature/1
   jm delete feature feature/1
   jm delete ws shop`,
-		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox(), a.deleteImage())
+		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox(), a.deleteImage(), a.deleteManager())
 }
 
 func (a *app) deleteWS() *cobra.Command {

@@ -89,6 +89,8 @@ var helpSections = []struct {
 	{"Sandboxes (one per feature)", []string{"get sandbox", "describe sandbox", "start", "stop", "delete sandbox"}},
 	{"Images (what sandboxes are made from)", []string{"create image", "set image", "get image", "delete image"}},
 	{"Contexts (where repos come from, and docs)", []string{"create ctx", "set ctx", "get ctx", "describe ctx", "delete ctx", "link ctx", "unlink ctx"}},
+	{"Request rules (which repos agents get without asking you)", []string{"get rules", "set rules"}},
+	{"Management (an agent that uses jm for you)", []string{"manage", "get manager", "delete manager"}},
 	{"Setup", []string{"mcp", "auth claude", "auth codex", "auth status", "init", "cache prune", "cache path"}},
 }
 
@@ -171,7 +173,7 @@ func newRoot(a *app) *cobra.Command {
 	root.AddCommand(
 		a.cmdCreate(), a.cmdSet(), a.cmdGet(), a.cmdDescribe(), a.cmdDelete(), a.cmdAdd(),
 		a.cmdLink(), a.cmdUnlink(), a.cmdStart(), a.cmdStop(), a.cmdRun(), a.cmdResume(), a.cmdAttach(),
-		a.cmdDiff(), a.cmdPush(), a.cmdFetch(),
+		a.cmdDiff(), a.cmdPush(), a.cmdFetch(), a.cmdManage(),
 		a.cmdMCP(), a.cmdAuth(), a.cmdInit(), a.cmdCache(),
 	)
 	defaultHelp := root.HelpFunc()

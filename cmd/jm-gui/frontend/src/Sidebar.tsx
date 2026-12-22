@@ -14,6 +14,7 @@ function menuItem(s: Selection): Selection {
     case 'repo-add': case 'push': case 'diff': case 'session-new': return { kind: 'feature', name: s.feature }
     case 'window-new': return { kind: 'session', feature: s.feature, name: s.session }
     case 'image': case 'image-new': return { kind: 'kit' }
+    case 'manager-new': return { kind: 'managers' }
     case 'ctx-new': return { kind: 'contexts' }
     case 'ctx-edit':
     case 'ctx-rules': return { kind: 'ctx', name: s.name }
@@ -21,7 +22,8 @@ function menuItem(s: Selection): Selection {
   return s
 }
 
-// Sidebar lists workspaces with their features and sessions, then contexts;
+// Sidebar lists workspaces with their features and sessions, then contexts
+// and the agents that manage jm;
 // requests, sandboxes and settings stay at the bottom.
 export function Sidebar(props: {
   snap: Snapshot | undefined
@@ -34,6 +36,7 @@ export function Sidebar(props: {
   const sel = menuItem(props.sel)
   const workspaces = snap?.workspaces ?? []
   const contexts = snap?.contexts ?? []
+  const managers = snap?.managers ?? []
   const pending = (snap?.requests ?? []).length
   const item = (s: Selection, label: React.ReactNode, cls = '') => (
     <div key={JSON.stringify(s)} className={'item ' + cls + (same(s, sel) ? ' selected' : '')} onClick={() => select(s)}>{label}</div>
@@ -92,6 +95,12 @@ export function Sidebar(props: {
         </div>
         {contexts.map(c => item({ kind: 'ctx', name: c.name }, c.name, 'ctx'))}
         {snap && !contexts.length ? <div className="side-empty">none yet</div> : null}
+        <div className="group">
+          {heading({ kind: 'managers' }, 'Management')}
+          <button title="New agent that manages jm" onClick={() => select({ kind: 'manager-new' })}>+</button>
+        </div>
+        {managers.map(m => item({ kind: 'manager', name: m.name }, <><Dot state={m.running ? 'run' : 'off'} />{m.name}</>, 'ctx'))}
+        {snap && !managers.length ? <div className="side-empty">none yet</div> : null}
       </div>
       <div className="side-bottom">
         {item({ kind: 'approvals' }, <>Requests{pending ? <span className="badge">{pending}</span> : null}</>)}

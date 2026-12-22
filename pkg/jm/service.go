@@ -22,6 +22,9 @@ import (
 type Service struct {
 	M *Manager
 
+	// ManagerRuns tells whether this program runs a manager agent; may be nil.
+	ManagerRuns func(name string) bool
+
 	// reading is held while a snapshot runs commands in sandboxes, which would
 	// start one that is being stopped.
 	reading sync.RWMutex
@@ -81,10 +84,18 @@ type Snapshot struct {
 	Requests    []*Request      `json:"requests"` // pending, oldest first
 	MCP         MCPStatus       `json:"mcp"`
 	Agents      []Agent         `json:"agents"`
+	Managers    []ManagerView   `json:"managers"`
 	Images      []Image         `json:"images"`       // the user's own
 	StockAgents []string        `json:"stock_agents"` // agents sbx has an image for
 	ClaudeToken bool            `json:"claude_token"`
 	Warnings    []Warning       `json:"warnings"` // the last ones, oldest first
+}
+
+// ManagerView is a manager agent. Running is only known of those this
+// program started.
+type ManagerView struct {
+	ManagerAgent
+	Running bool `json:"running"`
 }
 
 type ContextView struct {
@@ -292,6 +303,13 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	if snap.Agents, err = m.Home.Agents(); err != nil {
 		return nil, err
 	}
+	managers, err := m.Home.Managers()
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range managers {
+		snap.Managers = append(snap.Managers, ManagerView{a, s.ManagerRuns != nil && s.ManagerRuns(a.Name)})
+	}
 	if snap.Images, err = m.Home.Images(); err != nil {
 		return nil, err
 	}
@@ -446,6 +464,20 @@ func (s *Service) SaveImage(_ context.Context, p SaveImageParams) (Empty, error)
 
 func (s *Service) DeleteImage(_ context.Context, p NameParams) (Empty, error) {
 	return Empty{}, s.M.Home.RemoveImage(p.Name)
+}
+
+// CreateManagerParams name a manager agent and what it runs.
+type CreateManagerParams struct {
+	Name  string `json:"name"`
+	Agent string `json:"agent"`
+}
+
+func (s *Service) CreateManager(_ context.Context, p CreateManagerParams) (Empty, error) {
+	return Empty{}, s.M.Home.AddManager(p.Name, p.Agent)
+}
+
+func (s *Service) DeleteManager(_ context.Context, p NameParams) (Empty, error) {
+	return Empty{}, s.M.Home.RemoveManager(p.Name)
 }
 
 func (s *Service) SaveContext(_ context.Context, p SaveContextParams) (Empty, error) {
@@ -862,6 +894,8 @@ func (s *Service) Handlers() map[string]Handler {
 		"DeleteSandbox":     handler(s.DeleteSandbox),
 		"SaveImage":         handler(s.SaveImage),
 		"DeleteImage":       handler(s.DeleteImage),
+		"CreateManager":     handler(s.CreateManager),
+		"DeleteManager":     handler(s.DeleteManager),
 		"SaveContext":       handler(s.SaveContext),
 		"DeleteContext":     handler(s.DeleteContext),
 		"ContextRepos":      handler(s.ContextRepos),

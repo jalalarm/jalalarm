@@ -10,6 +10,8 @@ export function Home():Promise<string>;
 
 export function OpenExternal(arg1:main.Session,arg2:string):Promise<void>;
 
+export function OpenManager(arg1:string,arg2:string,arg3:number,arg4:number):Promise<string>;
+
 export function OpenServerTerminal(arg1:string,arg2:string,arg3:string,arg4:string,arg5:number,arg6:number):Promise<void>;
 
 export function OpenTerminal(arg1:string,arg2:main.Session,arg3:number,arg4:number):Promise<void>;
@@ -17,6 +19,8 @@ export function OpenTerminal(arg1:string,arg2:main.Session,arg3:number,arg4:numb
 export function PickFolders(arg1:string):Promise<Array<string>>;
 
 export function ResizeTerminal(arg1:string,arg2:number,arg3:number):Promise<void>;
+
+export function StopManager(arg1:string):Promise<void>;
 
 export function TerminalApps():Promise<Array<main.TerminalApp>>;
 

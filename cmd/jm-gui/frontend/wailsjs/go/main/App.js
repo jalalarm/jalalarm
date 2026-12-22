@@ -18,6 +18,10 @@ export function OpenExternal(arg1, arg2) {
   return window['go']['main']['App']['OpenExternal'](arg1, arg2);
 }
 
+export function OpenManager(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['OpenManager'](arg1, arg2, arg3, arg4);
+}
+
 export function OpenServerTerminal(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['App']['OpenServerTerminal'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
@@ -32,6 +36,10 @@ export function PickFolders(arg1) {
 
 export function ResizeTerminal(arg1, arg2, arg3) {
   return window['go']['main']['App']['ResizeTerminal'](arg1, arg2, arg3);
+}
+
+export function StopManager(arg1) {
+  return window['go']['main']['App']['StopManager'](arg1);
 }
 
 export function TerminalApps() {

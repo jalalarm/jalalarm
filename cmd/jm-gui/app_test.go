@@ -150,3 +150,91 @@ func TestTerminalApps(t *testing.T) {
 		t.Errorf("shell line: %q %v", out, err)
 	}
 }
+
+// Kept terminals go on without a view, and a new view shows what was there.
+func TestKeptTerminals(t *testing.T) {
+	ev := &events{out: map[string]*strings.Builder{}, end: map[string]int{}}
+	ts := newTerminals(ev.emit)
+	var mu sync.Mutex
+	starts, ends := 0, 0
+	open := func(id string) {
+		t.Helper()
+		err := ts.OpenKept(id, "main", func() (*exec.Cmd, func(), error) {
+			starts++
+			return exec.Command("sh", "-c", `echo hi; trap 'stty size' WINCH; while :; do sleep 0.05; done`), func() { mu.Lock(); ends++; mu.Unlock() }, nil
+		}, 80, 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(id, s string) func() bool {
+		return func() bool { return ev.out[id] != nil && strings.Contains(ev.out[id].String(), s) }
+	}
+	open("a")
+	ev.wait(t, has("a", "hi"))
+	ts.Close("a")
+	if !ts.Runs("main") || ts.Write("a", "x") == nil {
+		t.Fatal("ended with its view, or the view still works")
+	}
+	open("b")
+	ev.wait(t, has("b", "hi"))
+	ev.wait(t, has("b", "24 80")) // drawn again
+	open("c")                     // the view moves
+	ev.wait(t, has("c", "hi"))
+	ts.Close("b")
+	if starts != 1 || !ts.Runs("main") || ts.Resize("c", 90, 30) != nil {
+		t.Fatalf("started %d times", starts)
+	}
+	ts.Stop("main")
+	ev.wait(t, func() bool { _, done := ev.end["c"]; return done })
+	if ts.Runs("main") || ends != 1 {
+		t.Errorf("runs %v, released %d times", ts.Runs("main"), ends)
+	}
+	open("d")
+	ts.Close("d")
+	ts.CloseAll()
+	if ts.Runs("main") || starts != 2 || ends != 2 {
+		t.Errorf("left running: started %d, ended %d", starts, ends)
+	}
+}
+
+func TestOpenManager(t *testing.T) {
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho started; sleep 60\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "jm"), []byte("#!/bin/sh\necho jm version old\n"), 0o755)
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	a, err := NewApp(filepath.Join(t.TempDir(), "home"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.shutdown()
+	running := func() bool {
+		var snap jm.Snapshot
+		res, _ := a.Call("Snapshot", "")
+		json.Unmarshal([]byte(res), &snap)
+		return len(snap.Managers) == 1 && snap.Managers[0].Running
+	}
+	if _, err := a.Call("CreateManager", `{"name":"main","agent":"sh"}`); err == nil {
+		t.Error("any program accepted")
+	}
+	if _, err := a.Call("CreateManager", `{"name":"main","agent":"claude"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.OpenManager("t-1", "ghost", 80, 24); err == nil || running() {
+		t.Error("started what is not an agent")
+	}
+	if w, err := a.OpenManager("t-2", "main", 80, 24); err != nil || !strings.Contains(w, "version old") || !running() {
+		t.Errorf("open: %q %v", w, err)
+	}
+	if _, err := a.Call("DeleteManager", `{"name":"main"}`); err == nil {
+		t.Error("deleted while it runs")
+	}
+	a.StopManager("main")
+	if running() {
+		t.Error("still runs")
+	}
+	if _, err := a.Call("DeleteManager", `{"name":"main"}`); err != nil {
+		t.Error(err)
+	}
+}

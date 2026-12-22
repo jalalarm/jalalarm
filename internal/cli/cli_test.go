@@ -46,7 +46,7 @@ func TestContextCommands(t *testing.T) {
 	t.Setenv("JALALARM_HOME", home)
 
 	out, code := runJM(t, "create", "ctx", "org", "--docs", docs, "--docs", docs2, "--server", "github.com/acme")
-	// Rules can only be written in the file for now; they are kept and shown.
+	// Rules written in the file are kept and shown.
 	fh, _ := os.OpenFile(filepath.Join(home, "contexts", "org.yaml"), os.O_APPEND|os.O_WRONLY, 0)
 	fh.WriteString("auto_approve:\n  - acme/x\n  - mode: read\n    repos: [acme/*]\n")
 	fh.Close()

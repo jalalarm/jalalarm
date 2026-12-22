@@ -16,7 +16,7 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Delete | `jm delete ws` | Workspace | `DeleteWorkspace` | `Manager.RemoveWorkspace` |
 | Link a context | `jm link ctx` | Workspace, Edit | `Link` | `Manager.LinkContext` |
 | Unlink a context | `jm unlink ctx` | Workspace, Edit | `Unlink` | `Manager.UnlinkContext` |
-| Request rules (auto-approve, auto-deny) | missing | Workspace, Edit rules | `SetRules` | `Manager.SetRules` |
+| Request rules (auto-approve, auto-deny) | `jm get rules`, `jm set rules` | Workspace, Edit rules | `SetRules` | `Manager.SetRules` |
 
 ## Features
 
@@ -79,7 +79,7 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Change | `jm set ctx` | Context, Edit | `SaveContext` | `Manager.SaveContext` |
 | List | `jm get ctx` | Contexts, left menu | `Snapshot` | `Home.ListContexts` |
 | Show, with the repos it offers | `jm describe ctx` | Context | `ContextRepos` | `Manager.Offered`, `Manager.SearchOffered` |
-| Request rules (auto-approve, auto-deny) | missing | Context, Edit rules | `SetContextRules` | `Manager.SetContextRules` |
+| Request rules (auto-approve, auto-deny) | `jm get rules`, `jm set rules` | Context, Edit rules | `SetContextRules` | `Manager.SetContextRules` |
 | Delete | `jm delete ctx` | Context | `DeleteContext` | `Manager.RemoveContext` |
 | Login state of a server | on purpose: noted by `jm create ctx` and `jm set ctx`, with the command to run | Context, Log in, Install | `ServerLogin` | `Manager.ServerLogin` |
 | Pick a group of a server | on purpose: typed as part of the address | Context form | `ServerGroups` | `Manager.ServerGroups` |
@@ -91,6 +91,16 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Serve the agent tools | `jm mcp` | while it runs; Settings | `StartMCP`, `StopMCP` | `Manager.Serve` |
 | Answer requests | `jm mcp` | Requests, Feature | `Decide` | `Manager.Decide` |
 | History of answers | missing | Requests | `RequestLog` | `Manager.RequestLog` |
+
+## Management
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Create a manager agent | `jm manage` | Management, New agent | `CreateManager` | `Home.AddManager` |
+| Start or continue it | `jm manage` | Management, the agent's page | | `Home.StartManager` |
+| Stop it | on purpose: by leaving it | Management, the agent's page | | |
+| List | `jm get manager` | Management, left menu | `Snapshot` | `Home.Managers` |
+| Delete | `jm delete manager` | Management, the agent's page | `DeleteManager` | `Home.RemoveManager` |
 
 ## Setup
 

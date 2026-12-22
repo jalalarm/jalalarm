@@ -46,6 +46,8 @@ export const api = {
   decide: (slug: string, id: string, mode: 'write' | 'read' | 'deny') =>
     call<Request>('Decide', { slug, id, mode }),
   setRules: (ws: string, rules: RequestRules) => call('SetRules', { ws, rules }),
+  createManager: (name: string, agent: string) => call('CreateManager', { name, agent }),
+  deleteManager: (name: string) => call('DeleteManager', { name }),
   setContextRules: (context: string, rules: RequestRules) => call('SetContextRules', { context, rules }),
   saveAgents: (agents: Agent[]) => call<Agent[]>('SaveAgents', { agents }),
   setClaudeToken: (token: string) => call('SetClaudeToken', { token }),

@@ -1,6 +1,6 @@
 # Command line
 
-- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`, `image`.
+- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`, `image`, `rules`, `manager`.
 - **No defaults:** commands name their workspace with `-w` or their feature with `-f`.
 - Repos are given by full path (see [core.md](core.md)).
 - `get` always prints a table; `describe` shows one object in detail.
@@ -21,6 +21,9 @@
 | `delete sandbox <name>` | Leftovers only (see [core.md](core.md)) |
 | `create image <name> --template <container image> [--agent a]` / `set image` | `set` changes only what is given |
 | `get image` | The user's images, then the stock ones |
+| `set rules <ws/name or ctx/name>` | `--approve`, `--approve-read` and `--deny`; each replaces its list, `''` empties it, the others stay |
+| `get rules` | One row per mask, of all workspaces and contexts or of one |
+| `manage [name] [--agent claude or codex]` | Starts or continues a manager agent (see [management.md](management.md)) in this terminal; creates it if needed |
 | `mcp` | Serves the agent tools and asks the user about requests |
 
 - `--server`, `--local` and `--local-root` add to their lists; `--clear-servers` and `--clear-local` empty them first. `--docs` replaces its list.
@@ -29,5 +32,5 @@
 ## Not wanted
 
 - Repos on workspaces (`create ws -r`, `add repo -w`).
-- Flags for auto-approve, memory, CPUs, default repos, notifications, or `--remote`.
+- Flags for request rules on `create` or `set ctx` (`set rules` does it), and flags for memory, CPUs, default repos, notifications, or `--remote`.
 - Commands for remote hosts.

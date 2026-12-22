@@ -50,6 +50,7 @@
       { id: '1222-101600-def', kind: 'packages', feature: 'feature/login', slug: 'feature-login', repo: 'gl.company.com', ref: 'gl.company.com', mode: 'read', reason: 'the tests need our private gems', status: 'pending', created: ago(2), error: '',
         files: ['billing-client-2.1.0.gem', 'money-1.0.3.gem', 'auth-0.9.gem', 'log-1.0.gem', 'http-3.0.gem', 'kit-1.1.gem'].map(f => 'projects/7/packages/rubygems/gems/' + f) }],
     mcp: { running: true, owner: 'this app', port: 7777 },
+    managers: [{ name: 'main', agent: 'claude', created: ago(300), running: true }, { name: 'ops', agent: 'codex', created: ago(90), running: false }],
     agents: [{ name: 'Claude', command: 'claude --dangerously-skip-permissions' }, { name: 'Codex', command: 'codex' }],
     images: [{ name: 'go', agent: 'claude', template: 'docker.io/acme/claude-go:1' }, { name: 'codex-ci', agent: 'codex', template: 'docker.io/acme/codex-ci:4' }],
     stock_agents: ['claude', 'codex', 'copilot', 'cursor', 'devin', 'docker-agent', 'droid', 'kiro', 'opencode', 'shell'],
@@ -125,6 +126,8 @@
     DeleteContext: p => without(snap.contexts, c => c.name === p.name),
     Decide: p => { const r = snap.requests.find(r => r.id === p.id); answered.unshift({ ...r, status: p.mode === 'deny' ? 'denied' : 'approved', mode: p.mode === 'deny' ? r.mode : p.mode, decided: new Date().toISOString(), auto: false }); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny' && !r.kind) feature(r.feature).repos.push(repo(r.repo, p.mode)) },
     SetRules: p => { ws(p.ws).rules = p.rules },
+    CreateManager: p => { snap.managers.push({ ...p, created: fresh(), running: false }) },
+    DeleteManager: p => without(snap.managers, m => m.name === p.name),
     SetContextRules: p => { snap.contexts.find(c => c.name === p.context).rules = p.rules },
     SaveAgents: p => { snap.agents = results.SaveAgents = p.agents },
     StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },
@@ -197,6 +200,15 @@
       return JSON.stringify(method in results ? results[method] : {})
     },
     OpenTerminal: async (id) => { setTimeout(() => emit('term:' + id, btoa(unescape(encodeURIComponent(screen)))), 50) },
+    OpenManager: async (id, name) => {
+      const m = snap.managers.find(m => m.name === name)
+      const line = m.running ? 'still here' : 'started'
+      m.running = true
+      m.view = id
+      setTimeout(() => emit('term:' + id, btoa(`${m.agent} ${name} ${line}\r\n`)), 50)
+      return window.mockWarning || ''
+    },
+    StopManager: async name => { const m = snap.managers.find(m => m.name === name); m.running = false; emit('term-exit:' + m.view, 1) },
     OpenServerTerminal: async (id, host, type, action) => {
       setTimeout(() => emit('term:' + id, btoa(`$ ${type === 'github' ? 'gh' : 'glab'} auth login --hostname ${host}\r\n? Token: ****\r\nLogged in as me\r\n`)), 50)
       setTimeout(() => { loggedIn[host] = type; emit('term-exit:' + id, 0) }, window.mockLoginMs || 2500)

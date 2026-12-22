@@ -9,6 +9,7 @@ import { ContextForm, ContextPane, blankContext } from './panes/ContextPane'
 import { DiffPane, FeaturePane, PushPane } from './panes/FeaturePane'
 import { ContextsPane, WorkspacesPane } from './panes/ListPanes'
 import { ImageForm, KitPane } from './panes/ImagePane'
+import { ManagerPane, ManagersPane, NewManager } from './panes/ManagerPane'
 import { NewSession, NewWindow, SessionPane } from './panes/SessionPane'
 import { SandboxesPane } from './panes/SandboxesPane'
 import { SettingsPane } from './panes/SettingsPane'
@@ -60,6 +61,7 @@ export default function App() {
   const workspaces = snap?.workspaces ?? []
   const contexts = snap?.contexts ?? []
   const requests = snap?.requests ?? []
+  const managers = snap?.managers ?? []
   // linked are the contexts of a workspace.
   const linked = (ws: string) => contexts.filter(c => c.workspaces?.includes(ws))
   const findFeature = (name: string) => workspaces.flatMap(w => w.features ?? []).find(f => f.name === name)
@@ -91,6 +93,15 @@ export default function App() {
         const initial = sel.kind === 'image' ? (snap.images ?? []).find(i => i.name === sel.name) : undefined
         if (sel.kind === 'image' && !initial) return <Empty>Image {sel.name} is gone.</Empty>
         return <ImageForm initial={initial} stock={snap.stock_agents} onCancel={() => select({ kind: 'kit' })} onDone={() => leave({ kind: 'kit' })} />
+      }
+      case 'managers':
+        return <ManagersPane managers={managers} open={name => select({ kind: 'manager', name })} create={() => select({ kind: 'manager-new' })} />
+      case 'manager-new':
+        return <NewManager existing={managers.map(m => m.name)} onCancel={() => select({ kind: 'managers' })} onDone={name => leave({ kind: 'manager', name })} />
+      case 'manager': {
+        const m = managers.find(x => x.name === sel.name)
+        if (!m) return <Empty>Agent {sel.name} is gone.</Empty>
+        return <ManagerPane manager={m} refresh={refresh} onGone={() => leave({ kind: 'managers' })} />
       }
       case 'settings':
         return <SettingsPane snap={snap} />
