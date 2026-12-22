@@ -188,7 +188,9 @@ await check('requests: packages are allowed once for a feature', { kind: 'approv
 await check('feature: repos, status, diff, push', { kind: 'feature', name: 'feature/login' }, async p => {
   await new Promise(r => setTimeout(r, 300))
   const m = p.text('.main')
-  for (const s of ['feature/login', 'jm-139031-feature-login running', 'api', 'web', 'lib-auth', 'github.com/acme/api', 'Waiting for you', 'payments', 'claude, bash', '2/2 running', 'closed', 'localhost:3000']) has(m, s)
+  for (const s of ['feature/login', 'api', 'web', 'lib-auth', 'github.com/acme/api', 'Waiting for you', 'payments', 'claude, bash', '2/2 running', 'closed', 'localhost:3000']) has(m, s)
+  const head = p.d.querySelector('.pane-head .sub')
+  expect(p.d.querySelectorAll('.pane-head .sub').length === 1 && head.textContent === '/Users/me/.jalalarm/ws/feature-login' && head.querySelector('.dot.run') && head.title.includes('jm-139031-feature-login running'), 'head ' + p.text('.pane-head'))
   expect(p.calls.some(c => c.method === 'RepoStatus'), 'no RepoStatus call')
   const rows = [...p.d.querySelectorAll('tbody tr')].map(r => r.textContent)
   expect(rows.some(r => r.includes('api') && r.includes('feature/login') && r.includes('no')), 'api status row: ' + rows.join(' / '))
@@ -469,11 +471,11 @@ await check('servers: include archived repos of all', { kind: 'ctx-edit', name: 
 
 for (const [page, labels] of [
   [{ kind: 'workspaces' }, ['New workspace']], [{ kind: 'contexts' }, ['New context']],
-  [{ kind: 'ws', name: 'shop' }, ['New feature']], [{ kind: 'feature', name: 'feature/login' }, ['New session', 'Add repos']],
+  [{ kind: 'ws', name: 'shop' }, ['New feature']], [{ kind: 'feature', name: 'feature/login' }, ['New session', 'Add repos,Refresh,Diff,Sync,Push']],
 ]) await check('create buttons are below their table: ' + labels.join(', '), page, async p => {
-  const got = [...p.d.querySelectorAll('.main table + .create')].map(e => e.textContent)
+  const got = [...p.d.querySelectorAll('.main table:not(.rules) + .create')].map(e => [...e.querySelectorAll('button')].map(b => b.textContent.trim()).join())
   expect(got.join() === labels.join(), 'below a table: ' + got)
-  expect(![...p.d.querySelectorAll('.pane-head button, .section-head button')].some(b => /^(New|Add)/.test(b.textContent)), 'also at the top')
+  expect(![...p.d.querySelectorAll('.pane-head button')].some(b => /^(New|Add)/.test(b.textContent)), 'also at the top')
 })
 
 await check('workspace: request rules', { kind: 'ws', name: 'shop' }, async p => {

@@ -79,10 +79,9 @@ a { color: var(--accent); }
 .pane-head h2 { margin: 0 0 2px; font-size: 18px; }
 .sub { color: var(--dim); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.create { margin: 10px 0 0; }
+.create { margin: 10px 0 0; } /* buttons below their table */
 .empty:has(+ .create) { padding: 6px 0 0; justify-content: flex-start; text-align: left; }
 section { margin: 14px 0; }
-.section-head { display: flex; justify-content: space-between; align-items: center; }
 h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 0 0 6px; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; color: var(--dim); font-weight: 600; font-size: 11px; padding: 4px 8px; border-bottom: 1px solid var(--line); }

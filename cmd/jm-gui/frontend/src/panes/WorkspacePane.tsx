@@ -78,10 +78,7 @@ export function WorkspacePane(props: {
       </section>
 
       <section>
-        <div className="section-head">
-          <h3>Request rules</h3>
-          <div className="actions"><Btn small onClick={props.editRules}>Edit rules</Btn></div>
-        </div>
+        <h3>Request rules</h3>
         <table className="rules">
           <tbody>
             {RULES.map(r => (
@@ -92,6 +89,7 @@ export function WorkspacePane(props: {
             ))}
           </tbody>
         </table>
+        <div className="create"><Btn onClick={props.editRules}>Edit rules</Btn></div>
       </section>
     </div>
   )

@@ -28,7 +28,7 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 
 ## Pages
 
-- **A button that creates or adds something stands on the left, right below the table or list the new item will be in,** also when that is empty. New window stands after the last tab. Actions on what the page shows stay at the top right.
+- **A button that creates or adds something stands on the left, right below the table or list the new item will be in,** also when that is empty. Buttons that act on a table's items, like push and sync for repos, stand in the same row. New window stands after the last tab. Only actions on the page's own object, like Delete, are at the top right.
 - **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
 - **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page); link and unlink contexts. While it has features it can't be deleted, and the page says so.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, sync, push, diff.

@@ -42,11 +42,9 @@ export function FeaturePane(props: {
       <div className="pane-head">
         <div>
           <h2>{ft.name}</h2>
-          <div className="sub">
-            <Dot state={ft.state === 'running' ? 'run' : ft.state === 'missing' ? 'warn' : 'off'} />
-            feature · sandbox {ft.sandbox} {ft.state} · {ft.agent} · {age(ft.created)} old
+          <div className="sub mono" title={`Sandbox ${ft.sandbox} ${ft.state} · ${ft.agent} · ${age(ft.created)} old`}>
+            <Dot state={ft.state === 'running' ? 'run' : ft.state === 'missing' ? 'warn' : 'off'} />{ft.folder}
           </div>
-          <div className="sub mono">{ft.folder}</div>
         </div>
         <div className="actions">
           <Btn kind="danger" onClick={async () => {
@@ -88,21 +86,7 @@ export function FeaturePane(props: {
       </section>
 
       <section>
-        <div className="section-head">
-          <h3>Repos</h3>
-          <div className="actions">
-            <Btn small onClick={loadStatus} disabled={ft.state !== 'running'}>Refresh</Btn>
-            <Btn small onClick={props.diff} disabled={ft.state !== 'running'}>Diff</Btn>
-            <Btn small disabled={!writable.length} title="Bring each repo's latest branches into the sandbox (merge them yourself there)"
-              onClick={() => run(async () => {
-                const synced = await api.sync(ft.name, picked.filter(p => writable.includes(p)))
-                if (synced?.length) notify(`synced ${synced.join(', ')}; merge origin/<default branch> in the sandbox`)
-              }).then(after)}>Sync</Btn>
-            <Btn small kind="primary" disabled={!writable.length} onClick={() => props.push(picked)}>
-              Push{picked.length ? ` ${picked.length}` : ''}
-            </Btn>
-          </div>
-        </div>
+        <h3>Repos</h3>
         {repos.length ? (
           <table>
             <thead><tr><th /><th>REPO</th><th>MODE</th><th>BRANCH</th><th>COMMITS</th><th>UNCOMMITTED</th><th>PUSHED</th><th>FOLDER</th><th /></tr></thead>
@@ -135,7 +119,19 @@ export function FeaturePane(props: {
             </tbody>
           </table>
         ) : <Empty>No repos yet. Add some, or let the agent request them.</Empty>}
-        <CreateBtn onClick={props.addRepos}>Add repos</CreateBtn>
+        <div className="create actions">
+          <Btn kind="primary" onClick={props.addRepos}>Add repos</Btn>
+          <Btn onClick={loadStatus} disabled={ft.state !== 'running'}>Refresh</Btn>
+          <Btn onClick={props.diff} disabled={ft.state !== 'running'}>Diff</Btn>
+          <Btn disabled={!writable.length} title="Bring each repo's latest branches into the sandbox (merge them yourself there)"
+            onClick={() => run(async () => {
+              const synced = await api.sync(ft.name, picked.filter(p => writable.includes(p)))
+              if (synced?.length) notify(`synced ${synced.join(', ')}; merge origin/<default branch> in the sandbox`)
+            }).then(after)}>Sync</Btn>
+          <Btn kind="primary" disabled={!writable.length} onClick={() => props.push(picked)}>
+            Push{picked.length ? ` ${picked.length}` : ''}
+          </Btn>
+        </div>
         {statusErr ? <div className="error-text">{statusErr}</div> : null}
         {ft.state !== 'running' ? <div className="dim">Git status needs the sandbox running (start a session).</div> : null}
         {status?.filter(s => s.error).map(s => <div key={s.name} className="error-text">{s.source}: {s.error}</div>)}
