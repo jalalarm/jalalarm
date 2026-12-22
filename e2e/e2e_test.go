@@ -223,6 +223,8 @@ func TestFullChain(t *testing.T) {
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "600")
 	e.jm("run", "agent", "-w", ws, "-d", "--", "sleep", "601")
 	mustContain(t, "get ws", e.jm("get", "ws"), ws, "running", "agent(2)")
+	mustContain(t, "typo", e.jmFail("run", "typo", "-w", ws, "--", "caude"), "caude: command not found in the sandbox")
+	mustContain(t, "quick exit", e.jmFail("run", "quick", "-w", ws, "--", "false"), "exited right away", `session "quick" ended`)
 	mustRow(t, e.jm("get", "session"), ws, "agent", "2", "no") // no -w: all workspaces
 	mustContain(t, "describe ws", e.jm("describe", "ws", ws), "folder", "agent(2)", "api")
 

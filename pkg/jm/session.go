@@ -61,8 +61,15 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 		}
 		dir += "/" + o.Dir
 	}
+	// A missing command would end a new session at once; say so up front.
+	if !strings.Contains(argv[0], "/") || strings.HasPrefix(argv[0], "/") {
+		if _, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "sh", "-c", `command -v -- "$1"`, "sh", argv[0]); err != nil {
+			return fmt.Errorf("%s: command not found in the sandbox", argv[0])
+		}
+	}
+	existed := m.hasSession(ctx, w, session)
 	var tmux []string
-	if m.hasSession(ctx, w, session) {
+	if existed {
 		tmux = []string{"tmux", "new-window", "-t", "=" + session + ":", "-c", dir}
 	} else {
 		tmux = []string{"tmux", "new-session", "-d", "-s", session, "-c", dir}
@@ -87,6 +94,9 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 	if _, err := m.Engine.Output(ctx, w.Sandbox, opts, args...); err != nil {
 		return err
 	}
+	if !existed && !m.hasSession(ctx, w, session) {
+		return fmt.Errorf("%s exited right away, so session %q ended (try it in a shell: jm run sh -w %s -- bash)", argv[0], session, w.Name)
+	}
 	if o.Detach {
 		return nil
 	}
@@ -96,7 +106,7 @@ func (m *Manager) Run(ctx context.Context, w *Workspace, session string, argv []
 // Attach connects the terminal to a session (optionally to one window).
 func (m *Manager) Attach(ctx context.Context, w *Workspace, session, window string) error {
 	if !m.hasSession(ctx, w, session) {
-		return fmt.Errorf("no session %q in %s (jm ls)", session, w.Name)
+		return fmt.Errorf("no session %q in %s (list them: jm get session -w %s)", session, w.Name, w.Name)
 	}
 	if window != "" {
 		if _, err := strconv.Atoi(window); err != nil {
@@ -112,7 +122,7 @@ func (m *Manager) Attach(ctx context.Context, w *Workspace, session, window stri
 // Terminate kills a session and all its processes.
 func (m *Manager) Terminate(ctx context.Context, w *Workspace, session string) error {
 	if !m.hasSession(ctx, w, session) {
-		return fmt.Errorf("no session %q in %s", session, w.Name)
+		return fmt.Errorf("no session %q in %s (list them: jm get session -w %s)", session, w.Name, w.Name)
 	}
 	_, err := m.Engine.Output(ctx, w.Sandbox, ExecOpts{}, "tmux", "kill-session", "-t", "="+session)
 	return err

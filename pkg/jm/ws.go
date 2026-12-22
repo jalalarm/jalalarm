@@ -101,7 +101,7 @@ func (m *Manager) Load(name string) (*Workspace, error) {
 	var w Workspace
 	if err := readYAML(m.metaPath(Slug(name)), &w); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("workspace %q not found (jm ls)", name)
+			return nil, fmt.Errorf("workspace %q not found (list them: jm get ws)", name)
 		}
 		return nil, err
 	}
