@@ -320,7 +320,7 @@ func (a *app) getCtx() *cobra.Command {
 	return &cobra.Command{
 		Use:     "ctx [name]",
 		Aliases: ctxAliases,
-		Short:   "List contexts (details and offered repos: jm describe ctx <name>)",
+		Short:   "List contexts, one row per remote, local repo, folder, rule and linked workspace",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.noWS(cmd); err != nil {
@@ -357,9 +357,15 @@ func (a *app) getCtx() *cobra.Command {
 				ctxs = append(ctxs, c)
 			}
 			tw := newTable()
-			row(tw, "CONTEXT", "REMOTE", "LOCAL", "DOCS", "WORKSPACES")
+			row(tw, "CONTEXT", "TYPE", "ADDRESS")
 			for _, c := range ctxs {
-				row(tw, c.Name, c.Remote, countRepos(len(c.LocalRepos())), c.Docs, strings.Join(used[c.Name], " "))
+				items := contextItems(c, used[c.Name])
+				if len(items) == 0 {
+					row(tw, c.Name, "", "")
+				}
+				for _, it := range items {
+					row(tw, c.Name, it[0], it[1])
+				}
 			}
 			return tw.Flush()
 		},
@@ -568,6 +574,39 @@ func (a *app) describeCtx() *cobra.Command {
 	}
 	c.Flags().BoolVar(&refresh, "refresh", false, "reload the repo list from GitHub/GitLab")
 	return c
+}
+
+// contextItems lists what a context holds as (type, address) rows.
+func contextItems(c *jm.Context, workspaces []string) [][2]string {
+	var out [][2]string
+	add := func(typ string, vals ...string) {
+		for _, v := range vals {
+			if v != "" {
+				out = append(out, [2]string{typ, v})
+			}
+		}
+	}
+	add("remote", c.Remote)
+	add("local", c.Local...)
+	add("local-root", c.LocalRoots...)
+	add("docs", c.Docs)
+	for _, r := range c.AutoApprove {
+		typ := "auto-approve"
+		if r.Mode == "read" {
+			typ = "auto-approve-read"
+		}
+		add(typ, r.Repos...)
+	}
+	add("default-repo", c.DefaultRepos...)
+	add("ssh-key", c.SSHKey)
+	add("notify", c.Notify)
+	add("policy", c.Policy)
+	add("memory", c.Memory)
+	if c.CPUs > 0 {
+		add("cpus", fmt.Sprint(c.CPUs))
+	}
+	add("workspace", workspaces...)
+	return out
 }
 
 func sandboxStates(cmd *cobra.Command, m *jm.Manager) map[string]string {
@@ -993,16 +1032,6 @@ func sandboxState(states map[string]string, w *jm.Workspace) string {
 		return s
 	}
 	return jm.StateMissing
-}
-
-func countRepos(n int) string {
-	switch n {
-	case 0:
-		return "-"
-	case 1:
-		return "1 repo"
-	}
-	return fmt.Sprintf("%d repos", n)
 }
 
 func repoList(w *jm.Workspace) string {

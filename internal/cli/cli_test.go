@@ -98,8 +98,17 @@ func TestContextCommands(t *testing.T) {
 		t.Errorf("invalid remote accepted: %s", out)
 	}
 	out, _ = runJM(t, "get", "ctx")
-	if !strings.Contains(out, "CONTEXT") || !strings.Contains(out, "org") || !strings.Contains(out, "github:acme") {
-		t.Errorf("get ctx: %s", out)
+	for _, want := range [][]string{
+		{"CONTEXT", "TYPE", "ADDRESS"},
+		{"org", "remote", "github:acme"},
+		{"org", "docs", docs},
+		{"org", "auto-approve", "acme/x"},
+		{"org", "auto-approve-read", "acme/*"},
+		{"org", "notify", "https://ntfy.sh/x"},
+	} {
+		if !strings.Contains(out, strings.Join(want, "  ")) && !hasRow(out, want) {
+			t.Errorf("get ctx: no row %v in\n%s", want, out)
+		}
 	}
 	if out, code := runJM(t, "delete", "ctx", "org"); code != 0 {
 		t.Errorf("delete ctx: %s", out)
@@ -180,4 +189,13 @@ func TestContextLocalFlags(t *testing.T) {
 	if out, _ := runJM(t, "describe", "ctx", "org"); strings.Contains(out, "local") {
 		t.Errorf("clear-local:\n%s", out)
 	}
+}
+
+func hasRow(table string, cells []string) bool {
+	for _, line := range strings.Split(table, "\n") {
+		if strings.Join(strings.Fields(line), " ") == strings.Join(cells, " ") {
+			return true
+		}
+	}
+	return false
 }

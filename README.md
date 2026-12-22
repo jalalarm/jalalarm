@@ -29,7 +29,8 @@ Sessions and repos live inside a workspace, named with `-w`. There are no defaul
 | `jm create ws <name> [-c ctx]... [-r repo]... [-p port] [--auto-approve glob]` | create a workspace: sandbox plus branch `<name>` in each repo |
 | `jm create ctx <name> [--remote] [--local] [--local-root] [--docs] [--auto-approve…]` | create a context |
 | `jm set ctx <name> [flags]` | change a context; only the flags given change, `--local` adds |
-| `jm get ws\|ctx [name]` | table of workspaces / contexts |
+| `jm get ws [name]` | table of workspaces |
+| `jm get ctx [name]` | table of contexts: one row per remote, local repo, folder, rule and linked workspace |
 | `jm get session\|repo [-w ws]` | table of sessions / repos with git status, for one workspace or all |
 | `jm describe ws <name>` | one workspace in detail, with pending requests |
 | `jm describe ctx <name>` | a context's settings and every repo it offers |
