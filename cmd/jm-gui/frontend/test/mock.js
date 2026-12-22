@@ -55,6 +55,16 @@
     images: [{ name: 'go', agent: 'claude', template: 'docker.io/acme/claude-go:1' }, { name: 'codex-ci', agent: 'codex', template: 'docker.io/acme/codex-ci:4' }],
     stock_agents: ['claude', 'codex', 'copilot', 'cursor', 'devin', 'docker-agent', 'droid', 'kiro', 'opencode', 'shell'],
     claude_token: true,
+    projects: [{ name: 'webshop', workspace: 'shop', created: ago(5000), swimlanes: [
+      { id: 1, project: 'webshop', title: 'Login with SSO', finished: false, created: ago(4000), description: '# Goal\n\nCustomers sign in with their **company account**.\n\n- [x] OIDC provider chosen\n- [ ] Roll-out plan\n\n![logo](https://evil.example/x.png)<script>window.pwned = 1</script>', tasks: [
+        { id: 1, project: 'webshop', swimlane: 1, title: 'Choose the provider', description: '', status: 'done', feature: '', session: '', waiting: false, question: '', created: ago(3900) },
+        { id: 2, project: 'webshop', swimlane: 1, title: 'Add the login endpoint', description: 'Add `POST /login/sso`.\n\n| code | meaning |\n|---|---|\n| 401 | not signed in |', status: 'implement', feature: 'feature/login', session: 'main', waiting: true, question: 'Which key signs the tokens?\nA new one, or that of the billing service?', created: ago(3800) },
+        { id: 3, project: 'webshop', swimlane: 1, title: 'Login form', description: '', status: 'test', feature: 'feature/login', session: 'review', waiting: false, question: '', created: ago(3700) },
+        { id: 4, project: 'webshop', swimlane: 1, title: 'Write the roll-out plan', description: '', status: 'todo', feature: '', session: '', waiting: false, question: '', created: ago(3600) }] },
+      { id: 3, project: 'webshop', title: 'Faster search', finished: false, created: ago(900), description: '', tasks: [] },
+      { id: 2, project: 'webshop', title: 'Invoices as PDF', finished: true, created: ago(4900), description: '', tasks: [
+        { id: 5, project: 'webshop', swimlane: 2, title: 'Render the PDF', description: '', status: 'done', feature: '', session: '', waiting: false, question: '', created: ago(4800) }] },
+    ] }],
     warnings: [],
   }
   const answered = [
@@ -86,6 +96,10 @@
   const without = (list, test) => { const i = list.findIndex(test); if (i >= 0) list.splice(i, 1) }
   const repo = (source, mode = 'write') => ({ name: source.replace(/\/$/, '').split('/').pop(), mode, source })
   const fresh = () => new Date().toISOString()
+  let nextID = 100
+  const lanes = () => snap.projects.flatMap(p => p.swimlanes)
+  const lane = id => lanes().find(s => s.id === id)
+  const task = id => lanes().flatMap(s => s.tasks).find(t => t.id === id)
   const actions = {
     CreateWorkspace: p => { snap.workspaces.push({ ...p, rules: { write: [], read: [], deny: [] }, features: [], created: fresh() }); p.contexts.forEach(n => snap.contexts.find(c => c.name === n).workspaces.push(p.name)) },
     DeleteWorkspace: p => without(snap.workspaces, w => w.name === p.name),
@@ -128,6 +142,30 @@
     SetRules: p => { ws(p.ws).rules = p.rules },
     CreateManager: p => { snap.managers.push({ ...p, created: fresh(), running: false }) },
     DeleteManager: p => without(snap.managers, m => m.name === p.name),
+    CreateProject: p => { snap.projects.push({ name: p.name, workspace: p.workspace, created: fresh(), swimlanes: [] }) },
+    SetProject: p => { snap.projects.find(x => x.name === p.name).workspace = p.workspace },
+    DeleteProject: p => without(snap.projects, x => x.name === p.name),
+    CreateSwimlane: p => { snap.projects.find(x => x.name === p.project).swimlanes.unshift({ id: nextID++, ...p, finished: false, created: fresh(), tasks: [] }) },
+    SetSwimlane: ({ id, ...change }) => {
+      const p = snap.projects.find(p => p.swimlanes.some(s => s.id === id))
+      Object.assign(p.swimlanes.find(s => s.id === id), change)
+      p.swimlanes.sort((a, b) => a.finished - b.finished)
+    },
+    DeleteSwimlane: p => snap.projects.forEach(x => without(x.swimlanes, s => s.id === p.id)),
+    CreateTask: p => { const s = lane(p.swimlane); s.tasks.push({ id: nextID++, project: s.project, ...p, status: 'todo', feature: '', session: '', waiting: false, question: '', created: fresh() }) },
+    SetTask: ({ id, ...change }) => {
+      const t = task(id)
+      if ('feature' in change) t.session = ''
+      if (change.swimlane && change.swimlane !== t.swimlane) { without(lane(t.swimlane).tasks, x => x === t); lane(change.swimlane).tasks.push(t) }
+      Object.assign(t, change)
+      if (!t.waiting || t.status === 'done') { t.waiting = false; t.question = '' }
+    },
+    DeleteTask: p => without(lane(task(p.id).swimlane).tasks, t => t.id === p.id),
+    StartTask: p => {
+      actions.Run({ feature: p.feature, session: 'task-' + p.id, argv: p.argv })
+      Object.assign(task(p.id), { feature: p.feature, session: 'task-' + p.id, waiting: false, question: '' })
+      results.StartTask = 'task-' + p.id
+    },
     SetContextRules: p => { snap.contexts.find(c => c.name === p.context).rules = p.rules },
     SaveAgents: p => { snap.agents = results.SaveAgents = p.agents },
     StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },

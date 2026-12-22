@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -151,6 +152,9 @@ call '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null
 call "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}"
 `
 
+//go:embed fake_api.py
+var fakeAPI string
+
 func freePort(t *testing.T) int {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -261,6 +265,33 @@ func TestFullChain(t *testing.T) {
 	// list_repos through the gateway (catalog from the fake gh)
 	got = inside(t, sb, `sh /tmp/mcp.sh list_repos '{"query":"bill"}'`)
 	mustContain(t, "list_repos", got, "acme/billing")
+
+	// jm-task, the shell command for the tasks of a feature, through the gateway
+	e.jm("create", "project", "board", "-w", "shop")
+	e.jm("create", "swimlane", "Login", "--project", "board", "--description", "Use OIDC.")
+	e.jm("create", "task", "Endpoint", "--swimlane", "1")
+	e.jm("run", "tasked", "-f", ft, "-d", "--task", "1", "--", "claude")
+	mustContain(t, "jm-task show", inside(t, sb, jm.TaskCLI+" show"), "Task 1 of project board: Endpoint", "Use OIDC.")
+	inside(t, sb, jm.TaskCLI+" move 1 implement")
+	inside(t, sb, jm.TaskCLI+` ask 1 'Which "key"?'`)
+	mustContain(t, "waiting task", e.jm("describe", "task", "1"), "implement", `Which "key"?`, "jm attach tasked")
+	inside(t, sb, jm.TaskCLI+" resume 1")
+	mustContain(t, "answered task", e.jm("get", "task", "--waiting"), "No tasks")
+	e.jm("delete", "session", "tasked", "-f", ft)
+
+	// claude's own hooks mark the task when it stops; a fake API answers it
+	if out, err := exec.Command("sbx", "cp", writeTemp(t, fakeAPI), sb+":/tmp/fake_api.py").CombinedOutput(); err != nil {
+		t.Fatalf("copy the fake API: %v\n%s", err, out)
+	}
+	inside(t, sb, "tmux new-session -d -s api python3 /tmp/fake_api.py; sleep 1; curl -sS --noproxy '*' http://127.0.0.1:8099/")
+	e.jm("run", "hooked", "-f", ft, "-d", "--task", "1", "--", "claude", "-p")
+	waitFor(t, 40*time.Second, "claude's stop hook to mark the task", func() bool { return strings.Contains(e.jm("get", "task", "--waiting"), "hooked") })
+	waitFor(t, 20*time.Second, "claude to end", func() bool {
+		return !strings.Contains(inside(t, sb, "tmux list-sessions -F '#{session_name}'"), "hooked")
+	})
+	inside(t, sb, "tmux kill-session -t api")
+	e.jm("delete", "session", "hooked", "-f", ft)
+	e.jm("delete", "project", "board")
 
 	// request_repo blocks until the user answers in jm mcp
 	type result struct {

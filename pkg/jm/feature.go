@@ -79,6 +79,7 @@ type Manager struct {
 	logins    statusCache
 	downloads downloads
 	roots     groupRoots
+	board     boardDB
 }
 
 func (m *Manager) logf(format string, a ...any) {
@@ -416,7 +417,11 @@ func (m *Manager) RemoveFeature(ctx context.Context, name string, force bool) er
 	if err := m.dropRequests(ft.Slug); err != nil {
 		m.logf("warning: request log: %v", err)
 	}
-	return os.Remove(m.metaPath(ft.Slug))
+	if err := os.Remove(m.metaPath(ft.Slug)); err != nil {
+		return err
+	}
+	m.featureGone(ft.Name)
+	return nil
 }
 
 // removeTree deletes a folder, first making read-only reference clones writable.

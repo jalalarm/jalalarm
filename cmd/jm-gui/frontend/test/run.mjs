@@ -114,10 +114,10 @@ const until = async (what, cond) => {
   throw new Error('timed out: ' + what)
 }
 
-await check('left menu: events first, then management, workspaces, contexts, sandboxes, settings', { kind: 'workspaces' }, async p => {
+await check('left menu: events first, then management, workspaces, projects, contexts, sandboxes, settings', { kind: 'workspaces' }, async p => {
   const side = p.text('.sidebar')
   let at = -1
-  for (const s of ['Events', 'Management', 'main', 'ops', 'Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Contexts', 'org', 'Sandboxes', 'Settings']) {
+  for (const s of ['Events', 'Management', 'main', 'ops', 'Workspaces', 'shop', 'feature/login', 'main', 'review', 'fix/billing', 'empty', 'Projects', 'webshop', 'Contexts', 'org', 'Sandboxes', 'Settings']) {
     const i = side.indexOf(s, at + 1)
     expect(i > at, `"${s}" missing or out of order in: ${side}`)
     at = i
@@ -130,7 +130,7 @@ await check('left menu: sections fold', { kind: 'feature', name: 'feature/login'
   const lit = () => [...p.d.querySelectorAll('.sidebar .selected .name, .sidebar .item.sub.selected')].map(e => e.textContent).join()
   has(lit(), 'feature/login')
   await p.click('Fold Workspaces')
-  expect(!p.text('.sidebar').includes('shop') && p.text('.sidebar').includes('org') && lit() === 'Workspaces', 'folded: ' + p.text('.sidebar') + ' lit ' + lit())
+  expect(!p.text('.sidebar').includes('fix/billing') && p.text('.sidebar').includes('org') && lit() === 'Workspaces', 'folded: ' + p.text('.sidebar') + ' lit ' + lit())
   expect(p.text('.crumbs') === 'Workspaces/shop/feature/login', 'folding left the page: ' + p.text('.crumbs'))
   has(p.w.localStorage.getItem('jm.open'), '"section/workspaces":false')
   await p.click('Unfold Workspaces')
@@ -163,6 +163,16 @@ for (const [sel, crumbs, menu] of [
   [{ kind: 'session-new', ...login }, 'Workspaces/shop/feature/login/New session', 'feature/login'],
   [{ kind: 'session', ...login, name: 'main' }, 'Workspaces/shop/feature/login/main', 'main'],
   [{ kind: 'window-new', ...login, session: 'main' }, 'Workspaces/shop/feature/login/main/New window', 'main'],
+  [{ kind: 'projects' }, 'Projects', 'Projects'],
+  [{ kind: 'project-new' }, 'Projects/New project', 'Projects'],
+  [{ kind: 'project', name: 'webshop' }, 'Projects/webshop', 'webshop'],
+  [{ kind: 'project-edit', name: 'webshop' }, 'Projects/webshop/Edit', 'webshop'],
+  [{ kind: 'lane-new', name: 'webshop' }, 'Projects/webshop/New swimlane', 'webshop'],
+  [{ kind: 'lane-edit', project: 'webshop', lane: 1 }, 'Projects/webshop/Edit swimlane', 'webshop'],
+  [{ kind: 'task-new', project: 'webshop', lane: 1 }, 'Projects/webshop/New task', 'webshop'],
+  [{ kind: 'task', project: 'webshop', id: 2 }, 'Projects/webshop/Task 2', 'webshop'],
+  [{ kind: 'task-edit', project: 'webshop', id: 2 }, 'Projects/webshop/Task 2/Edit', 'webshop'],
+  [{ kind: 'task-start', project: 'webshop', id: 2 }, 'Projects/webshop/Task 2/Start agent', 'webshop'],
   [{ kind: 'contexts' }, 'Contexts', 'Contexts'],
   [{ kind: 'ctx-new' }, 'Contexts/New context', 'Contexts'],
   [{ kind: 'ctx', name: 'org' }, 'Contexts/org', 'org'],
@@ -186,6 +196,121 @@ for (const [sel, crumbs, menu] of [
     expect(!p.d.querySelector('.modal'), 'a popup')
   })
 }
+
+const board = { kind: 'project', name: 'webshop' }
+const cell = (p, lane, status) => [...p.d.querySelectorAll('.lane')].find(l => l.textContent.includes(lane)).querySelector(`[data-status=${status}]`)
+const typeText = async (p, text) => {
+  const area = p.d.querySelector('textarea')
+  Object.getOwnPropertyDescriptor(p.w.HTMLTextAreaElement.prototype, 'value').set.call(area, text)
+  area.dispatchEvent(new p.w.Event('input', { bubbles: true }))
+  await sleep(50)
+}
+const pick = async (p, label, value) => {
+  const s = p.d.querySelector(`select[aria-label="${label}"]`)
+  Object.getOwnPropertyDescriptor(p.w.HTMLSelectElement.prototype, 'value').set.call(s, value)
+  s.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  await sleep(300)
+}
+const called = (p, method, params) => {
+  const c = p.calls.filter(c => c.method === method).pop()
+  expect(c && JSON.stringify(c.params) === JSON.stringify(params), `${method} ${JSON.stringify(c?.params)}`)
+}
+
+await check('board: tasks in their columns, finished swimlanes at the bottom and collapsed', board, async p => {
+  expect(p.text('.columns') === 'tododesignimplementtestdeploydone', p.text('.columns'))
+  has(cell(p, 'Login with SSO', 'implement').textContent, 'Add the login endpoint')
+  has(cell(p, 'Login with SSO', 'done').textContent, 'Choose the provider')
+  const lanes = [...p.d.querySelectorAll('.lane')]
+  expect(lanes.length === 3 && lanes[2].textContent.includes('Invoices as PDF') && !lanes[2].querySelector('.cells'), 'finished: ' + p.text('.main'))
+  await p.click('Unfold Invoices as PDF')
+  has(lanes[2].textContent, 'Render the PDF')
+  await p.click('Finish') // the first swimlane, with open tasks
+  has(p.text('.modal'), '3 tasks are not done')
+  await p.answer('Finish')
+  called(p, 'SetSwimlane', { id: 1, finished: true })
+  has(p.text('.finished-lanes'), 'Login with SSO')
+  expect(!p.text('.sidebar').includes('!'), 'a finished swimlane still asks')
+})
+
+await check('board: ! leads to the session that waits', board, async p => {
+  has(p.text('.sidebar'), 'webshop!')
+  await p.click('Fold Projects')
+  has(p.text('.sidebar'), 'Projects!')
+  const asks = p.d.querySelectorAll('.ask')
+  expect(asks.length === 1 && asks[0].title.includes('Which key signs'), 'the !: ' + asks.length)
+  asks[0].dispatchEvent(new p.w.MouseEvent('click', { bubbles: true }))
+  await sleep(200)
+  has(p.text('.crumbs'), 'feature/login/main')
+})
+
+await check('board: drag a task to another column and swimlane', board, async p => {
+  const data = { setData(_, v) { this.v = v }, getData() { return this.v } }
+  const fire = (el, type) => { const e = new p.w.Event(type, { bubbles: true, cancelable: true }); e.dataTransfer = data; el.dispatchEvent(e) }
+  fire(cell(p, 'Login with SSO', 'todo').querySelector('.card'), 'dragstart')
+  fire(cell(p, 'Faster search', 'design'), 'dragover')
+  fire(cell(p, 'Faster search', 'design'), 'drop')
+  await sleep(300)
+  called(p, 'SetTask', { id: 4, status: 'design', swimlane: 3 })
+  has(cell(p, 'Faster search', 'design').textContent, 'roll-out plan')
+})
+
+await check('descriptions are Markdown, without HTML or anything from outside', board, async p => {
+  await p.click('Description')
+  expect(p.text('.markdown h1') === 'Goal' && p.text('.markdown strong') === 'company account', p.text('.markdown'))
+  expect(p.d.querySelectorAll('.markdown input[type=checkbox]').length === 2, 'no check list')
+  expect(!p.d.querySelector('.markdown img, .markdown script') && !p.w.pwned, 'loaded something')
+  has(p.text('.markdown'), '[image: logo]')
+})
+
+await check('new project, swimlane and task', { kind: 'project-new' }, async p => {
+  await p.type(p.d.querySelector('.form input'), 'app')
+  await p.click('Create')
+  called(p, 'CreateProject', { name: 'app', workspace: 'shop' })
+  await p.click('New swimlane')
+  await p.type(p.d.querySelector('.form input'), 'Offline mode')
+  await typeText(p, '## Why\n\nTrains.')
+  await p.click('Preview')
+  expect(p.text('.markdown h2') === 'Why', 'no preview')
+  await p.click('Create')
+  called(p, 'CreateSwimlane', { project: 'app', title: 'Offline mode', description: '## Why\n\nTrains.' })
+  await p.click('+ New task')
+  await p.type(p.d.querySelector('.form input'), 'Cache the pages')
+  const file = p.d.querySelector('input[type=file]')
+  Object.defineProperty(file, 'files', { value: [{ text: async () => '# From a file' }] })
+  file.dispatchEvent(new p.w.Event('change', { bubbles: true }))
+  await sleep(100)
+  await p.click('Create')
+  called(p, 'CreateTask', { swimlane: 100, title: 'Cache the pages', description: '# From a file' })
+  has(cell(p, 'Offline mode', 'todo').textContent, 'Cache the pages')
+})
+
+await check('task: question, column, answered', { kind: 'task', project: 'webshop', id: 2 }, async p => {
+  has(p.text('.task-asks'), 'Which key signs the tokens?')
+  expect(p.d.querySelector('.markdown table'), 'no table in the description')
+  await pick(p, 'Column', 'test')
+  called(p, 'SetTask', { id: 2, status: 'test' })
+  await p.click('Answered')
+  called(p, 'SetTask', { id: 2, waiting: false })
+  expect(!p.d.querySelector('.task-asks') && !p.text('.sidebar').includes('!'), 'still asks')
+})
+
+await check('task: start an agent in the feature of its swimlane', { kind: 'task', project: 'webshop', id: 4 }, async p => {
+  await p.click('Start agent')
+  expect(p.d.querySelector('select[aria-label=Feature]').value === 'feature/login', 'the feature is not preselected')
+  await p.click('Start')
+  called(p, 'StartTask', { id: 4, feature: 'feature/login', argv: ['claude', '--dangerously-skip-permissions'] })
+  has(p.text('.crumbs'), 'feature/login/task-4')
+})
+
+await check('task: new feature for it, with an agent', { kind: 'task', project: 'webshop', id: 4 }, async p => {
+  await p.click('New feature')
+  has(p.text('.crumbs'), 'Workspaces/shop')
+  expect(p.d.querySelector('.form input').value === 'write-the-roll-out-plan', 'name: ' + p.d.querySelector('.form input').value)
+  await p.click('Create')
+  await until('the session', () => p.text('.crumbs').includes('write-the-roll-out-plan/task-4'))
+  called(p, 'SetTask', { id: 4, feature: 'write-the-roll-out-plan' })
+  expect(!p.calls.some(c => c.method === 'Run'), 'also started a session without the task')
+})
 
 await check('sandboxes: stop, start, delete a leftover', { kind: 'sandboxes' }, async p => {
   const row = name => [...p.d.querySelectorAll('tbody tr')].find(r => r.textContent.includes(name))

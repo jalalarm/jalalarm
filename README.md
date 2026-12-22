@@ -6,6 +6,7 @@
 - A **feature** belongs to a workspace: one sandbox plus one folder holding its own clones of the repos you pick, on the branch named after the feature.
 - **Sessions** run inside a feature; each window is one process, like claude.
 - A **context** says where agents can request more repos from.
+- A **project** is a kanban board whose tasks agents work on, see [Projects](#projects).
 
 ```
 Home ─┬─ Context ◄── linked ──┐
@@ -36,7 +37,7 @@ jm delete feature feature/123
 ## Commands
 
 Commands are `jm <verb> <type> [name] [flags]`, like kubectl.
-Types: `ws` (workspace), `feature`, `ctx` (context), `session`, `repo`, `sandbox`, `image`; plurals and full names work too (`workspaces`, `contexts`).
+Types: `ws` (workspace), `feature`, `ctx` (context), `session`, `repo`, `sandbox`, `image`, `project`, `swimlane`, `task`; plurals and full names work too (`workspaces`, `contexts`).
 Name the workspace with `-w` and the feature with `-f`; there are no defaults. Feature names are unique in a home. `get` always prints a table; `describe` shows one object in detail.
 
 Repos are always given and shown by **full path**: a folder (`/home/me/code/api`, `~/code/api`), `gl.company.com/team/api`, or a git URL. A short name like `api` is refused, with the full path it could mean. (Agents still request repos by name: they never get to pass paths or URLs.)
@@ -74,12 +75,31 @@ Repos are always given and shown by **full path**: a folder (`/home/me/code/api`
 | `jm push -f <feature> [repo...] [--pr] [--upstream]` | push the feature's branch back to each repo's source: commits only, repos without new ones are skipped; `--upstream` pushes local repos to their origin too |
 | `jm fetch -f <feature> [repo...]` | refresh `origin/*` inside the sandbox |
 | `jm get rules [ws/name \| ctx/name]` / `jm set rules <ws/name \| ctx/name> [--approve mask] [--approve-read mask] [--deny mask]` | which repo requests are answered without asking you |
+| `jm create project <name> -w <ws>` / `jm create swimlane <title> --project <name>` / `jm create task <title> --swimlane <n>` | a kanban board, see [Projects](#projects) |
+| `jm set project <name> -w <ws>` / `jm set swimlane <n> [--finished]` / `jm set task <n> [--status test] [-f feature]` | change them, move a task |
+| `jm get project` / `jm describe project <name>` / `jm get task [--waiting]` / `jm describe task <n>` | list and show them |
+| `jm delete project <name>` / `jm delete swimlane <n>` / `jm delete task <n>` | delete them; features stay |
 | `jm manage [name] [--agent codex]` | talk to an agent that manages jm for you, see [Management](#management) |
 | `jm get manager` / `jm delete manager <name>` | list these agents / delete one |
 | `jm mcp` | MCP server for agents (`request_repo`, `list_repos`, ...) plus the approval loop |
 | `jm auth claude [--api-key\|--remove]` / `jm auth codex` / `jm auth status` | Claude setup-token (default) or an API key in sbx secrets |
 | `jm init [dir]` / `jm cache prune` | create a `.jalalarm/` home in a folder / remove unused mirrors |
 | `--home` | global flag: which jm home to use |
+
+### Projects
+
+A project is a kanban board. A swimlane is a larger piece of work; its tasks move through todo, design, implement, test, deploy and done. Descriptions are Markdown. In the app it is all under **Projects**; with the CLI:
+
+```sh
+jm create project shop -w shop
+jm create swimlane "Login with SSO" --project shop --description-file sso.md
+jm create task "Add the endpoint" --swimlane 1
+jm run task-1 -f feature/sso --task 1 -- claude     # or codex
+jm get task --waiting                               # whose agents need you
+jm set swimlane 1 --finished
+```
+
+The agent gets the task and its swimlane as its first message and moves the task while it works. When it needs you, the task shows a **!**; click it to go to the session. The app or `jm mcp` must be running for that. Agents use the `jm` tools for it, or `/jm/feed/bin/jm-task` in the sandbox's shell (`show`, `move`, `ask`, `resume`), and can change only tasks of their own feature. For Claude, jm adds hooks that set and clear the ! by themselves, unless your command has its own `--settings`; Codex has to say it.
 
 ### Management
 
@@ -159,13 +179,14 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
   contexts/<name>.yaml
   workspaces/<name>.yaml    contexts of a workspace
   managers.yaml             the agents under Management
+  projects.db               projects with their swimlanes and tasks (SQLite)
   manager/<name>/           folder of such an agent, with its instructions
   mirrors/<host>/<path>.git bare mirrors of remote repos (fetched with your logins)
   cache/catalog/*.json      repo lists of the servers (1h)
   ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/
   ws-meta/<slug>.yaml       feature metadata (outside the mount)
   ws-meta/<slug>/out/       host-owned repos used for pushing
-  ws-meta/<slug>/feed/      fetch bundles, mounted read-only at /jm/feed
+  ws-meta/<slug>/feed/      fetch bundles, and the jm-task command, mounted read-only at /jm/feed
   requests/<slug>/<id>.yaml approval queue (outside the mount)
   secret/                   Claude token, token of the agent tool server (only you can read it)
   runtime/                  locks, port of the agent tool server
@@ -186,11 +207,12 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 
 `cmd/jm-gui` is a desktop app (Wails: Go plus a React/TypeScript page) for macOS and Linux.
 
-- **Left menu:** workspaces with their features and sessions, then contexts, with requests, sandboxes and settings at the bottom. Status dots show running, partly running and closed sessions; badges count pending requests.
+- **Left menu:** events, management, workspaces with their features and sessions, projects and contexts, with sandboxes and settings at the bottom. Status dots show running, partly running and closed sessions; badges count pending requests.
 - **Pages:** every page has a breadcrumb back to its workspace or context. Forms (new workspace, feature, session, context, push, …) are pages too; only yes/no confirmations pop up.
 - **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (choose the app in Settings: Terminal, iTerm, Ghostty, kitty, Alacritty or WezTerm if installed; on Linux also gnome-terminal, konsole, …). Closing the view only detaches. To copy, hold Option (Shift on Linux) and drag, then press ⌘C (Ctrl+Shift+C).
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs, which are then listed with links), fetch, new session, start and stop the sandbox.
+- **Projects:** a board per project; drag tasks between columns, start agents on them, and see with a ! which ones need you.
 - **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
 - **Events:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
 - **Sandboxes:** Usage is what runs on this computer and what it takes; start, stop, and delete leftovers. sbx kit is what new sandboxes are made from: your images.
@@ -226,7 +248,7 @@ make e2e    # the whole chain against real Docker Sandboxes (needs `sbx login`, 
 The e2e test (`e2e/e2e_test.go`) runs this chain:
 1. `create ctx` → `create ws` → `create feature`, then checks what the sandbox sees: CLAUDE.md, read-only docs and feed, no ssh-agent
 2. two processes in one session
-3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
+3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused. Before that, a task of a project is moved with `jm-task`, and marked by the hooks of a claude that runs against a fake model API
 4. a request that a context rule auto-approves as a read-only reference
 5. commits in two repos inside the sandbox, then status/diff, then `push --pr` with linked PRs while one repo also has an uncommitted file
 6. an upstream change → `jm fetch`

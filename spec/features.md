@@ -92,6 +92,25 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Answer requests | `jm mcp` | Events, Feature | `Decide` | `Manager.Decide` |
 | History of answers | missing | Events | `RequestLog` | `Manager.RequestLog` |
 
+## Projects
+
+| Function | CLI | App | App call | Code |
+|---|---|---|---|---|
+| Create a project | `jm create project` | New project | `CreateProject` | `Manager.NewProject` |
+| List projects | `jm get project` | Projects, left menu | `Snapshot` | `Manager.Projects` |
+| Show the board | `jm describe project` | Project | `Snapshot` | `Manager.LoadProject` |
+| Change the default workspace | `jm set project` | Project, Edit | `SetProject` | `Manager.SetProject` |
+| Delete a project | `jm delete project` | Project | `DeleteProject` | `Manager.RemoveProject` |
+| Create a swimlane | `jm create swimlane` | Project, New swimlane | `CreateSwimlane` | `Manager.NewSwimlane` |
+| Change, finish, reopen a swimlane | `jm set swimlane` | Project | `SetSwimlane` | `Manager.SetSwimlane` |
+| Delete a swimlane | `jm delete swimlane` | Project | `DeleteSwimlane` | `Manager.RemoveSwimlane` |
+| Create a task | `jm create task` | Project, New task | `CreateTask` | `Manager.NewTask` |
+| List tasks, and which wait for the user | `jm get task` | Project | `Snapshot` | `Manager.Projects` |
+| Show a task | `jm describe task` | Task | `Snapshot` | `Manager.LoadTask` |
+| Change, move, link a task | `jm set task` | Project, Task | `SetTask` | `Manager.SetTask` |
+| Delete a task | `jm delete task` | Task | `DeleteTask` | `Manager.RemoveTask` |
+| Start an agent on a task | `jm run` | Task, Start agent, New feature | `StartTask` | `Manager.StartTask` |
+
 ## Management
 
 | Function | CLI | App | App call | Code |

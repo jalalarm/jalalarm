@@ -133,6 +133,26 @@ export interface Agent { name: string; command: string }
 // replaces the agent's own.
 export interface Image { name: string; agent: string; template: string }
 
+// The columns of every project, as in pkg/jm/projects.go.
+export const TASK_STATUSES = ['todo', 'design', 'implement', 'test', 'deploy', 'done']
+
+// Descriptions are Markdown. Finished swimlanes come last.
+export interface Project { name: string; workspace: string; created: string; swimlanes: Swimlane[] }
+export interface Swimlane { id: number; project: string; title: string; description: string; finished: boolean; created: string; tasks: Task[] }
+export interface Task {
+  id: number
+  project: string
+  swimlane: number
+  title: string
+  description: string
+  status: string
+  feature: string // where an agent works on it, and in which session
+  session: string
+  waiting: boolean // its agent needs the user
+  question: string
+  created: string
+}
+
 export interface Snapshot {
   home: string
   version: string
@@ -143,6 +163,7 @@ export interface Snapshot {
   mcp: MCPStatus
   agents: Agent[]
   managers: ManagerView[] | null
+  projects: Project[] | null
   images: Image[] | null
   stock_agents: string[]
   claude_token: boolean
@@ -172,7 +193,11 @@ export type Selection =
   | { kind: 'image'; name: string }
   | { kind: 'ws' | 'ctx' | 'ctx-edit' | 'ctx-rules'; name: string }
   | { kind: 'feature'; name: string }
-  | { kind: 'feature-new'; ws: string }
+  | { kind: 'feature-new'; ws: string; task?: { project: string; id: number } }
+  | { kind: 'projects' | 'project-new' }
+  | { kind: 'project' | 'project-edit' | 'lane-new'; name: string }
+  | { kind: 'lane-edit' | 'task-new'; project: string; lane: number }
+  | { kind: 'task' | 'task-edit' | 'task-start'; project: string; id: number }
   | { kind: 'push'; feature: string; repos: string[] }
   | { kind: 'diff' | 'session-new' | 'repo-add'; feature: string }
   | { kind: 'session'; feature: string; name: string }

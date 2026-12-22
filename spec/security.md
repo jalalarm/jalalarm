@@ -32,6 +32,12 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 - Approvals are stored outside the sandbox, so an agent can't approve itself.
 - Agents see names and descriptions of repos and packages, never the lists' raw answers or logins.
 
+## Tasks
+
+- An agent can read and move only tasks linked to its own feature, and say that they wait for the user. It also sees the swimlane's description and the titles and columns of its other tasks. It can't change texts or links.
+- What an agent asks is shown to the user as plain text and never passed to other agents.
+- Descriptions are shown without HTML and images.
+
 ## Files
 
 - The feature's folder is the only writable mount. Docs and fetch data are read-only.

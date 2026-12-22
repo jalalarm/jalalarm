@@ -65,6 +65,7 @@ type WindowRecord struct {
 	Dir      string   `yaml:"dir"`
 	ClaudeID string   `yaml:"claude_id,omitempty"` // conversation to resume
 	Exact    bool     `yaml:"exact,omitempty"`     // see RunOpts
+	Task     int64    `yaml:"task,omitempty"`      // it works on this task
 }
 
 func (m *Manager) sessionPath(ft *Feature, name string) string {
@@ -156,6 +157,7 @@ type RunOpts struct {
 	Detach bool
 	Dir    string // relative to the feature folder
 	Exact  bool   // do not add the permission options of the settings
+	Task   int64  // task to give to the agent, see withTask
 }
 
 // Run starts argv as a new window of session (creating it), then attaches.
@@ -165,6 +167,14 @@ func (m *Manager) Run(ctx context.Context, ft *Feature, session string, argv []s
 	}
 	if len(argv) == 0 {
 		return fmt.Errorf("no command: jm run %s -f %s -- claude", session, ft.Name)
+	}
+	if o.Task != 0 {
+		if !takesTask(argv) {
+			return fmt.Errorf("%s can't be started on a task, only claude and codex", argv[0])
+		}
+		if _, _, err := m.LoadTask(o.Task); err != nil {
+			return err
+		}
 	}
 	dir := m.FeatureDir(ft.Slug)
 	if o.Dir != "" {
@@ -203,12 +213,22 @@ func (m *Manager) Run(ctx context.Context, ft *Feature, session string, argv []s
 		unlock()
 		return err
 	}
-	win := WindowRecord{Name: windowName(rec, st.windows[session], argv[0]), Argv: argv, Dir: dir, Exact: o.Exact}
+	win := WindowRecord{Name: windowName(rec, st.windows[session], argv[0]), Argv: argv, Dir: dir, Exact: o.Exact, Task: o.Task}
 	if isClaude(argv) {
 		win.ClaudeID = claudeSessionID(argv)
 	}
-	if err := m.startWindow(ctx, ft, session, win, launchArgv(win, false, perms)); err != nil {
+	launch, err := m.withTask(ft, win, launchArgv(win, false, perms), false)
+	if err == nil && o.Task != 0 {
+		err = m.linkTask(o.Task, ft, session) // first: its agent may use it at once
+	}
+	if err == nil {
+		err = m.startWindow(ctx, ft, session, win, launch)
+	}
+	if err != nil {
 		unlock()
+		if o.Task != 0 && rec.Windows == nil {
+			m.sessionGone(ft.Name, session)
+		}
 		return err
 	}
 	rec.Windows = append(rec.Windows, win)
@@ -263,7 +283,12 @@ func (m *Manager) Resume(ctx context.Context, ft *Feature, session string, detac
 			if st.windows[session][win.Name] {
 				continue
 			}
-			if err := m.startWindow(ctx, ft, session, win, launchArgv(win, m.hasConversation(ctx, ft, win), perms)); err != nil {
+			goesOn := m.hasConversation(ctx, ft, win)
+			launch, err := m.withTask(ft, win, launchArgv(win, goesOn, perms), goesOn)
+			if err == nil {
+				err = m.startWindow(ctx, ft, session, win, launch)
+			}
+			if err != nil {
 				unlock()
 				return fmt.Errorf("resume %s: %w", win.Name, err)
 			}
@@ -474,6 +499,7 @@ func (m *Manager) Terminate(ctx context.Context, ft *Feature, session string) er
 	if err := os.Remove(m.sessionPath(ft, session)); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	m.sessionGone(ft.Name, session)
 	return nil
 }
 
@@ -535,6 +561,7 @@ func (m *Manager) CloseWindow(ctx context.Context, ft *Feature, session, name st
 	}
 	rec.Windows = append(rec.Windows[:recorded], rec.Windows[recorded+1:]...)
 	if len(rec.Windows) == 0 {
+		m.sessionGone(ft.Name, session)
 		// Windows opened inside tmux may still run; they stay listed without a record.
 		return os.Remove(m.sessionPath(ft, session))
 	}

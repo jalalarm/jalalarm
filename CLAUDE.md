@@ -22,7 +22,7 @@ Run what the change touches; run all of it before calling a feature done.
 
 - `go vet -tags e2e ./...`, `make test`
 - `make gui-test` for `cmd/jm-gui`
-- `make e2e` runs against real Docker Sandboxes (about 35 s, needs `sbx login`)
+- `make e2e` runs against real Docker Sandboxes (about 70 s, needs `sbx login`)
 - `make build gui` builds both binaries
 
 Tests must never use the developer's own logins or `~/.jalalarm`.

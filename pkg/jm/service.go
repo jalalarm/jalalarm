@@ -85,6 +85,7 @@ type Snapshot struct {
 	MCP         MCPStatus       `json:"mcp"`
 	Agents      []Agent         `json:"agents"`
 	Managers    []ManagerView   `json:"managers"`
+	Projects    []*Project      `json:"projects"`
 	Images      []Image         `json:"images"`       // the user's own
 	StockAgents []string        `json:"stock_agents"` // agents sbx has an image for
 	ClaudeToken bool            `json:"claude_token"`
@@ -309,6 +310,9 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	}
 	for _, a := range managers {
 		snap.Managers = append(snap.Managers, ManagerView{a, s.ManagerRuns != nil && s.ManagerRuns(a.Name)})
+	}
+	if snap.Projects, err = m.Projects(); err != nil {
+		return nil, err
 	}
 	if snap.Images, err = m.Home.Images(); err != nil {
 		return nil, err
@@ -575,6 +579,90 @@ type SetContextRulesParams struct {
 
 func (s *Service) SetContextRules(_ context.Context, p SetContextRulesParams) (Empty, error) {
 	return Empty{}, s.M.SetContextRules(p.Context, p.Rules)
+}
+
+// ProjectParams are a board and its default workspace.
+type ProjectParams struct {
+	Name      string `json:"name"`
+	Workspace string `json:"workspace"`
+}
+
+func (s *Service) CreateProject(_ context.Context, p ProjectParams) (Empty, error) {
+	return Empty{}, s.M.NewProject(p.Name, p.Workspace)
+}
+
+func (s *Service) SetProject(_ context.Context, p ProjectParams) (Empty, error) {
+	return Empty{}, s.M.SetProject(p.Name, p.Workspace)
+}
+
+func (s *Service) DeleteProject(_ context.Context, p NameParams) (Empty, error) {
+	return Empty{}, s.M.RemoveProject(p.Name)
+}
+
+// IDParams name a swimlane or a task.
+type IDParams struct {
+	ID int64 `json:"id"`
+}
+
+type CreateSwimlaneParams struct {
+	Project     string `json:"project"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+func (s *Service) CreateSwimlane(_ context.Context, p CreateSwimlaneParams) (int64, error) {
+	return s.M.NewSwimlane(p.Project, p.Title, p.Description)
+}
+
+type SetSwimlaneParams struct {
+	ID int64 `json:"id"`
+	SwimlaneChange
+}
+
+func (s *Service) SetSwimlane(_ context.Context, p SetSwimlaneParams) (Empty, error) {
+	return Empty{}, s.M.SetSwimlane(p.ID, p.SwimlaneChange)
+}
+
+func (s *Service) DeleteSwimlane(_ context.Context, p IDParams) (Empty, error) {
+	return Empty{}, s.M.RemoveSwimlane(p.ID)
+}
+
+type CreateTaskParams struct {
+	Swimlane    int64  `json:"swimlane"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+func (s *Service) CreateTask(_ context.Context, p CreateTaskParams) (int64, error) {
+	return s.M.NewTask(p.Swimlane, p.Title, p.Description)
+}
+
+type SetTaskParams struct {
+	ID int64 `json:"id"`
+	TaskChange
+}
+
+func (s *Service) SetTask(_ context.Context, p SetTaskParams) (Empty, error) {
+	return Empty{}, s.M.SetTask(p.ID, p.TaskChange)
+}
+
+func (s *Service) DeleteTask(_ context.Context, p IDParams) (Empty, error) {
+	return Empty{}, s.M.RemoveTask(p.ID)
+}
+
+type StartTaskParams struct {
+	ID      int64    `json:"id"`
+	Feature string   `json:"feature"`
+	Argv    []string `json:"argv"`
+}
+
+// StartTask starts an agent on a task and returns the name of its session.
+func (s *Service) StartTask(ctx context.Context, p StartTaskParams) (string, error) {
+	ft, err := s.load(p.Feature)
+	if err != nil {
+		return "", err
+	}
+	return s.M.StartTask(ctx, p.ID, ft, p.Argv, true)
 }
 
 // AddRepo clones a repo into a feature and returns its folder name.
@@ -919,6 +1007,16 @@ func (s *Service) Handlers() map[string]Handler {
 		"RequestLog":        handler(s.RequestLog),
 		"SetRules":          handler(s.SetRules),
 		"SetContextRules":   handler(s.SetContextRules),
+		"CreateProject":     handler(s.CreateProject),
+		"SetProject":        handler(s.SetProject),
+		"DeleteProject":     handler(s.DeleteProject),
+		"CreateSwimlane":    handler(s.CreateSwimlane),
+		"SetSwimlane":       handler(s.SetSwimlane),
+		"DeleteSwimlane":    handler(s.DeleteSwimlane),
+		"CreateTask":        handler(s.CreateTask),
+		"SetTask":           handler(s.SetTask),
+		"DeleteTask":        handler(s.DeleteTask),
+		"StartTask":         handler(s.StartTask),
 		"SaveAgents":        handler(s.SaveAgents),
 		"SetClaudeToken":    handler(s.SetClaudeToken),
 		"RemoveClaudeToken": handler(s.RemoveClaudeToken),

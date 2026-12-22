@@ -206,3 +206,14 @@ export function Dot({ state }: { state: 'run' | 'part' | 'off' | 'warn' }) {
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>
 }
+
+// Twisty folds and unfolds what is below an entry; without anything
+// there it only keeps the space.
+export function Twisty(props: { open: boolean; label: string; toggle: () => void }) {
+  return (
+    <button className="twisty" title={`${props.open ? 'Fold' : 'Unfold'} ${props.label}`} aria-expanded={props.open} onClick={props.toggle}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d={props.open ? 'M3.5 6 8 10.5 12.5 6' : 'M6 3.5 10.5 8 6 12.5'} /></svg>
+    </button>
+  )
+}
+export const NoTwisty = () => <span className="twisty" />

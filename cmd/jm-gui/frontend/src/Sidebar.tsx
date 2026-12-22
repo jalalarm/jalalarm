@@ -1,6 +1,7 @@
-import type { FeatureView, Selection, Snapshot, WorkspaceView } from './types'
+import type { FeatureView, Project, Selection, Snapshot, WorkspaceView } from './types'
 import { sameSel } from './nav'
-import { Dot } from './ui'
+import { waitingTasks } from './panes/ProjectPanes'
+import { Dot, NoTwisty, Twisty } from './ui'
 
 const same = sameSel
 
@@ -15,6 +16,9 @@ function menuItem(s: Selection): Selection {
     case 'window-new': return { kind: 'session', feature: s.feature, name: s.session }
     case 'image': case 'image-new': return { kind: 'kit' }
     case 'manager-new': return { kind: 'managers' }
+    case 'project-new': return { kind: 'projects' }
+    case 'project-edit': case 'lane-new': return { kind: 'project', name: s.name }
+    case 'lane-edit': case 'task-new': case 'task': case 'task-edit': case 'task-start': return { kind: 'project', name: s.project }
     case 'ctx-new': return { kind: 'contexts' }
     case 'ctx-edit':
     case 'ctx-rules': return { kind: 'ctx', name: s.name }
@@ -22,19 +26,8 @@ function menuItem(s: Selection): Selection {
   return s
 }
 
-// Twisty folds and unfolds what is below a menu entry; without anything
-// there it only keeps the space.
-function Twisty(props: { open: boolean; label: string; toggle: () => void }) {
-  return (
-    <button className="twisty" title={`${props.open ? 'Fold' : 'Unfold'} ${props.label}`} aria-expanded={props.open} onClick={props.toggle}>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d={props.open ? 'M3.5 6 8 10.5 12.5 6' : 'M6 3.5 10.5 8 6 12.5'} /></svg>
-    </button>
-  )
-}
-const NoTwisty = () => <span className="twisty" />
-
 // Sidebar lists events, the agents that manage jm, workspaces with their
-// features and sessions, then contexts; sandboxes and settings stay at the bottom.
+// features and sessions, projects, then contexts; sandboxes and settings stay at the bottom.
 export function Sidebar(props: {
   snap: Snapshot | undefined
   open: Record<string, boolean>
@@ -47,6 +40,12 @@ export function Sidebar(props: {
   const workspaces = snap?.workspaces ?? []
   const contexts = snap?.contexts ?? []
   const managers = snap?.managers ?? []
+  const projects = snap?.projects ?? []
+  // ask is the ! of projects with tasks that wait for the user.
+  const ask = (list: Project[]) => {
+    const tasks = list.flatMap(waitingTasks)
+    return tasks.length ? <span className="badge" title={`Waiting for you: ${tasks.map(t => t.title).join(', ')}`}>!</span> : null
+  }
   const pending = (snap?.requests ?? []).length
   const item = (s: Selection, label: React.ReactNode, cls = '') => (
     <div key={JSON.stringify(s)} className={'item ' + cls + (same(s, sel) ? ' selected' : '')} onClick={() => select(s)}>{label}</div>
@@ -120,6 +119,11 @@ export function Sidebar(props: {
         })}
         {top({ kind: 'workspaces' }, 'Workspaces', {
           add: { page: { kind: 'ws-new' }, title: 'New workspace' }, kinds: ['ws', 'feature', 'session'], items: workspaces.map(workspace),
+        })}
+        {top({ kind: 'projects' }, 'Projects', {
+          note: props.open['section/projects'] ?? true ? null : ask(projects),
+          add: { page: { kind: 'project-new' }, title: 'New project' }, kinds: ['project'],
+          items: projects.map(p => item({ kind: 'project', name: p.name }, <>{p.name}{ask([p])}</>, 'sub')),
         })}
         {top({ kind: 'contexts' }, 'Contexts', {
           add: { page: { kind: 'ctx-new' }, title: 'New context' }, kinds: ['ctx'],

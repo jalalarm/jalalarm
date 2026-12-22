@@ -10,6 +10,7 @@ import { DiffPane, FeaturePane, PushPane } from './panes/FeaturePane'
 import { ContextsPane, WorkspacesPane } from './panes/ListPanes'
 import { ImageForm, KitPane } from './panes/ImagePane'
 import { ManagerPane, ManagersPane, NewManager } from './panes/ManagerPane'
+import { LaneForm, ProjectForm, ProjectPane, ProjectsPane, StartTask, TaskForm, TaskPane } from './panes/ProjectPanes'
 import { NewSession, NewWindow, SessionPane } from './panes/SessionPane'
 import { SandboxesPane } from './panes/SandboxesPane'
 import { SettingsPane } from './panes/SettingsPane'
@@ -62,6 +63,7 @@ export default function App() {
   const contexts = snap?.contexts ?? []
   const requests = snap?.requests ?? []
   const managers = snap?.managers ?? []
+  const projects = snap?.projects ?? []
   // linked are the contexts of a workspace.
   const linked = (ws: string) => contexts.filter(c => c.workspaces?.includes(ws))
   const findFeature = (name: string) => workspaces.flatMap(w => w.features ?? []).find(f => f.name === name)
@@ -103,6 +105,56 @@ export default function App() {
         if (!m) return <Empty>Agent {sel.name} is gone.</Empty>
         return <ManagerPane manager={m} refresh={refresh} onGone={() => leave({ kind: 'managers' })} />
       }
+      case 'projects':
+        return <ProjectsPane projects={projects} open={name => select({ kind: 'project', name })} create={() => select({ kind: 'project-new' })} />
+      case 'project-new':
+        return <ProjectForm workspaces={workspaces} onCancel={() => select({ kind: 'projects' })} onDone={name => leave({ kind: 'project', name })} />
+      case 'project':
+      case 'project-edit':
+      case 'lane-new':
+      case 'lane-edit':
+      case 'task-new':
+      case 'task':
+      case 'task-edit':
+      case 'task-start': {
+        const name = 'project' in sel ? sel.project : sel.name
+        const p = projects.find(x => x.name === name)
+        if (!p) return <Empty>Project {name} is gone.</Empty>
+        const board: Selection = { kind: 'project', name }
+        const features = workspaces.flatMap(w => w.features ?? [])
+        const back = () => select(board), done = () => leave(board)
+        switch (sel.kind) {
+          case 'project-edit': return <ProjectForm project={p} workspaces={workspaces} onCancel={back} onDone={done} />
+          case 'lane-new': return <LaneForm project={name} onCancel={back} onDone={done} />
+          case 'project': return <ProjectPane project={p} features={features} edit={() => select({ kind: 'project-edit', name })}
+            newLane={() => select({ kind: 'lane-new', name })} onGone={() => leave({ kind: 'projects' })} links={{
+              openTask: t => select({ kind: 'task', project: name, id: t.id }),
+              openSession: t => select({ kind: 'session', feature: t.feature, name: t.session }),
+              newTask: s => select({ kind: 'task-new', project: name, lane: s.id }),
+              editLane: s => select({ kind: 'lane-edit', project: name, lane: s.id }),
+            }} />
+          case 'lane-edit':
+          case 'task-new': {
+            const lane = p.swimlanes.find(s => s.id === sel.lane)
+            if (!lane) return <Empty>The swimlane is gone.</Empty>
+            return sel.kind === 'lane-edit' ? <LaneForm project={name} lane={lane} onCancel={back} onDone={done} />
+              : <TaskForm project={p} lane={lane} features={features} onCancel={back} onDone={done} />
+          }
+        }
+        const lane = p.swimlanes.find(s => s.tasks.some(t => t.id === sel.id))
+        const task = lane?.tasks.find(t => t.id === sel.id)
+        if (!lane || !task) return <Empty>Task {sel.id} is gone.</Empty>
+        const ref = { project: name, id: task.id }
+        const toTask: Selection = { kind: 'task', ...ref }
+        if (sel.kind === 'task-edit') return <TaskForm project={p} lane={lane} task={task} features={features} onCancel={() => select(toTask)} onDone={() => leave(toTask)} />
+        if (sel.kind === 'task-start') return <StartTask project={p} lane={lane} task={task} features={features} agents={snap.agents} onCancel={() => select(toTask)}
+          onDone={(feature, session) => leave({ kind: 'session', feature, name: session })} />
+        return <TaskPane task={task} lane={lane} feature={features.find(f => f.name === task.feature)} anyFeature={features.length > 0}
+          edit={() => select({ kind: 'task-edit', ...ref })} start={() => select({ kind: 'task-start', ...ref })}
+          newFeature={() => select({ kind: 'feature-new', ws: p.workspace, task: ref })}
+          openFeature={() => select({ kind: 'feature', name: task.feature })} openSession={() => select({ kind: 'session', feature: task.feature, name: task.session })}
+          onGone={done} />
+      }
       case 'settings':
         return <SettingsPane snap={snap} />
       case 'ctx':
@@ -131,7 +183,12 @@ export default function App() {
         if (sel.kind === 'ws-rules') return <RulesForm name={w.name} rules={w.rules} scope="The rules of its contexts hold too."
           save={r => api.setRules(w.name, r)} onCancel={() => select(back)} onDone={() => leave(back)} />
         if (sel.kind === 'feature-new') {
-          return <CreateFeature ws={name} agents={snap.agents} images={snap.images ?? []} stock={snap.stock_agents} contexts={linked(name)} onCancel={() => select(back)} onDone={n => leave({ kind: 'feature', name: n })} />
+          const ref = sel.task
+          const task = ref && projects.flatMap(p => p.swimlanes).flatMap(s => s.tasks).find(t => t.id === ref.id)
+          if (ref && !task) return <Empty>Task {ref.id} is gone.</Empty>
+          return <CreateFeature ws={name} task={task} agents={snap.agents} images={snap.images ?? []} stock={snap.stock_agents} contexts={linked(name)}
+            onCancel={() => select(ref ? { kind: 'task', ...ref } : back)}
+            onDone={(n, session) => leave(session ? { kind: 'session', feature: n, name: session } : ref ? { kind: 'task', ...ref } : { kind: 'feature', name: n })} />
         }
         return <WorkspacePane ws={w} onGone={() => leave({ kind: 'workspaces' })}
           edit={() => select({ kind: 'ws-edit', name })}

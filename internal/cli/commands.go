@@ -166,21 +166,24 @@ func (a *app) inScope() string {
 // ---------- create / set
 
 func (a *app) cmdCreate() *cobra.Command {
-	return group("create", "Create a workspace, a feature, a context or an image",
+	return group("create", "Create a workspace, a feature, a context, an image, a project, a swimlane or a task",
 		`Create a workspace (a group of features), a feature in it (a sandbox plus a
 branch in a clone of each of its repos), a context (where agents can get more
-repos, and docs), or an image (what sandboxes are made from).`,
+repos, and docs), an image (what sandboxes are made from), or a project (a kanban
+board) with its swimlanes and tasks.`,
 		`  jm create ws shop -c org
   jm create feature feature/1 -w shop -r ~/code/api -r github.com/acme/web
   jm create ctx org --server gl.company.com --type gitlab --local-root ~/code`,
-		a.createWS(), a.createFeature(), a.createCtx(), a.createImage())
+		a.createWS(), a.createFeature(), a.createCtx(), a.createImage(),
+		a.createProject(), a.createSwimlane(), a.createTask())
 }
 
 func (a *app) cmdSet() *cobra.Command {
-	return group("set", "Change a context, an image or request rules",
-		`Change a context, an image or request rules. Only the flags you give change.`,
-		`  jm set ctx org --local ~/code/web`,
-		a.setCtx(), a.setImage(), a.setRules())
+	return group("set", "Change a context, an image, request rules, a project, a swimlane or a task",
+		`Change a context, an image, request rules, a project, a swimlane or a task. Only the flags you give change.`,
+		`  jm set ctx org --local ~/code/web
+  jm set task 3 --status test`,
+		a.setCtx(), a.setImage(), a.setRules(), a.setProject(), a.setSwimlane(), a.setTask())
 }
 
 func (a *app) createWS() *cobra.Command {
@@ -480,16 +483,17 @@ features mount.`,
 // ---------- get (always a table)
 
 func (a *app) cmdGet() *cobra.Command {
-	return group("get", "List workspaces, features, contexts, sessions, repos, sandboxes, images, rules or manager agents as a table",
+	return group("get", "List workspaces, features, contexts, sessions, repos, sandboxes, images, rules, manager agents, projects or tasks as a table",
 		`List workspaces, features, contexts, sessions, repos, sandboxes, images, request
-rules or manager agents as a table.
+rules, manager agents, projects or tasks as a table.
 -w limits features, sessions, repos and sandboxes to one workspace, -f limits
 sessions, repos and sandboxes to one feature.`,
 		`  jm get ws
   jm get feature -w shop
   jm get session
   jm get repo -f feature/1`,
-		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes(), a.getImages(), a.getRules(), a.getManagers())
+		a.getWS(), a.getFeatures(), a.getCtx(), a.getSessions(), a.getRepos(), a.getSandboxes(), a.getImages(), a.getRules(), a.getManagers(),
+		a.getProjects(), a.getTasks())
 }
 
 // scopeFeatures returns the features a get works on: the one named by -f,
@@ -776,13 +780,14 @@ func (a *app) getClones(cmd *cobra.Command, m *jm.Manager, ft *jm.Feature) error
 // ---------- describe (details of one object)
 
 func (a *app) cmdDescribe() *cobra.Command {
-	return group("describe", "Show everything about one workspace, feature, context or sandbox",
-		`Show everything about one workspace, feature, context or sandbox: where it lives,
-what it holds, and for a context every repo it offers.`,
+	return group("describe", "Show everything about one workspace, feature, context, sandbox, project or task",
+		`Show everything about one workspace, feature, context, sandbox, project or task:
+where it lives, what it holds, and for a context every repo it offers.`,
 		`  jm describe ws shop
   jm describe feature feature/1
   jm describe ctx org`,
-		a.describeWS(), a.describeFeature(), a.describeCtx(), a.describeSandbox())
+		a.describeWS(), a.describeFeature(), a.describeCtx(), a.describeSandbox(),
+		a.describeProject(), a.describeTask())
 }
 
 func (a *app) describeWS() *cobra.Command {
@@ -950,15 +955,16 @@ servers (cached for an hour; --refresh reloads them).`,
 // ---------- delete
 
 func (a *app) cmdDelete() *cobra.Command {
-	return group("delete", "Delete a workspace, feature, context, session, repo, image, manager agent or leftover sandbox",
+	return group("delete", "Delete a workspace, feature, context, session, repo, image, manager agent, project, swimlane, task or leftover sandbox",
 		`Delete a workspace, a feature, a context, a session of a feature, a repo, an image, a
-manager agent, or a sandbox whose feature is gone.
+manager agent, a project, a swimlane, a task, or a sandbox whose feature is gone.
 Deleting a feature or its clone refuses while there is unsaved work (use
 --force); deleting a workspace refuses while it has features.`,
 		`  jm delete session main -f feature/1
   jm delete feature feature/1
   jm delete ws shop`,
-		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox(), a.deleteImage(), a.deleteManager())
+		a.deleteWS(), a.deleteFeature(), a.deleteCtx(), a.deleteSession(), a.deleteRepo(), a.deleteSandbox(), a.deleteImage(), a.deleteManager(),
+		a.deleteProject(), a.deleteSwimlane(), a.deleteTask())
 }
 
 func (a *app) deleteWS() *cobra.Command {
@@ -1269,12 +1275,19 @@ then attach to it. The session is created if it does not exist; running
 again adds another window. Leave with Ctrl-b d: the processes keep running.
 
 claude gets the token stored with jm auth claude, and starts with a known
-conversation id so jm resume can reopen it later.`,
+conversation id so jm resume can reopen it later.
+
+--task starts claude or codex on a task of a project: it gets the task, its
+swimlane and column as its first message, and moves the task while it works.
+For that, the app or jm mcp must be running.`,
 		Example: `  jm run main -f feature/1 -- claude
   jm run review -f feature/1 -- claude --model opus
 
   # start without attaching
   jm run bg -f feature/1 -d -- claude -p "write tests"
+
+  # work on task 3 of a project
+  jm run task-3 -f feature/1 --task 3 -- claude
 
   # a shell inside the repo folder api
   jm run sh -f feature/1 --dir api -- bash`,
@@ -1302,6 +1315,7 @@ conversation id so jm resume can reopen it later.`,
 	}
 	c.Flags().BoolVarP(&o.Detach, "detach", "d", false, "start without attaching")
 	c.Flags().StringVar(&o.Dir, "dir", "", "start in this folder of the feature (e.g. a repo)")
+	c.Flags().Int64Var(&o.Task, "task", 0, "number of the project's task to work on (claude and codex)")
 	return c
 }
 

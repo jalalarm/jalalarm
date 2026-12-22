@@ -446,7 +446,7 @@ func TestMCPServer(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	if strings.Join(names, ",") != "download,feature_info,fetch_repo,list_repos,request_repo,request_status,search_packages" {
+	if strings.Join(names, ",") != "ask_user,download,feature_info,fetch_repo,list_repos,move_task,request_repo,request_status,search_packages,task_info,task_resumed" {
 		t.Errorf("tools: %v", names)
 	}
 	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "feature_info", Arguments: map[string]any{}})

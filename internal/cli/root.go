@@ -84,6 +84,8 @@ var helpSections = []struct {
 }{
 	{"Workspaces (a group of features sharing contexts)", []string{"create ws", "get ws", "describe ws", "delete ws"}},
 	{"Features (a sandbox plus a branch in a clone of each repo)", []string{"create feature", "get feature", "describe feature", "delete feature"}},
+	{"Projects (kanban boards whose tasks agents work on)", []string{"create project", "create swimlane", "create task", "set project", "set swimlane", "set task",
+		"get project", "get task", "describe project", "describe task", "delete project", "delete swimlane", "delete task"}},
 	{"Repos of a feature", []string{"add repo", "get repo", "delete repo", "diff", "push", "fetch"}},
 	{"Sessions (processes like claude inside a feature)", []string{"run", "attach", "resume", "get session", "delete session"}},
 	{"Sandboxes (one per feature)", []string{"get sandbox", "describe sandbox", "start", "stop", "delete sandbox"}},

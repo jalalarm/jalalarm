@@ -3,7 +3,8 @@ import type { Selection } from './types'
 export const sameSel = (a: Selection, b: Selection) => JSON.stringify(a) === JSON.stringify(b)
 
 const KINDS: Selection['kind'][] = ['workspaces', 'ws', 'ws-new', 'ws-edit', 'ws-rules', 'feature', 'feature-new', 'repo-add', 'push', 'diff',
-  'session', 'session-new', 'window-new', 'contexts', 'ctx', 'ctx-new', 'ctx-edit', 'ctx-rules', 'approvals', 'sandboxes', 'kit', 'image', 'image-new', 'managers', 'manager', 'manager-new', 'settings']
+  'session', 'session-new', 'window-new', 'contexts', 'ctx', 'ctx-new', 'ctx-edit', 'ctx-rules', 'approvals', 'sandboxes', 'kit', 'image', 'image-new', 'managers', 'manager', 'manager-new', 'settings',
+  'projects', 'project-new', 'project', 'project-edit', 'lane-new', 'lane-edit', 'task-new', 'task', 'task-edit', 'task-start']
 
 // savedSelection reads the page shown last. One saved by a version with
 // hosts has another shape and is dropped.
@@ -32,6 +33,9 @@ export function crumbsOf(s: Selection, workspaceOf: (feature: string) => string 
   }
   const session = (f: string, name: string): Crumb[] => [...feature(f), { label: name, to: { kind: 'session', feature: f, name } }]
   const ctx = (name: string): Crumb[] => [contexts, { label: name, to: { kind: 'ctx', name } }]
+  const projects: Crumb = { label: 'Projects', to: { kind: 'projects' } }
+  const project = (name: string): Crumb[] => [projects, { label: name, to: { kind: 'project', name } }]
+  const task = (p: string, id: number): Crumb[] => [...project(p), { label: `Task ${id}`, to: { kind: 'task', project: p, id } }]
   const here = (label: string): Crumb => ({ label, to: s })
   switch (s.kind) {
     case 'workspaces': return [all]
@@ -47,6 +51,16 @@ export function crumbsOf(s: Selection, workspaceOf: (feature: string) => string 
     case 'session-new': return [...feature(s.feature), here('New session')]
     case 'session': return session(s.feature, s.name)
     case 'window-new': return [...session(s.feature, s.session), here('New window')]
+    case 'projects': return [projects]
+    case 'project-new': return [projects, here('New project')]
+    case 'project': return project(s.name)
+    case 'project-edit': return [...project(s.name), here('Edit')]
+    case 'lane-new': return [...project(s.name), here('New swimlane')]
+    case 'lane-edit': return [...project(s.project), here('Edit swimlane')]
+    case 'task-new': return [...project(s.project), here('New task')]
+    case 'task': return task(s.project, s.id)
+    case 'task-edit': return [...task(s.project, s.id), here('Edit')]
+    case 'task-start': return [...task(s.project, s.id), here('Start agent')]
     case 'contexts': return [contexts]
     case 'ctx-new': return [contexts, here('New context')]
     case 'ctx': return ctx(s.name)

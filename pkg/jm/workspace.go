@@ -150,6 +150,13 @@ func (m *Manager) RemoveWorkspace(name string) error {
 		}
 		return fmt.Errorf("workspace %s still has features: %s; delete them first (jm delete feature <name>)", name, strings.Join(names, ", "))
 	}
+	projects, err := m.workspaceProjects(name)
+	if err != nil {
+		return err
+	}
+	if len(projects) > 0 {
+		return fmt.Errorf("workspace %s is the default of project %s; give it another one first (jm set project <name> -w <ws>)", name, strings.Join(projects, ", "))
+	}
 	return os.Remove(m.workspacePath(name))
 }
 

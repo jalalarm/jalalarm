@@ -366,6 +366,7 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			}
 			return nil, fetchRepoOut{Message: "origin/* of " + in.Repo + " is up to date"}, nil
 		})
+	m.addTaskTools(s, featureName)
 	return s
 }
 

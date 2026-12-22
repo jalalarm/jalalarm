@@ -2,13 +2,18 @@ import { useState } from 'react'
 import { AgentSelect, program } from './Agents'
 import { api, splitArgs } from './api'
 import { Picks, RepoPicker } from './RepoPicker'
-import type { Agent, ContextView, Image } from './types'
+import type { Agent, ContextView, Image, Task } from './types'
 import { Btn, Field, FormPage, useNotices } from './ui'
+
+// branchName makes a feature name from a task's title.
+const branchName = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '')
 
 const picked = (p: Picks, mode: 'write' | 'read') => Object.keys(p).filter(s => p[s] === mode)
 
-export function CreateFeature(props: { ws: string; contexts: ContextView[]; agents: Agent[]; images: Image[]; stock: string[]; onCancel: () => void; onDone: (name: string) => void }) {
-  const [name, setName] = useState('')
+// CreateFeature makes a feature, for a task if one is given.
+export function CreateFeature(props: { ws: string; task?: Task; contexts: ContextView[]; agents: Agent[]; images: Image[]; stock: string[]; onCancel: () => void; onDone: (name: string, session: string) => void }) {
+  const { task } = props
+  const [name, setName] = useState(() => task ? branchName(task.title) : '')
   const [repos, setRepos] = useState<Picks>({})
   const [ports, setPorts] = useState('')
   const [start, setStart] = useState(true)
@@ -24,7 +29,7 @@ export function CreateFeature(props: { ws: string; contexts: ContextView[]; agen
   }
   const { run } = useNotices()
   return (
-    <FormPage title={`New feature in ${props.ws}`} intro="A sandbox with its own clones of the repos you pick. Creating it takes a minute.">
+    <FormPage title={`New feature in ${props.ws}`} intro={`A sandbox with its own clones of the repos you pick${task ? `, for task ${task.id}: ${task.title}` : ''}. Creating it takes a minute.`}>
       <Field label="Name" hint="Also the git branch.">
         <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="feature/login" />
       </Field>
@@ -40,7 +45,7 @@ export function CreateFeature(props: { ws: string; contexts: ContextView[]; agen
         </select>
       </Field>
       <div className="row">
-        <label className="check"><input type="checkbox" checked={start} onChange={e => setStart(e.target.checked)} /> Start a session “main” with</label>
+        <label className="check"><input type="checkbox" checked={start} onChange={e => setStart(e.target.checked)} /> {task ? 'Start an agent on the task with' : 'Start a session “main” with'}</label>
         <AgentSelect agents={props.agents} value={agent} onChange={setAgent} />
         <span className="mono dim">{command}</span>
       </div>
@@ -52,8 +57,13 @@ export function CreateFeature(props: { ws: string; contexts: ContextView[]; agen
             ports: ports.split(/[,\s]+/).map(Number).filter(Boolean), agent: image ? '' : program(command), image, allow_ssh_agent: false,
           }), `feature ${n} created`)
           if (!created) return
-          if (start) await run(() => api.run(n, 'main', splitArgs(command)))
-          props.onDone(n)
+          let session = ''
+          if (task) await run(async () => {
+            await api.setTask(task.id, { feature: n })
+            if (start) session = await api.startTask(task.id, n, splitArgs(command))
+          })
+          else if (start) await run(() => api.run(n, 'main', splitArgs(command)))
+          props.onDone(n, session)
         }}>Create</Btn>
         <Btn onClick={props.onCancel}>Cancel</Btn>
       </div>

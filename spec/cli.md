@@ -1,6 +1,6 @@
 # Command line
 
-- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`, `image`, `rules`, `manager`.
+- Commands are `jm <verb> <type> [name] [flags]`, like kubectl. Types: `ws`, `feature`, `ctx`, `session`, `repo`, `sandbox`, `image`, `rules`, `manager`, `project`, `swimlane`, `task`.
 - **No defaults:** commands name their workspace with `-w` or their feature with `-f`.
 - Repos are given by full path (see [core.md](core.md)).
 - `get` always prints a table; `describe` shows one object in detail.
@@ -24,6 +24,11 @@
 | `set rules <ws/name or ctx/name>` | `--approve`, `--approve-read` and `--deny`; each replaces its list, `''` empties it, the others stay |
 | `get rules` | One row per mask, of all workspaces and contexts or of one |
 | `manage [name] [--agent claude or codex]` | Starts or continues a manager agent (see [management.md](management.md)) in this terminal; creates it if needed |
+| `create project <name> -w <ws>` / `set project` | `-w` is the default workspace |
+| `create swimlane <title> --project <name>` / `create task <title> --swimlane <number>` | `--description` or `--description-file <file.md>`. Both are named by their number afterwards |
+| `set swimlane <number>` / `set task <number>` | `set` changes only what is given: `--finished`; `--status`, `--swimlane`, `-f`, `--answered` |
+| `get task` | Tasks of open swimlanes, with `!` where an agent waits for the user; `--project`, `--waiting`, `-f` |
+| `run ... --task <number>` | Starts Claude or Codex on a task (see [projects.md](projects.md)) |
 | `mcp` | Serves the agent tools and asks the user about requests |
 
 - `--server`, `--local` and `--local-root` add to their lists; `--clear-servers` and `--clear-local` empty them first. `--docs` replaces its list.

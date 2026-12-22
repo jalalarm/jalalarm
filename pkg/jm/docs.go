@@ -49,6 +49,9 @@ func (m *Manager) WriteAgentDocs(ft *Feature) error {
 	if len(hosts) > 0 {
 		fmt.Fprintf(&b, "- Private packages: you have no login for %s. Use `jm` MCP tools `search_packages`, then `download`.\n", strings.Join(hosts, ", "))
 	}
+	if tasks, _ := m.FeatureTasks(ft.Name); len(tasks) > 0 {
+		b.WriteString("- Tasks of the user's project board: `jm` MCP tools `task_info`, `move_task`, `ask_user`, `task_resumed`.\n")
+	}
 	content := []byte(b.String())
 	for _, f := range []string{"CLAUDE.md", "AGENTS.md"} {
 		if err := writeFileAtomic(filepath.Join(dir, f), content, 0o644); err != nil {
