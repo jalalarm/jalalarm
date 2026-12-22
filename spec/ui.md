@@ -7,7 +7,7 @@ For macOS and Linux. It does what the CLI does, on the same home.
 - **Left menu:** workspaces come first, each with its features and their sessions. Contexts follow, then requests, sandboxes (usage and sbx kit) and settings.
 - **Every page has a breadcrumb** that leads back.
 - **Forms are pages, not popups.** Creating, editing, pushing and diffs each have a page. Only yes/no confirmations may pop up.
-- Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays. Warnings about work in the background appear the same way.
+- Results and errors appear for a moment over the bottom of the page and disappear by themselves, errors later. Several are stacked, at most four at once; the others wait. One the mouse is on stays. Warnings about work in the background appear the same way. A yellow alert there, like that a feature's sandbox is stopped, stays until it no longer holds, the page is left or it is dismissed.
 
 ## Forms
 

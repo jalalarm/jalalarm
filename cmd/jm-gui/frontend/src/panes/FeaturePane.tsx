@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, age, errText } from '../api'
 import type { FeatureView, PushResult, RepoStatus, RepoView, Request } from '../types'
-import { Btn, CreateBtn, Dot, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
+import { Btn, CreateBtn, Dot, Empty, Field, FormPage, confirmAction, useAlert, useNotices } from '../ui'
 import { RequestRow } from '../Approvals'
 import { SandboxBtn } from '../SandboxBtn'
 
@@ -38,6 +38,9 @@ export function FeaturePane(props: {
   const requested = repos.filter(r => r.pr)
   const writable = repos.filter(r => r.mode === 'write').map(r => r.name)
   const after = () => { loadStatus(); props.refresh() }
+
+  useAlert(!writable.length || ft.state === 'running' ? ''
+    : ft.state === 'missing' ? 'The sandbox is gone, so there is no git status.' : 'The sandbox is stopped. Start it to see the git status.')
 
   // Why a button below the repos can't be used now; empty when it can.
   const chosen = picked.filter(p => writable.includes(p))
@@ -151,7 +154,6 @@ export function FeaturePane(props: {
           </Btn>
         </div>
         {statusErr ? <div className="error-text">{statusErr}</div> : null}
-        {writable.length > 0 && ft.state !== 'running' ? <div className="dim">{ft.state === 'missing' ? 'The sandbox is gone, so there is no git status.' : 'The sandbox is stopped. Start it to see the git status.'}</div> : null}
         {status?.filter(s => s.error).map(s => <div key={s.name} className="error-text">{s.source}: {s.error}</div>)}
       </section>
 

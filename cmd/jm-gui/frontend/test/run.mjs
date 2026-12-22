@@ -771,13 +771,19 @@ await check('feature: opened merge requests are listed', { kind: 'feature', name
 }] })
 
 await check('feature: start and stop the sandbox', { kind: 'feature', name: 'fix/billing' }, async p => {
-  has(p.text('.main'), 'The sandbox is stopped. Start it to see the git status.')
+  await sleep(4500) // longer than other messages stay
+  const alerts = [...p.d.querySelectorAll('.notice.alert')].map(n => n.firstChild.textContent)
+  expect(alerts.join() === 'The sandbox is stopped. Start it to see the git status.', 'alerts: ' + alerts)
   await p.click('Start sandbox')
   expect(p.calls.some(c => c.method === 'StartSandbox' && c.params.feature === 'fix/billing'), 'no StartSandbox')
   await until('git status read', () => p.calls.some(c => c.method === 'RepoStatus'))
   expect(!p.text('.main').includes('The sandbox is stopped'), 'still shown as stopped')
   await p.click('Stop sandbox')
   expect(p.calls.some(c => c.method === 'StopSandbox' && c.params.feature === 'fix/billing'), 'no StopSandbox')
+  await until('alert back', () => p.d.querySelector('.notice.alert'))
+  p.d.querySelector('.notice.alert .x').click()
+  await sleep(50)
+  expect(!p.d.querySelector('.notice.alert'), 'not dismissed')
 })
 
 await check('feature: stopping the sandbox asks while sessions run', { kind: 'feature', name: 'feature/login' }, async p => {

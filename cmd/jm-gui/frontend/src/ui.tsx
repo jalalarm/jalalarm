@@ -3,15 +3,17 @@ import { errText } from './api'
 
 // ---- notices
 
-interface Notice { id: number; text: string; error: boolean }
+interface Notice { id: number; text: string; error: boolean; alert?: boolean }
 interface Notices {
   notify: (text: string, error?: boolean) => void
+  // alert shows a yellow notice that stays; it returns what removes it.
+  alert: (text: string) => () => void
   // run does fn, shows its error, and calls after() (a refresh) either way.
   run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>
   list: Notice[]
   dismiss: (id: number) => void
 }
-const NoticeCtx = createContext<Notices>({ notify: () => {}, run: async () => false, list: [], dismiss: () => {} })
+const NoticeCtx = createContext<Notices>({ notify: () => {}, alert: () => () => {}, run: async () => false, list: [], dismiss: () => {} })
 export const useNotices = () => useContext(NoticeCtx)
 
 export function NoticeProvider({ children, after }: { children: ReactNode; after: () => void }) {
@@ -22,6 +24,11 @@ export function NoticeProvider({ children, after }: { children: ReactNode; after
     const id = next.current++
     setList(l => [...l, { id, text, error }])
   }, [])
+  const alert = useCallback((text: string) => {
+    const id = next.current++
+    setList(l => [...l, { id, text, error: false, alert: true }])
+    return () => dismiss(id)
+  }, [dismiss])
   const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
     try {
       await fn()
@@ -35,11 +42,18 @@ export function NoticeProvider({ children, after }: { children: ReactNode; after
     }
   }, [notify, after])
   return (
-    <NoticeCtx.Provider value={{ notify, run, list, dismiss }}>
+    <NoticeCtx.Provider value={{ notify, alert, run, list, dismiss }}>
       {children}
       <ConfirmDialog />
     </NoticeCtx.Provider>
   )
+}
+
+// useAlert shows text while the page is open and text is not empty, unless
+// the user dismisses it.
+export function useAlert(text: string) {
+  const { alert } = useNotices()
+  useEffect(() => text ? alert(text) : undefined, [text, alert])
 }
 
 const MAX_NOTICES = 4 // at once; more wait until one is gone
@@ -55,11 +69,12 @@ export function NoticeList() {
   )
 }
 
-// NoticeLine disappears by itself, but not while the mouse is on it.
+// NoticeLine disappears by itself, but not while the mouse is on it. An alert stays.
 function NoticeLine({ notice: n, gone }: { notice: Notice; gone: () => void }) {
   const [held, setHeld] = useState(false)
   const [leaving, setLeaving] = useState(false)
   useEffect(() => {
+    if (n.alert) return
     if (held) { setLeaving(false); return }
     const shown = n.error ? 12000 : 4000
     const fade = setTimeout(() => setLeaving(true), shown)
@@ -67,7 +82,7 @@ function NoticeLine({ notice: n, gone }: { notice: Notice; gone: () => void }) {
     return () => { clearTimeout(fade); clearTimeout(end) }
   }, [held])
   return (
-    <div className={'notice' + (n.error ? ' error' : '') + (leaving ? ' leaving' : '')} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
+    <div className={'notice' + (n.error ? ' error' : n.alert ? ' alert' : '') + (leaving ? ' leaving' : '')} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
       <span>{n.text}</span><button className="x" title="Dismiss" onClick={gone}>×</button>
     </div>
   )
