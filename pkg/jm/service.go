@@ -239,9 +239,10 @@ type MCPParams struct {
 }
 
 type ContextReposParams struct {
-	Name  string `json:"name"`
-	Query string `json:"query"`
-	From  string `json:"from"` // "" (all), "local", "remote", or a server as in Server.String
+	Name     string `json:"name"`
+	Query    string `json:"query"`
+	From     string `json:"from"`     // "" (all), "local", "remote", or a server as in Server.String
+	Archived bool   `json:"archived"` // only archived repos, else none of them
 }
 
 // ContextReposResult has the repos found, and the servers that could not be
@@ -295,7 +296,6 @@ func (s *Service) Snapshot(ctx context.Context, _ Empty) (*Snapshot, error) {
 	views := make([]FeatureView, len(all))
 	var wg sync.WaitGroup
 	for i, ft := range all {
-		m.ImportFileRequests(ctx, ft)
 		state, ok := states[ft.Sandbox]
 		if !ok {
 			state = StateMissing
@@ -402,7 +402,7 @@ func (s *Service) ContextRepos(ctx context.Context, p ContextReposParams) (Conte
 		return ContextReposResult{}, err
 	}
 	var res ContextReposResult
-	res.Repos, res.More, res.Failed = s.M.SearchOffered(ctx, c, p.Query, p.From)
+	res.Repos, res.More, res.Failed = s.M.SearchOffered(ctx, c, p.Query, p.From, p.Archived)
 	return res, nil
 }
 

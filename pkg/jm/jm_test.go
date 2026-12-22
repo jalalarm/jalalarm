@@ -273,6 +273,9 @@ func TestFeatureLifecycle(t *testing.T) {
 	if !bytes.Contains(docs, []byte("`api/`")) {
 		t.Errorf("CLAUDE.md:\n%s", docs)
 	}
+	if len(docs) > 600 {
+		t.Errorf("CLAUDE.md should be short, not %d bytes:\n%s", len(docs), docs)
+	}
 
 	// Agent works: uncommitted change blocks rm and push.
 	os.WriteFile(filepath.Join(clone, "new.txt"), []byte("x"), 0o644)
@@ -362,17 +365,17 @@ func TestRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SubmitRequest(ctx, w, "https://evil.example/x.git", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, w, "https://evil.example/x.git", "write", "x"); err == nil {
 		t.Error("URL accepted from agent")
 	}
-	r, err := m.SubmitRequest(ctx, w, "billing", "write", "need\x1b[31m schema\n", "mcp")
+	r, err := m.SubmitRequest(ctx, w, "billing", "write", "need\x1b[31m schema\n")
 	if err != nil || r.Status != ReqPending || r.Repo != "github.com/acme/billing" {
 		t.Fatalf("submit: %+v %v", r, err)
 	}
 	if strings.ContainsAny(r.Reason, "\x1b\n") {
 		t.Errorf("reason not sanitized: %q", r.Reason)
 	}
-	r2, _ := m.SubmitRequest(ctx, w, "acme/billing", "write", "again", "mcp")
+	r2, _ := m.SubmitRequest(ctx, w, "acme/billing", "write", "again")
 	if r2.ID != r.ID {
 		t.Error("duplicate pending request")
 	}
@@ -387,20 +390,6 @@ func TestRequests(t *testing.T) {
 	}
 	if got, _ := m.GetRequest(w.Slug, r.ID); got.Status != ReqDenied {
 		t.Error("deny not saved")
-	}
-
-	// File-based request, plus a symlink that must be ignored.
-	reqDir := filepath.Join(m.FeatureDir(w.Slug), HomeDirName, "requests")
-	os.WriteFile(filepath.Join(reqDir, "payments.yaml"), []byte("repo: payments\nmode: read\nreason: look at API\n"), 0o644)
-	secret := filepath.Join(t.TempDir(), "secret.yaml")
-	os.WriteFile(secret, []byte("repo: leaked\n"), 0o600)
-	os.Symlink(secret, filepath.Join(reqDir, "evil.yaml"))
-	got := m.ImportFileRequests(ctx, w)
-	if len(got) != 1 || got[0].Repo != "github.com/acme/payments" || got[0].Via != "file" {
-		t.Fatalf("import: %+v", got)
-	}
-	if !fileExists(secret) {
-		t.Error("symlink target touched")
 	}
 }
 
@@ -457,7 +446,7 @@ func TestMCPServer(t *testing.T) {
 	for _, tl := range tools.Tools {
 		names = append(names, tl.Name)
 	}
-	if strings.Join(names, ",") != "feature_info,list_repos,request_repo,request_status,sync_repo" {
+	if strings.Join(names, ",") != "download,feature_info,list_repos,request_repo,request_status,search_packages,sync_repo" {
 		t.Errorf("tools: %v", names)
 	}
 	res, err := sess.CallTool(ctx, &mcp.CallToolParams{Name: "feature_info", Arguments: map[string]any{}})

@@ -111,7 +111,7 @@ func TestServiceOverRPC(t *testing.T) {
 
 	// A pending request answered through Decide.
 	w, _ := m.LoadFeature("gui/1")
-	r, err := m.SubmitRequest(ctx, w, "billing", "write", "needs it", "mcp")
+	r, err := m.SubmitRequest(ctx, w, "billing", "write", "needs it")
 	if err != nil || r.Status != ReqPending {
 		t.Fatalf("submit: %+v %v", r, err)
 	}

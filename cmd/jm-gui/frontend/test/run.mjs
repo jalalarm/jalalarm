@@ -159,9 +159,20 @@ await check('requests: answer with Write', { kind: 'approvals' }, async p => {
   // The answered request moves down into the history, above the older ones.
   const rows = () => [...p.d.querySelectorAll('.request-log tbody tr')].map(r => [...r.cells].map(c => c.textContent).join('|'))
   for (let i = 0; i < 40 && rows().length < 3; i++) await new Promise(r => setTimeout(r, 50))
-  expect(!p.d.querySelector('.request'), 'still waiting')
+  expect(![...p.d.querySelectorAll('.request')].some(r => r.textContent.includes('payments')), 'still waiting')
   const l = rows()
   expect(l.length === 3 && /payments.*\|Write\|feature\/login/.test(l[0]) && /secrets.*\|Denied\|fix\/billing/.test(l[1]) && /web\|Read-only · by a rule\|old\/search/.test(l[2]), 'history: ' + l.join(' / '))
+})
+
+await check('requests: packages are allowed once for a feature', { kind: 'approvals' }, async p => {
+  const row = [...p.d.querySelectorAll('.request')].find(r => r.textContent.includes('Download packages from gl.company.com'))
+  has(row.textContent, 'billing-client-2.1.0.gem, money-1.0.3.gem, auth-0.9.gem, log-1.0.gem, http-3.0.gem and 1 more')
+  expect([...row.querySelectorAll('button')].map(b => b.textContent.trim()).join() === 'Allow for this feature,Deny', 'answers ' + row.textContent)
+  await p.click('Allow for this feature')
+  const c = p.calls.find(c => c.method === 'Decide')
+  expect(c && c.params.mode === 'read' && c.params.id === '1222-101600-def', 'Decide ' + JSON.stringify(c))
+  for (let i = 0; i < 40 && !p.text('.request-log').includes('Allowed'); i++) await new Promise(r => setTimeout(r, 50))
+  has(p.text('.request-log tbody tr'), 'Packages from gl.company.com')
 })
 
 await check('feature: repos, status, diff, push', { kind: 'feature', name: 'feature/login' }, async p => {
@@ -258,7 +269,7 @@ await check('context: items, editor, offered repos', { kind: 'ctx', name: 'org' 
   has(p.text('.main'), 'github.com/acme/billing')
   has(m, 'max depth 3')
   const s = [...p.d.querySelectorAll('.main section')].pop()
-  expect(!s.querySelector('button') && !/add to|read-only|✓/.test(s.textContent), 'adding to a feature from the context page')
+  expect([...s.querySelectorAll('button')].map(b => b.textContent).join() === 'Archived' && !/add to|read-only|✓/.test(s.textContent), 'adding to a feature from the context page')
   await p.click('Edit')
   for (const s of ['Auto-approve', 'Memory', 'CPUs', 'Notify', 'SSH', 'Policy']) expect(!p.text('.form').includes(s), s + ' in the context form')
   await p.click('Save')
@@ -401,6 +412,29 @@ await check('repo list: only local, only remote, or one server', { kind: 'ctx', 
   await choose('gl.company.com')
   expect(rows() === '', 'server: ' + rows())
   has(p.text('.main'), 'No repos match.')
+})
+
+await check('repo list: archived repos', { kind: 'ctx', name: 'org' }, async p => {
+  const rows = () => [...p.d.querySelectorAll('.main table tr td:first-child')].map(t => t.textContent).join()
+  await until('all', () => rows().includes('github.com/acme/api'))
+  expect(!rows().includes('legacy'), 'archived at first: ' + rows())
+  await p.click('Archived')
+  await until('archived', () => rows() === 'gl.company.com/platform/legacy-billing (archived)')
+  expect(p.calls.filter(c => c.method === 'ContextRepos').pop().params.archived === true, 'not asked for archived repos')
+  await p.click('Archived')
+  await until('all again', () => rows().includes('github.com/acme/api') && !rows().includes('legacy'))
+})
+
+await check('new feature page: an archived repo can only be read', { kind: 'ws', name: 'shop' }, async p => {
+  await p.click('New feature')
+  await p.click('Archived')
+  const box = m => p.d.querySelector(`input[aria-label="${m} gl.company.com/platform/legacy-billing"]`)
+  await until('archived', () => box('Read'))
+  expect(box('Write').disabled, 'write offered')
+  await tick(p, 'Read gl.company.com/platform/legacy-billing')
+  await p.click('Archived')
+  await until('others', () => p.text('.repo-table').includes('github.com/acme/api'))
+  expect(ticked(p) === 'Read gl.company.com/platform/legacy-billing', 'ticked: ' + ticked(p))
 })
 
 await check('new workspace page: name, then context, nothing else', { kind: 'workspaces' }, async p => {

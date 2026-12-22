@@ -90,11 +90,11 @@ func TestCompanyGitLab(t *testing.T) {
 		"evil.test/team/api":               "not offered",
 		"https://gl.company.test/team/web": "URLs are not allowed",
 	} {
-		if r, err := m.SubmitRequest(ctx, ft, ref, "write", "x", "mcp"); err == nil || !strings.Contains(err.Error(), want) {
+		if r, err := m.SubmitRequest(ctx, ft, ref, "write", "x"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %+v %v", ref, r, err)
 		}
 	}
-	r, err := m.SubmitRequest(ctx, ft, "web", "write", "x", "mcp")
+	r, err := m.SubmitRequest(ctx, ft, "web", "write", "x")
 	if err != nil || r.Status != ReqPending || r.Repo != "gl.company.test/team/web" {
 		t.Fatalf("request: %+v %v", r, err)
 	}
@@ -136,7 +136,7 @@ func TestCompanyGitLab(t *testing.T) {
 	}
 	cs.LogOut(t, false)
 	cs.Break(t, true)
-	_, _, failed = m.SearchOffered(ctx, c, "", "")
+	_, _, failed = m.SearchOffered(ctx, c, "", "", false)
 	if len(failed) != 1 || failed[0].State != LoginError || !strings.Contains(failed[0].Problem(), "no such host") {
 		t.Errorf("unreachable: %+v", failed)
 	}
@@ -208,6 +208,51 @@ func TestManyRepos(t *testing.T) {
 	}
 }
 
+// TestArchivedRepos: only listed when asked for, on both kinds of server.
+func TestArchivedRepos(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	svc := NewService(m)
+	gl := testutil.NewCompanyServer(t, "gl.company.test", "glab", `[{"path_with_namespace":"team/api"}]`)
+	gl.SetArchived(t, `[{"path_with_namespace":"team/old-api"},{"path_with_namespace":"team/old-web"}]`)
+	gh := testutil.NewCompanyServer(t, "gh.company.test", "gh", `[{"nameWithOwner":"acme/web"},{"nameWithOwner":"acme/old-site","isArchived":true}]`)
+	local := testutil.NewRepo(t, filepath.Join(t.TempDir(), "old-local"), false)
+	c := &Context{Name: "co", Local: []string{local}, Servers: []Server{{Host: gl.Host, Type: "gitlab"}, {Host: gh.Host, Type: "github", Group: "acme"}}}
+	if err := m.SaveContext(c); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		query, from string
+		archived    bool
+		want        string
+	}{
+		{"", "remote", false, "gl.company.test/team/api gh.company.test/acme/web"},
+		{"", "", true, "gl.company.test/team/old-api gl.company.test/team/old-web gh.company.test/acme/old-site"},
+		{"we", "", true, "gl.company.test/team/old-web"}, // searched here
+		{"site", "gh.company.test/acme", true, "gh.company.test/acme/old-site"},
+		{"site", "gh.company.test/acme", false, ""},
+		{"", "local", true, ""},
+	} {
+		res, err := svc.ContextRepos(ctx, ContextReposParams{Name: "co", Query: tc.query, From: tc.from, Archived: tc.archived})
+		if err != nil || len(res.Failed) != 0 {
+			t.Fatalf("%+v: %v %+v", tc, err, res.Failed)
+		}
+		var got []string
+		for _, r := range res.Repos {
+			got = append(got, r.Source)
+			if r.Archived != tc.archived {
+				t.Errorf("%+v: %+v", tc, r)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%+v: %v", tc, got)
+		}
+	}
+	if log := strings.Join(testutil.ReadLog(t, gl.Log), "\n"); !strings.Contains(log, "membership=true&simple=true&archived=true&") {
+		t.Errorf("glab calls:\n%s", log)
+	}
+}
+
 func TestServerGroups(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestManager(t)
@@ -261,7 +306,7 @@ func TestSearchFrom(t *testing.T) {
 		"elsewhere.test":        {"", 0},
 	} {
 		before := len(testutil.ReadLog(t, cs.Log))
-		repos, _, failed := m.SearchOffered(ctx, c, "", from)
+		repos, _, failed := m.SearchOffered(ctx, c, "", from, false)
 		var got []string
 		for _, r := range repos {
 			got = append(got, r.Source)
@@ -285,7 +330,7 @@ func TestCompanyGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := m.SubmitRequest(ctx, ft, "api", "write", "x", "mcp")
+	r, err := m.SubmitRequest(ctx, ft, "api", "write", "x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +351,7 @@ func TestCompanyGitHub(t *testing.T) {
 			t.Errorf("gh calls lack %q:\n%s", want, log)
 		}
 	}
-	if _, err := m.SubmitRequest(ctx, ft, "gone", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, ft, "gone", "write", "x"); err == nil {
 		t.Error("request for a repo that does not exist")
 	}
 	// Without a gh list the group alone decides, as with ssh-only setups.
@@ -315,10 +360,10 @@ func TestCompanyGitHub(t *testing.T) {
 	if err := removeTree(m.Home.Path("cache", "catalog")); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := m.SubmitRequest(ctx, ft, "web", "write", "x", "mcp"); err != nil || r.Repo != "github.company.test/team/web" {
+	if r, err := m.SubmitRequest(ctx, ft, "web", "write", "x"); err != nil || r.Repo != "github.company.test/team/web" {
 		t.Errorf("no list: %+v %v", r, err)
 	}
-	if _, err := m.SubmitRequest(ctx, ft, "other/web", "write", "x", "mcp"); err == nil {
+	if _, err := m.SubmitRequest(ctx, ft, "other/web", "write", "x"); err == nil {
 		t.Error("outside the group")
 	}
 }

@@ -44,14 +44,16 @@
       ports: [], pending: 0, created: ago(3000), repos: [{ name: 'billing', mode: 'write', source: 'github.com/acme/billing' }], sessions: [],
     }],
     }, { name: 'empty', contexts: [], features: [], auto_approve: null, created: ago(10) }],
-    requests: [{ id: '1222-101500-abc', feature: 'feature/login', slug: 'feature-login', repo: 'github.com/acme/payments', ref: 'payments', mode: 'write', reason: 'login needs the payments session API', via: 'mcp', status: 'pending', created: ago(4), error: '' }],
+    requests: [{ id: '1222-101500-abc', feature: 'feature/login', slug: 'feature-login', repo: 'github.com/acme/payments', ref: 'payments', mode: 'write', reason: 'login needs the payments session API', status: 'pending', created: ago(4), error: '', kind: '', files: null },
+      { id: '1222-101600-def', kind: 'packages', feature: 'feature/login', slug: 'feature-login', repo: 'gl.company.com', ref: 'gl.company.com', mode: 'read', reason: 'the tests need our private gems', status: 'pending', created: ago(2), error: '',
+        files: ['billing-client-2.1.0.gem', 'money-1.0.3.gem', 'auth-0.9.gem', 'log-1.0.gem', 'http-3.0.gem', 'kit-1.1.gem'].map(f => 'projects/7/packages/rubygems/gems/' + f) }],
     mcp: { running: true, owner: 'this app', port: 7777 },
     claude_token: true,
     log: ['10:12:01 cloned api', '10:12:04 cloned web', '10:12:09 sandbox jm-139031-feature-login created'],
   }
   const answered = [
-    { id: 'b', feature: 'fix/billing', slug: 'fix-billing', repo: 'github.com/acme/secrets', ref: 'secrets', mode: 'read', reason: 'look up the API key', via: 'mcp', status: 'denied', created: ago(95), decided: ago(90), auto: false, error: '' },
-    { id: 'a', feature: 'old/search', slug: 'old-search', repo: '/Users/me/code/web', ref: 'web', mode: 'read', reason: '', via: 'mcp', status: 'approved', created: ago(3000), decided: ago(3000), auto: true, error: '' },
+    { id: 'b', feature: 'fix/billing', slug: 'fix-billing', repo: 'github.com/acme/secrets', ref: 'secrets', mode: 'read', reason: 'look up the API key', status: 'denied', created: ago(95), decided: ago(90), auto: false, error: '' },
+    { id: 'a', feature: 'old/search', slug: 'old-search', repo: '/Users/me/code/web', ref: 'web', mode: 'read', reason: '', status: 'approved', created: ago(3000), decided: ago(3000), auto: true, error: '' },
   ]
   const results = {
     Snapshot: snap,
@@ -115,7 +117,7 @@
       else snap.contexts.push({ name: c.name, items, settings: c, workspaces: [] })
     },
     DeleteContext: p => without(snap.contexts, c => c.name === p.name),
-    Decide: p => { const r = snap.requests.find(r => r.id === p.id); answered.unshift({ ...r, status: p.mode === 'deny' ? 'denied' : 'approved', mode: p.mode === 'deny' ? r.mode : p.mode, decided: new Date().toISOString(), auto: false }); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny') feature(r.feature).repos.push(repo(r.repo, p.mode)) },
+    Decide: p => { const r = snap.requests.find(r => r.id === p.id); answered.unshift({ ...r, status: p.mode === 'deny' ? 'denied' : 'approved', mode: p.mode === 'deny' ? r.mode : p.mode, decided: new Date().toISOString(), auto: false }); without(snap.requests, x => x === r); feature(r.feature).pending--; if (p.mode !== 'deny' && !r.kind) feature(r.feature).repos.push(repo(r.repo, p.mode)) },
     StopMCP: () => { snap.mcp = { running: false, owner: '', port: 0 } },
     StartMCP: () => { snap.mcp = { running: true, owner: 'this app', port: 7777 } },
   }
@@ -153,9 +155,10 @@
       }
       if (method === 'ServerLogin') return JSON.stringify(login(JSON.parse(params)))
       if (method === 'ContextRepos') {
-        const { query, from } = JSON.parse(params), q = query.toLowerCase()
+        const { query, from, archived } = JSON.parse(params), q = query.toLowerCase()
         await new Promise(r => setTimeout(r, 150))
-        const repos = [...results.ContextRepos.repos, ...(q ? [{ full_name: 'platform/tools/deploy', source: 'gl.company.com/platform/tools/deploy', description: 'Only found by searching' }] : [])]
+        const old = [{ full_name: 'platform/legacy-billing', source: 'gl.company.com/platform/legacy-billing', description: 'Replaced by billing', archived: true }]
+        const repos = archived ? old.filter(r => r.source.includes(q) && from !== 'local') : [...results.ContextRepos.repos, ...(q ? [{ full_name: 'platform/tools/deploy', source: 'gl.company.com/platform/tools/deploy', description: 'Only found by searching' }] : [])]
           .filter(r => (r.source + r.description).toLowerCase().includes(q))
           .filter(r => { const local = r.source.startsWith('/'); return !from || (from === 'local' ? local : from === 'remote' ? !local : r.source.startsWith(from + '/')) })
         const c = snap.contexts.find(c => c.name === JSON.parse(params).name)

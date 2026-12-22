@@ -103,7 +103,7 @@ func serverTool(typ string) string {
 func toolInstalled(name string) bool { return strings.ContainsRune(ToolPath(name), os.PathSeparator) }
 
 // toolEnv keeps gh and glab from asking questions or adding noise.
-var toolEnv = []string{"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_PROMPT=1", "GLAB_CHECK_UPDATE=false", "NO_COLOR=1"}
+var toolEnv = []string{"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GLAB_NO_PROMPT=1", "GLAB_CHECK_UPDATE=false", "NO_COLOR=1"}
 
 func (m *Manager) tool(ctx context.Context, name string, env []string, args ...string) (string, error) {
 	return m.R.Output(ctx, Cmd{Name: name, Dir: m.Home.Dir, Env: append(append([]string{}, toolEnv...), env...), Args: args})

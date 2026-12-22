@@ -22,7 +22,7 @@
 
 - **Repos show up by themselves, without a load button:** the first 100 per server, the ones changed last first. Typing searches all repos on the server.
 - **It must be fast with thousands of repos.** Never load a whole list to show a page. GitHub can't search only the user's repos, so there the list is loaded and kept for an hour.
-- Archived repos are left out.
+- Archived repos are left out. The **Archived** button of a repo list shows only them; they can be added read-only, because servers refuse pushes to them. Agents are not offered them.
 - If one server can't be asked, its problem is shown and all other repos stay usable.
 - An agent's request is checked on the server, so a repo that doesn't exist is refused before the user is asked. Only for a server limited to a group is the name enough when the server can't be asked.
 - Any other repo can still be added by its full address when creating a feature.

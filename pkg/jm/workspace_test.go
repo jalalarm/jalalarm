@@ -148,7 +148,7 @@ func TestNestedLocalRepos(t *testing.T) {
 		if err := m.SaveContext(c); err != nil {
 			t.Fatal(err)
 		}
-		found, _, _ := m.SearchOffered(ctx, c, q, "")
+		found, _, _ := m.SearchOffered(ctx, c, q, "", false)
 		var out []string
 		for _, r := range found {
 			out = append(out, r.FullName)
@@ -197,10 +197,10 @@ func TestNestedLocalRepos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := m.SubmitRequest(ctx, ft, "web", "read", "", "mcp"); err != nil || r.Status != ReqApproved {
+	if r, err := m.SubmitRequest(ctx, ft, "web", "read", ""); err != nil || r.Status != ReqApproved {
 		t.Errorf("web: %+v %v", r, err)
 	}
-	r, err := m.SubmitRequest(ctx, ft, "tool", "write", "", "mcp")
+	r, err := m.SubmitRequest(ctx, ft, "tool", "write", "")
 	if err != nil || r.Status != ReqPending || r.Repo != tool {
 		t.Fatalf("nested repo not left to the user: %+v %v", r, err)
 	}
@@ -209,7 +209,7 @@ func TestNestedLocalRepos(t *testing.T) {
 	if m.Decide(ctx, r, "write"); r.Status != ReqFailed || !strings.Contains(r.Error, other) {
 		t.Errorf("approved another repo than shown: %+v", r)
 	}
-	r, _ = m.SubmitRequest(ctx, ft, "work/platform/api", "write", "", "mcp")
+	r, _ = m.SubmitRequest(ctx, ft, "work/platform/api", "write", "")
 	if m.Decide(ctx, r, "write"); r.Status != ReqApproved || filepath.Base(r.Path) != "api" {
 		t.Errorf("nested repo: %+v", r)
 	}
@@ -234,7 +234,7 @@ func TestRequestLog(t *testing.T) {
 	}
 	ask := func(ref string) *Request {
 		t.Helper()
-		r, err := m.SubmitRequest(ctx, ft, ref, "read", "need "+ref, "mcp")
+		r, err := m.SubmitRequest(ctx, ft, ref, "read", "need "+ref)
 		if err != nil {
 			t.Fatal(err)
 		}

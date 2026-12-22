@@ -102,6 +102,7 @@ func (m *Manager) Serve(ctx context.Context, o ServeOpts) error {
 	}
 	all, _ := m.Features()
 	for _, ft := range all {
+		_ = m.WriteAgentDocs(ft) // this version may have more tools
 		if err := m.LoadMCPInto(ctx, ft); err != nil {
 			fmt.Fprintf(o.Out, "warning: connect %s: %v\n", ft.Name, err)
 		}
@@ -216,10 +217,23 @@ type syncRepoOut struct {
 	Message string `json:"message"`
 }
 
+type searchPackagesIn struct {
+	Packages []PackageQuery `json:"packages" jsonschema:"up to 20 packages; look for all you need in one call"`
+}
+
+type downloadIn struct {
+	URLs   []string `json:"urls" jsonschema:"file addresses from search_packages, or https://<server>/api/v4/.../packages/... from a lock file; up to 200, all you need in one call"`
+	Reason string   `json:"reason" jsonschema:"why you need them, shown to the user"`
+}
+
 const requestWait = 50 * time.Second
 
 func reqOut(r *Request) requestOut {
 	o := requestOut{ID: r.ID, Status: r.Status, Repo: r.Repo, Mode: r.Mode, Path: r.Path, Error: r.Error}
+	if r.Kind == KindPackages && r.Status == ReqApproved {
+		o.Message = "Packages from this server are allowed: call download again."
+		return o
+	}
 	switch r.Status {
 	case ReqPending:
 		o.Message = "Waiting for the user to approve. Continue with other work and call request_status later."
@@ -266,44 +280,10 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			if err != nil {
 				return nil, listReposOut{}, err
 			}
-			have := map[string]bool{}
-			for _, e := range ft.Repos {
-				have[e.Source.String()] = true
-			}
 			out := listReposOut{}
-			servers := 0
-			for _, c := range ctxs {
-				servers += len(c.Servers)
-			}
-			local := map[string]bool{}
-			for _, c := range ctxs {
-				for _, r := range SearchCatalog(c.LocalRepos(), in.Query) {
-					local[r.FullName] = true
-					inWS := false
-					for _, e := range ft.Repos {
-						inWS = inWS || e.Source.Kind == "local" && "local: "+e.Source.Path == r.Description
-					}
-					out.Repos = append(out.Repos, catRepo{Name: r.FullName, Description: r.Description, InFeature: inWS})
-				}
-			}
-			for _, c := range ctxs {
-				for _, sv := range c.Servers {
-					repos, more, err := m.SearchServer(ctx, sv, in.Query)
-					if err != nil {
-						out.Note += firstLine(m.catalogProblem(ctx, sv, err).Problem()) + ". "
-						continue
-					}
-					for _, r := range repos {
-						name := r.FullName
-						if servers > 1 || local[name] {
-							name = r.Source // the same name can be elsewhere too
-						}
-						out.Repos = append(out.Repos, catRepo{Name: name, Description: r.Description, InFeature: have[r.Source]})
-					}
-					if more {
-						out.Note += fmt.Sprintf("%s has more matches; refine the query. ", sv)
-					}
-				}
+			out.Repos, out.Note = m.offeredRepos(ctx, ft, ctxs, in.Query)
+			if out.Repos == nil {
+				out.Repos = []catRepo{}
 			}
 			if len(out.Repos) == 0 && out.Note == "" {
 				out.Note = fmt.Sprintf("No repos found. The workspace needs a context with a server or local repos (the user can run `jm link ctx <context> -w %s`).", ft.Workspace)
@@ -311,13 +291,13 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 			return nil, out, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "request_repo", Description: "Ask the user to add a repo to this feature. It appears as a new folder once approved."},
+	mcp.AddTool(s, &mcp.Tool{Name: "request_repo", Description: "Ask the user to add a repo to this feature. It appears as a new folder once approved. A dependency that is a git repo can be used from that folder (mode read)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in requestRepoIn) (*mcp.CallToolResult, requestOut, error) {
 			ft, err := load()
 			if err != nil {
 				return nil, requestOut{}, err
 			}
-			r, err := m.SubmitRequest(ctx, ft, in.Repo, in.Mode, in.Reason, "mcp")
+			r, err := m.SubmitRequest(ctx, ft, in.Repo, in.Mode, in.Reason)
 			if err != nil {
 				return nil, requestOut{Status: ReqFailed, Error: err.Error()}, nil
 			}
@@ -344,6 +324,31 @@ func (m *Manager) newFeatureServer(featureName string) *mcp.Server {
 				r = m.waitRequest(ctx, r, 20*time.Second)
 			}
 			return nil, reqOut(r), nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "search_packages", Description: "Find private packages of any kind (gem, npm, pip, Maven, generic, ...) by name on the user's GitLab. Use it when a private dependency can't be installed: " +
+		"take the missing names and versions, also of indirect dependencies, from the lock file. Returns file addresses for download. If a dependency comes from a git repo, it returns the repo for request_repo."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in searchPackagesIn) (*mcp.CallToolResult, PackageSearchResult, error) {
+			ft, err := load()
+			if err != nil {
+				return nil, PackageSearchResult{}, err
+			}
+			res, err := m.SearchPackages(ctx, ft, in.Packages)
+			if res.Results == nil {
+				res.Results = []PackageMatch{}
+			}
+			return nil, res, err
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "download", Description: "Download private package files found with search_packages. The user has to allow it the first time. " +
+		"Returns read-only paths: install from there with what the project's tools offer for local files, without committing such changes."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in downloadIn) (*mcp.CallToolResult, DownloadResult, error) {
+			ft, err := load()
+			if err != nil {
+				return nil, DownloadResult{}, err
+			}
+			res, err := m.Download(ctx, ft, in.URLs, in.Reason, requestWait)
+			return nil, res, err
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "sync_repo", Description: "Fetch the latest upstream branches into origin/* of a feature repo, so you can rebase."},
@@ -376,7 +381,7 @@ func (m *Manager) waitRequest(ctx context.Context, r *Request, d time.Duration) 
 }
 
 // approvalLoop shows pending requests and asks y/r/n/s, polling for new
-// ones. It also imports request files written by agents.
+// ones.
 func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 	lines := make(chan string)
 	interactive := o.In != nil
@@ -396,16 +401,6 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		// Import file-based requests.
-		if all, err := m.Features(); err == nil {
-			for _, ft := range all {
-				for _, r := range m.ImportFileRequests(ctx, ft) {
-					if r.Auto {
-						fmt.Fprintf(o.Out, "[%s] auto-approved %s (%s)\n", ft.Name, r.Repo, r.Mode)
-					}
-				}
-			}
-		}
 		pend, _ := m.Requests("", ReqPending)
 		if cur != nil {
 			if fresh, err := m.GetRequest(cur.Slug, cur.ID); err != nil || fresh.Status != ReqPending {
@@ -416,6 +411,10 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			for _, p := range pend {
 				if !skipped[p.ID] {
 					cur = p
+					if p.Kind == KindPackages {
+						fmt.Fprintf(o.Out, "\n[%s] download packages from %s (%s) — %q\n  [y]es, for this feature / [n]o / [s]kip ? ", p.Feature, p.Repo, fileNames(p.Files), p.Reason)
+						break
+					}
 					fmt.Fprintf(o.Out, "\n[%s] %s (%s) — %q\n  [y]es write / [r]ead-only / [n]o / [s]kip ? ", p.Feature, p.Repo, p.Mode, p.Reason)
 					break
 				}
@@ -457,7 +456,11 @@ func (m *Manager) approvalLoop(ctx context.Context, o ServeOpts) error {
 			case err != nil:
 				fmt.Fprintf(o.Out, "  error: %v\n", err)
 			case cur.Status == ReqApproved:
-				fmt.Fprintf(o.Out, "  ✓ %s\n", cur.Path)
+				done := cur.Path
+				if cur.Kind == KindPackages {
+					done = "allowed"
+				}
+				fmt.Fprintf(o.Out, "  ✓ %s\n", done)
 			case cur.Status == ReqFailed:
 				fmt.Fprintf(o.Out, "  ✗ %s\n", cur.Error)
 			default:

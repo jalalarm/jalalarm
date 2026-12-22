@@ -26,7 +26,8 @@ export function RepoPicker(props: {
   const [added, setAdded] = useState<string[]>([])
   const [filter, setFilter] = useState('')
   const [from, setFrom] = useState('')
-  const { repos, failed, setFailed, more, error, loading, reload } = useRepoSearch(props.contexts.map(c => c.name), filter, from)
+  const [archived, setArchived] = useState(false)
+  const { repos, failed, setFailed, more, error, loading, reload } = useRepoSearch(props.contexts.map(c => c.name), filter, from, archived)
 
   const about = new Map(repos.map(r => [r.source, r]))
   const have = new Set(props.have ?? [])
@@ -50,7 +51,7 @@ export function RepoPicker(props: {
     <div className="field">
       <span className="label">Repos</span>
       <span className="hint">Write: cloned on the feature's branch, to work on and push. Read: a read-only copy for reference.</span>
-      <RepoSearchBar origins={repoOrigins(props.contexts)} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} />
+      <RepoSearchBar origins={repoOrigins(props.contexts)} query={filter} setQuery={setFilter} from={from} setFrom={setFrom} archived={archived} setArchived={setArchived} />
       <div className="repo-table">
         <table>
           <thead><tr><th className="tick">WRITE</th><th className="tick">READ</th><th>REPO</th><th /></tr></thead>
@@ -60,14 +61,14 @@ export function RepoPicker(props: {
               const note = (r?.description ?? '').startsWith('local: ') ? '' : r?.description
               return (
                 <tr key={s}>
-                  <td className="tick"><input type="checkbox" aria-label={`Write ${s}`} checked={value[s] === 'write'} onChange={e => set(s, 'write', e.target.checked)} /></td>
+                  <td className="tick"><input type="checkbox" aria-label={`Write ${s}`} disabled={r?.archived} title={r?.archived ? 'Archived repos can\'t be pushed to' : undefined} checked={value[s] === 'write'} onChange={e => set(s, 'write', e.target.checked)} /></td>
                   <td className="tick"><input type="checkbox" aria-label={`Read ${s}`} checked={value[s] === 'read'} onChange={e => set(s, 'read', e.target.checked)} /></td>
-                  <td className="mono">{s}</td>
+                  <td className="mono">{s}{r?.archived ? <span className="dim"> (archived)</span> : null}</td>
                   <td className="dim">{note}</td>
                 </tr>
               )
             })}
-            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : filter.trim() || from ? 'No repos match.' : 'No repos offered. Add one by path below.'}</td></tr> : null}
+            {!rows.length ? <tr><td colSpan={4} className="dim">{loading ? 'Loading…' : archived ? 'No archived repos match.' : filter.trim() || from ? 'No repos match.' : 'No repos offered. Add one by path below.'}</td></tr> : null}
           </tbody>
         </table>
       </div>

@@ -96,6 +96,10 @@ jm set ctx org --prompt "API contracts: get the team/api-specs repo. Architectur
 
 jm writes it into `CLAUDE.md` and `AGENTS.md` of every feature whose workspace links the context, also when you change it later. Agents that are already running see it after a restart.
 
+### Private packages
+
+Sandboxes have no GitLab login, so installing private packages (gems, npm, pip, ...) fails there. Agents know to ask jm instead: they search for the packages by name, you allow the server once per feature, and jm downloads the files with your `glab` login. The files appear read-only in the sandbox under `/jm/feed/downloads`, and the agent installs them. The app or `jm mcp` must be running. Dependencies that come from git repos, and Go and Composer packages, are requested as repos.
+
 ### Local repos
 
 A context can offer local repos too, and agents can request them by folder name:
@@ -128,7 +132,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
   workspaces/<name>.yaml    contexts of a workspace
   mirrors/<host>/<path>.git bare mirrors of remote repos (fetched with your logins)
   cache/catalog/*.json      repo lists of the servers (1h)
-  ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/, .jalalarm/requests/
+  ws/<slug>/                a feature's folder, the only rw mount: CLAUDE.md, AGENTS.md, <repo>/, _ref/<repo>/
   ws-meta/<slug>.yaml       feature metadata (outside the mount)
   ws-meta/<slug>/out/       host-owned repos used for pushing
   ws-meta/<slug>/feed/      sync bundles, mounted read-only at /jm/feed
@@ -154,7 +158,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 - **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches.
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), sync, new session.
-- **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.
+- **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers (**Archived** shows the archived ones).
 - **Requests:** repos agents asked for, answered with Write, Read-only or Deny, and below them the history of all answers, newest first. The app serves the agent tools while it runs, unless a `jm mcp` already does.
 - **Settings:** the agent tool server, the Claude token and the activity log.
 
@@ -189,7 +193,7 @@ The e2e test (`e2e/e2e_test.go`) runs this chain:
 1. `create ctx` → `create ws` → `create feature`, then checks what the sandbox sees: CLAUDE.md, read-only docs and feed, no ssh-agent
 2. two processes in one session
 3. `jm mcp`, then `list_repos` and `request_repo` called from inside the sandbox through the sbx MCP gateway and approved in the loop. URL requests must be refused.
-4. a file-based request that a context rule auto-approves as a read-only reference
+4. a request that a context rule auto-approves as a read-only reference
 5. commits in two repos inside the sandbox, then status/diff, then a push that is refused because one repo is dirty, then `push --pr` with linked PRs
 6. an upstream change → `jm sync`
 7. `delete session` → `delete feature` → `delete ws`, and the sandbox and folder are gone

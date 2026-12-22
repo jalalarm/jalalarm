@@ -81,6 +81,7 @@ export interface FeatureView {
 }
 
 export interface Request {
+  kind: '' | 'packages' | 'download' // '': for a repo
   id: string
   feature: string
   slug: string
@@ -88,12 +89,12 @@ export interface Request {
   ref: string
   mode: string
   reason: string
-  via: string
   status: string
   created: string
   decided: string // when it was answered
   auto: boolean // approved by a rule
   error: string
+  files: string[] | null // of packages
 }
 
 export interface MCPStatus { running: boolean; owner: string; port: number; error?: string }

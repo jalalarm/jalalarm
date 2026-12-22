@@ -17,6 +17,8 @@ type Cmd struct {
 	Dir   string
 	Env   []string // extra KEY=VALUE pairs added to the host environment
 	Stdin io.Reader
+	// Stdout gets the output as it is, instead of Output returning it.
+	Stdout io.Writer
 	// Interactive connects the command to the current terminal.
 	Interactive bool
 }
@@ -45,6 +47,9 @@ func (r ExecRunner) Output(ctx context.Context, c Cmd) (string, error) {
 	cmd := r.build(ctx, c)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
+	if c.Stdout != nil {
+		cmd.Stdout = c.Stdout
+	}
 	cmd.Stderr = &errb
 	cmd.Stdin = c.Stdin
 	if err := cmd.Run(); err != nil {

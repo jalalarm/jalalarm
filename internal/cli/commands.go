@@ -577,7 +577,6 @@ repo requests waiting for you in jm mcp. Details: jm describe feature <name>.`,
 			states := sandboxStates(cmd, m)
 			t := newTable("NAME", "WORKSPACE", "SANDBOX", "REPOS", "SESSIONS", "PORTS", "REQUESTS", "AGE")
 			for _, ft := range all {
-				m.ImportFileRequests(cmd.Context(), ft)
 				state := sandboxState(states, ft)
 				t.add(ft.Name, ft.Workspace, state, fmt.Sprint(len(ft.Repos)),
 					sessionCount(cmd, m, ft, state), portList(ft), fmt.Sprint(pendingCount(m, ft)), age(ft.Created))
@@ -865,7 +864,6 @@ ports, and its repos, sessions and pending repo requests as tables.`,
 			}
 			st.print("<none>")
 
-			m.ImportFileRequests(cmd.Context(), ft)
 			fmt.Println("\nPending requests (answer them in jm mcp):")
 			pt := newTable("REPO", "MODE", "REASON")
 			if pend, _ := m.Requests(ft.Slug, jm.ReqPending); len(pend) > 0 {
