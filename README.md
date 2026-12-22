@@ -162,7 +162,7 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
 
 - **Left menu:** workspaces with their features and sessions, then contexts, with requests, sandboxes and settings at the bottom. Status dots show running, partly running and closed sessions; badges count pending requests.
 - **Pages:** every page has a breadcrumb back to its workspace or context. Forms (new workspace, feature, session, context, push, …) are pages too; only yes/no confirmations pop up.
-- **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (Terminal.app; on Linux x-terminal-emulator, gnome-terminal, konsole, …). Closing the view only detaches. To copy, hold Option (Shift on Linux) and drag, then press ⌘C (Ctrl+Shift+C).
+- **Sessions:** open in an embedded terminal (xterm.js on a pseudo-terminal running `sbx exec … tmux attach`). Each window is a tab; its × stops and forgets that window. Resume, new window, delete, and Open in Terminal (choose the app in Settings: Terminal, iTerm, Ghostty, kitty, Alacritty or WezTerm if installed; on Linux also gnome-terminal, konsole, …). Closing the view only detaches. To copy, hold Option (Shift on Linux) and drag, then press ⌘C (Ctrl+Shift+C).
 - **Workspaces:** features, link/unlink contexts, new feature.
 - **Features:** pick repos from a table (write or read) when creating one, and add more later; git status of every clone, diff, push (optionally opening PRs), fetch, new session.
 - **Contexts:** what each offers, the login of its servers, an editor, and a searchable list of the repos it offers.

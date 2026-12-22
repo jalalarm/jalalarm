@@ -107,8 +107,12 @@ func (a *App) ResizeTerminal(id string, cols, rows int) error { return a.terms.R
 
 func (a *App) CloseTerminal(id string) { a.terms.Close(id) }
 
-// OpenExternal attaches to a session in the system's terminal app.
-func (a *App) OpenExternal(s Session) error {
+// TerminalApps are the installed terminal apps, the default first.
+func (a *App) TerminalApps() []TerminalApp { return append([]TerminalApp{}, terminalApps()...) }
+
+// OpenExternal attaches to a session in a terminal app, given by its id from
+// TerminalApps; the default if that one is unknown.
+func (a *App) OpenExternal(s Session, app string) error {
 	args := []string{"attach", s.Session, "-f", s.Feature}
 	if s.Window != "" {
 		args = append(args, "--window", s.Window)
@@ -116,7 +120,7 @@ func (a *App) OpenExternal(s Session) error {
 	if a.home.Dir != "" && os.Getenv("JALALARM_HOME") == "" {
 		args = append([]string{"--home", a.home.Dir}, args...)
 	}
-	return openInTerminal(jm.ToolPath("jm"), args)
+	return openInTerminal(app, jm.ToolPath("jm"), args)
 }
 
 // PickFolders shows the system's folder dialog and returns the chosen

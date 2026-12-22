@@ -3,6 +3,7 @@ import { OpenExternal, OpenTerminal } from '../../wailsjs/go/main/App'
 import { CommandField, firstCommand } from '../Agents'
 import { api, age, splitArgs } from '../api'
 import { COPY_HINT, Terminal } from '../Terminal'
+import { savedTerminal } from '../terminalApp'
 import type { Agent, FeatureView, SessionInfo, WindowInfo } from '../types'
 import { Btn, Empty, Field, FormPage, confirmAction, useNotices } from '../ui'
 
@@ -52,8 +53,8 @@ export function SessionPane(props: {
               {running ? `Resume ${exited} exited` : 'Resume'}
             </Btn>
           ) : null}
-          <Btn disabled={!running} title="Attach in the system terminal app"
-            onClick={() => run(() => OpenExternal({ feature: ft.name, session: session.name, window: '' }))}>
+          <Btn disabled={!running} title="Attach in a terminal app; choose which in Settings"
+            onClick={() => run(() => OpenExternal({ feature: ft.name, session: session.name, window: '' }, savedTerminal()))}>
             Open in Terminal
           </Btn>
           <Btn kind="danger" onClick={async () => {

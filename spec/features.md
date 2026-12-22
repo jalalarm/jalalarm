@@ -92,4 +92,5 @@ Every function of `jm`, with its place in the CLI and in the app. Both call the 
 | Home of a project | `jm init` | on purpose: the app uses one home | | `Home.Init` |
 | Remove unused mirrors | `jm cache prune` | missing | | `Manager.PruneCache` |
 | Path of the home | `jm cache path` | Settings | `Snapshot` | |
+| Terminal app for sessions | on purpose: it runs in one | Settings | | |
 | Colors | on purpose: the terminal's own | Settings | | |

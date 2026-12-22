@@ -197,6 +197,7 @@
     },
     WriteTerminal: async () => {}, ResizeTerminal: async () => {}, CloseTerminal: async () => {},
     OpenExternal: async () => {},
+    TerminalApps: async () => [{ id: 'terminal', name: 'Terminal' }, { id: 'ghostty', name: 'Ghostty' }],
     PickFolders: async () => ['/Users/me/My Code/tool', '/Users/me/My Code/site'],
     Home: async () => snap.home, Version: async () => snap.version,
   } } }

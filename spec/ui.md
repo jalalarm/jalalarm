@@ -32,11 +32,11 @@ Forms ask only for what is needed, with the name first. Explanations have one te
 - **Every list of offered repos** can be searched and limited to all, local or remote repos, or to one server.
 - **Workspace:** its features, contexts and request rules (masks to auto-approve, auto-approve read-only and auto-deny, edited on their own page, with examples of masks below the lists); link and unlink contexts. While it has features it can't be deleted, and the button's tooltip says so.
 - **Feature:** its repos with git status, sessions, ports and requests; add repos, fetch, push, diff. The push page offers only repos that have commits.
-- **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in the system terminal. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
+- **Session:** an embedded terminal with a tab per window. Closing a tab stops that window; leaving the page only detaches. It can also open in a terminal app of the computer. Text can be selected and copied even while a program has the mouse (Option-drag on macOS, Shift-drag on Linux); the page says how.
 - **Context:** the same lists as its form, the login of each server, and the repos it offers, with a search box. It only shows them; repos are added on the feature page.
 - **Requests:** answer each repo with write, read-only or deny, and packages with allow for this feature or deny. Below them is the history of all answered requests, newest first, including ones a rule approved.
 - **Sandboxes:** every sandbox on the computer with its feature, state, agent, CPUs, memory, disk use, ports and last use, and the disk use of all. Start and Stop for those of features; Stop asks when sessions are running. Delete only for leftovers.
-- **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the agents with their commands, the agent tool server and the Claude token. A token is either set and can be deleted, or missing and can be added; it is never shown.
+- **Settings:** the colors (system, light or dark; system by default, and it follows changes at once), the terminal app that sessions open in (of those installed; kept by the app, like the colors), the agents with their commands, the agent tool server and the Claude token. A token is either set and can be deleted, or missing and can be added; it is never shown.
 
 The app serves the agent tools while it runs, unless a `jm mcp` already does.
 

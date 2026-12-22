@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -118,10 +119,34 @@ func TestCalls(t *testing.T) {
 	}
 }
 
-func TestLinuxTerminals(t *testing.T) {
-	for _, c := range linuxTerminals("jm attach 'a b' -w w") {
-		if len(c) < 2 {
-			t.Errorf("command %q", c)
+func TestTerminalApps(t *testing.T) {
+	line := "jm attach 'a b' -f f"
+	for _, list := range [][]TerminalApp{macTerminals(), linuxTerminals()} {
+		seen := map[string]bool{}
+		for _, a := range list {
+			if a.ID == "" || a.Name == "" || seen[a.ID] {
+				t.Errorf("app %q %q", a.ID, a.Name)
+			}
+			seen[a.ID] = true
+			if all := strings.Join(a.argv(line), " "); !strings.Contains(all, "jm attach") {
+				t.Errorf("%s: %s", a.ID, all)
+			}
+			if got, ok := pickTerminal(list, a.ID); !ok || got.ID != a.ID {
+				t.Errorf("picked %s for %s", got.ID, a.ID)
+			}
 		}
+		for _, id := range []string{"", "rm -rf /", "gone"} {
+			if got, ok := pickTerminal(list, id); !ok || got.ID != list[0].ID {
+				t.Errorf("picked %s for %q", got.ID, id)
+			}
+		}
+	}
+	if _, ok := pickTerminal(nil, "terminal"); ok {
+		t.Error("picked one of none")
+	}
+	// A shell gets the line back whole.
+	out, err := exec.Command("/bin/sh", "-c", shellLine("printf '%s|' 'a b' \"it's\"")+" </dev/null").Output()
+	if err != nil && len(out) == 0 || !strings.HasPrefix(string(out), "a b|it's|") {
+		t.Errorf("shell line: %q %v", out, err)
 	}
 }

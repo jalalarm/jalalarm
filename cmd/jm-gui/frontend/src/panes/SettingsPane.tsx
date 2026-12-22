@@ -1,17 +1,24 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { TerminalApps } from '../../wailsjs/go/main/App'
 import { api } from '../api'
 import { AgentsSection } from '../Agents'
+import { savedTerminal, setTerminal } from '../terminalApp'
 import { savedTheme, setTheme, THEMES } from '../theme'
 import type { Snapshot } from '../types'
 import { Btn, confirmAction, Dot, useNotices } from '../ui'
 
-// SettingsPane is what all workspaces share: the app's colors, the agents,
-// the agent tool server and the Claude token.
+// SettingsPane is what all workspaces share: the app's colors and
+// terminal app, the agents, the agent tool server and the Claude token.
 export function SettingsPane(props: { snap: Snapshot }) {
   const { snap } = props
   const { run } = useNotices()
   const [token, setToken] = useState('')
   const [theme, choose] = useState(savedTheme)
+  const [terminals, setTerminals] = useState<{ id: string; name: string }[]>()
+  const [terminal, chooseTerminal] = useState(savedTerminal)
+  useEffect(() => { TerminalApps().then(t => setTerminals(t ?? []), () => setTerminals([])) }, [])
+  // The one that opens: the chosen one, or the default if it is gone.
+  const opens = terminals?.find(t => t.id === terminal) ?? terminals?.[0]
   return (
     <div className="pane scroll">
       <div className="pane-head">
@@ -30,6 +37,20 @@ export function SettingsPane(props: { snap: Snapshot }) {
               {t.label}
             </label>
           ))}
+        </div>
+      </section>
+      <section>
+        <h3>Terminal</h3>
+        <p className="dim">The app that Open in Terminal on a session's page uses.</p>
+        <div className="row" role="radiogroup" aria-label="Terminal">
+          {terminals?.map(t => (
+            <label key={t.id} className="check inline">
+              <input type="radio" name="terminal" value={t.id} checked={t === opens}
+                onChange={() => { setTerminal(t.id); chooseTerminal(t.id) }} />
+              {t.name}
+            </label>
+          ))}
+          {terminals && !terminals.length ? <span className="dim">No terminal app found.</span> : null}
         </div>
       </section>
       <AgentsSection agents={snap.agents} />

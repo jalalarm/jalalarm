@@ -208,6 +208,21 @@ await check('settings: the Claude token is set or can be added', { kind: 'settin
   expect(c.params.token === 'sk-ant-oat01-new', 'SetClaudeToken ' + JSON.stringify(c))
 })
 
+await check('settings: the terminal app that sessions open in', { kind: 'settings' }, async p => {
+  const radio = id => p.d.querySelector(`input[name=terminal][value=${id}]`)
+  await until('listed', () => radio('ghostty'))
+  expect(radio('terminal').checked, 'the default is not chosen')
+  radio('ghostty').click()
+  await until('chosen', () => radio('ghostty').checked && !radio('terminal').checked)
+  let opened
+  p.w.go.main.App.OpenExternal = async (s, app) => { opened = [s.feature, s.session, app].join() }
+  const item = [...p.d.querySelectorAll('.item')].find(i => i.textContent.includes('main'))
+  item.click()
+  await until('session page', () => p.text('.pane-head').includes('Open in Terminal'))
+  await p.click('Open in Terminal')
+  expect(opened === 'feature/login,main,ghostty', 'opened ' + opened)
+})
+
 await check('requests: answer with Write', { kind: 'approvals' }, async p => {
   const m = p.text('.main')
   for (const s of ['payments', 'feature/login', 'login needs the payments session API', 'Read-only', 'Deny']) has(m, s)
