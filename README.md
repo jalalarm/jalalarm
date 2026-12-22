@@ -143,15 +143,16 @@ A session is a tmux session in the sandbox; each `jm run` adds a window. jm also
   ws-meta/<slug>/out/       host-owned repos used for pushing
   ws-meta/<slug>/feed/      fetch bundles, mounted read-only at /jm/feed
   requests/<slug>/<id>.yaml approval queue (outside the mount)
-  run/                      mcp lock, port, token
+  secret/                   Claude token, token of the agent tool server (only you can read it)
+  runtime/                  locks, port of the agent tool server
 ```
 
-**Upgrading:** homes from before features existed are converted the first time a new jm opens them: each old workspace becomes a workspace of the same name (`/` turns into `-`) holding one feature with the old name. Sandboxes and files stay where they are. Older versions of jm do not understand a converted home, so update the CLI and the app together.
+**Upgrading:** homes from before features existed are converted the first time a new jm opens them: each old workspace becomes a workspace of the same name (`/` turns into `-`) holding one feature with the old name. Sandboxes and files stay where they are. A `run/` folder is split into `secret/` and `runtime/`. Older versions of jm do not understand a converted home, so update the CLI and the app together.
 
 ## Security model
 
 - **Credentials stay on the host.** The sandbox gets no ssh keys, git credentials or host env. `jm create feature` refuses to run while sbx would forward the host ssh-agent.
-- **Claude auth:** the one deliberate exception is the `claude setup-token` token (`jm auth claude`). It's stored in `<home>/run` (0600) and passed to `claude` processes as `CLAUDE_CODE_OAUTH_TOKEN` over stdin, never on a host command line. The agent can read it, because sbx's proxy doesn't intercept api.anthropic.com. It only allows inference and is revocable. To keep the credential out of the sandbox entirely, use `jm auth claude --api-key`, which stores the key in sbx secrets for the proxy to inject.
+- **Claude auth:** the one deliberate exception is the `claude setup-token` token (`jm auth claude`). It's stored in `<home>/secret` (0600) and passed to `claude` processes as `CLAUDE_CODE_OAUTH_TOKEN` over stdin, never on a host command line. The agent can read it, because sbx's proxy doesn't intercept api.anthropic.com. It only allows inference and is revocable. To keep the credential out of the sandbox entirely, use `jm auth claude --api-key`, which stores the key in sbx secrets for the proxy to inject.
 - **The host never runs git inside a feature's clone after creating it**, because the agent controls its `.git/config` and hooks. Status, diff and fetch run inside the sandbox. To push, jm fetches the branch into a host-owned bare repo and pushes from there.
 - **Agent requests accept names only**, never URLs or paths, and are checked against what the workspace's contexts offer. Approvals are stored outside the mount, so an agent can't approve itself.
 

@@ -759,13 +759,13 @@ func (s *Service) mcpStatus() MCPStatus {
 	ours, errMsg := s.mcpStop != nil, s.mcpErr
 	s.mu.Unlock()
 	st := MCPStatus{Error: errMsg}
-	port, _ := os.ReadFile(s.M.Home.Path("run", "mcp.port"))
+	port, _ := os.ReadFile(s.M.Home.Path("runtime", "mcp.port"))
 	st.Port, _ = strconv.Atoi(strings.TrimSpace(string(port)))
 	if ours {
 		st.Running, st.Owner = st.Port > 0, "this app"
 		return st
 	}
-	lockPath := s.M.Home.Path("run", "mcp.lock")
+	lockPath := s.M.Home.Path("runtime", "mcp.lock")
 	if f, err := s.M.Home.TryLock(lockPath); err == nil {
 		f.Close() // nobody serves this home
 		st.Port = 0

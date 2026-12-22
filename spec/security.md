@@ -7,6 +7,7 @@ Agents are not trusted: assume one tries to reach the user's computer, logins or
 - The sandbox gets no SSH keys, no git or server logins and no environment of the host. A feature isn't created while the sandbox tool would forward the SSH agent, unless the user allows it.
 - `gh` and `glab` run only on the host. Their logins never reach a sandbox, a clone's git config, `jm`'s files or a log.
 - The one exception is the Claude token: it is passed to Claude in the sandbox over stdin, never on a command line. Agents can read it.
+- Tokens `jm` keeps are in `secret/` of the home, readable only by the user and never mounted.
 
 ## Git
 

@@ -67,7 +67,10 @@ func ResolveHome(flag, cwd string) (*Home, error) {
 
 // Init creates the home layout if missing.
 func (h *Home) Init() error {
-	for _, d := range []string{"contexts", "mirrors", "cache/catalog", "workspaces", "ws", "ws-meta", "requests", "run/locks"} {
+	if err := h.splitRunDir(); err != nil {
+		return err
+	}
+	for _, d := range []string{"contexts", "mirrors", "cache/catalog", "workspaces", "ws", "ws-meta", "requests", "secret", "runtime/locks"} {
 		if err := os.MkdirAll(filepath.Join(h.Dir, d), 0o700); err != nil {
 			return err
 		}
@@ -76,6 +79,37 @@ func (h *Home) Init() error {
 		return writeYAML(h.Path(homeMarker), &HomeConfig{})
 	}
 	return h.migrate()
+}
+
+// splitRunDir moves run/ of older homes to secret/ (tokens) and runtime/ (the
+// rest). The tokens go first, so a stop halfway never leaves them in runtime/.
+func (h *Home) splitRunDir() error {
+	if !fileExists(h.Path("run")) {
+		return nil
+	}
+	if err := os.MkdirAll(h.Path("secret"), 0o700); err != nil {
+		return err
+	}
+	for _, n := range []string{"claude-oauth-token", "mcp.token"} {
+		if fileExists(h.Path("secret", n)) {
+			continue
+		}
+		// Not there: never set, or another jm is moving it right now.
+		if err := os.Rename(h.Path("run", n), h.Path("secret", n)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if fileExists(h.Path("runtime")) {
+		// An older jm made run/ again. Remove it if it is empty.
+		os.Remove(h.Path("run", "locks"))
+		os.Remove(h.Path("run"))
+		return nil
+	}
+	// A rename keeps locks that are held.
+	if err := os.Rename(h.Path("run"), h.Path("runtime")); err != nil && !fileExists(h.Path("runtime")) {
+		return err
+	}
+	return nil
 }
 
 func (h *Home) Path(parts ...string) string {
@@ -100,7 +134,7 @@ func (h *Home) SaveConfig(c *HomeConfig) error { return writeYAML(h.Path(homeMar
 
 // Lock takes an exclusive file lock named key until the returned func is called.
 func (h *Home) Lock(key string) (func(), error) {
-	f, err := os.OpenFile(h.Path("run", "locks", shortHash(key)+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(h.Path("runtime", "locks", shortHash(key)+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}

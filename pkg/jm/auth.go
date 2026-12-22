@@ -8,10 +8,10 @@ import (
 )
 
 // The Claude subscription token (from `claude setup-token`) lives in
-// <home>/run/claude-oauth-token, mode 0600, outside every mount. jm run
+// <home>/secret/claude-oauth-token, mode 0600, outside every mount. jm run
 // passes it to claude as CLAUDE_CODE_OAUTH_TOKEN.
 
-func (m *Manager) claudeTokenPath() string { return m.Home.Path("run", "claude-oauth-token") }
+func (m *Manager) claudeTokenPath() string { return m.Home.Path("secret", "claude-oauth-token") }
 
 // SetClaudeToken stores a setup-token.
 func (m *Manager) SetClaudeToken(tok string) error {

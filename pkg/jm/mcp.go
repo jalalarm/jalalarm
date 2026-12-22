@@ -24,7 +24,7 @@ import (
 // MCPName is the name jm registers with sbx for this home.
 func (m *Manager) MCPName() string { return "jm-" + m.Home.Hash() }
 
-func (m *Manager) registeredPath() string { return m.Home.Path("run", "mcp.registered") }
+func (m *Manager) registeredPath() string { return m.Home.Path("runtime", "mcp.registered") }
 
 // LoadMCPInto connects the jm MCP server to a feature sandbox.
 func (m *Manager) LoadMCPInto(ctx context.Context, ft *Feature) error {
@@ -35,7 +35,7 @@ func (m *Manager) LoadMCPInto(ctx context.Context, ft *Feature) error {
 }
 
 func (m *Manager) mcpToken() (string, error) {
-	p := m.Home.Path("run", "mcp.token")
+	p := m.Home.Path("secret", "mcp.token")
 	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
 		return strings.TrimSpace(string(b)), nil
 	}
@@ -57,7 +57,7 @@ type ServeOpts struct {
 // Serve runs the MCP server for every feature of the home plus the
 // interactive approval loop, until ctx is done.
 func (m *Manager) Serve(ctx context.Context, o ServeOpts) error {
-	lockPath := m.Home.Path("run", "mcp.lock")
+	lockPath := m.Home.Path("runtime", "mcp.lock")
 	lock, err := m.Home.TryLock(lockPath)
 	if err != nil {
 		pid, _ := os.ReadFile(lockPath)
@@ -81,7 +81,7 @@ func (m *Manager) Serve(ctx context.Context, o ServeOpts) error {
 		}
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	_ = writeFileAtomic(m.Home.Path("run", "mcp.port"), []byte(strconv.Itoa(port)+"\n"), 0o600)
+	_ = writeFileAtomic(m.Home.Path("runtime", "mcp.port"), []byte(strconv.Itoa(port)+"\n"), 0o600)
 	url := fmt.Sprintf("http://127.0.0.1:%d/mcp", port)
 
 	srv := &http.Server{Handler: m.mcpHandler(token), ReadHeaderTimeout: 10 * time.Second}

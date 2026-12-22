@@ -74,7 +74,7 @@ machine (ssh keys, git credentials, environment) reaches a sandbox.`,
 	claude := &cobra.Command{
 		Use:   "claude",
 		Short: "Store a Claude subscription token from `claude setup-token`",
-		Long: `Stores a token from ` + "`claude setup-token`" + ` in <home>/run (mode 0600). jm run passes
+		Long: `Stores a token from ` + "`claude setup-token`" + ` in <home>/secret (mode 0600). jm run passes
 it to claude as CLAUDE_CODE_OAUTH_TOKEN, sent over stdin so it never appears in
 a host command line. The agent inside the sandbox can read it: sbx cannot hide
 it, because its proxy does not intercept api.anthropic.com. The token only

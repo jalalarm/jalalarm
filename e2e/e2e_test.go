@@ -353,7 +353,7 @@ echo wip > api/wip.txt`, wsDir)
 	// --- Claude token: jm run passes the setup-token to a command named claude.
 	// A stand-in "claude" script keeps the window open so its env can be read.
 	const tok = "sk-ant-oat01-E2E-DUMMY"
-	if err := os.WriteFile(filepath.Join(home, "run", "claude-oauth-token"), []byte(tok+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "secret", "claude-oauth-token"), []byte(tok+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	inside(t, sb, `mkdir -p /tmp/fake && printf '#!/bin/sh\necho "$*" >> /tmp/fake/args\nsleep 600\n' > /tmp/fake/claude && chmod +x /tmp/fake/claude`)
